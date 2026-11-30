@@ -221,9 +221,24 @@ class StatusService:
         }
 
 
+def mount_point(path: str) -> str:
+    """The mount point of the filesystem `path` lives on ("/" when it's on the system disk)."""
+    p = os.path.realpath(path)
+    while not os.path.ismount(p):
+        parent = os.path.dirname(p)
+        if parent == p:
+            break
+        p = parent
+    return p
+
+
 def storage(s: Scheduler) -> dict[str, Any]:
     root = str(s.config.data_root)
-    out: dict[str, Any] = {"path": root, "mounted": os.path.ismount(root)}
+    # The data root is normally a folder on the data disk (/data/starlab on /data), not a mount point itself, so ask
+    # which filesystem it is on. "mounted" means: not on the system disk. (os.path.ismount(root) was always False for
+    # such a folder, and a systemd ReadWritePaths= bind of it doesn't change that.)
+    mp = mount_point(root)
+    out: dict[str, Any] = {"path": root, "mount_point": mp, "mounted": mp != "/"}
     try:
         du = shutil.disk_usage(root)
         st = os.statvfs(root)

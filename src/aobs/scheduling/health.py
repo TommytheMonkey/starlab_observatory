@@ -151,8 +151,9 @@ def health(s: Scheduler, service: Any = None, processor: Any = None) -> dict[str
 
     # ---------------------------------------------------------------- storage
     st = storage(s)
-    out.append(check("storage", "/data mounted", "PASS" if st.get("mounted") else "FAIL", "/data is a mount point"
-                     if st.get("mounted") else "/data is NOT mounted; recordings would fill the system disk",
+    out.append(check("storage", "data disk mounted", "PASS" if st.get("mounted") else "FAIL",
+                     f"{st.get('path')} is on {st.get('mount_point')}" if st.get("mounted") else
+                     f"{st.get('path')} is on the system disk (its data disk isn't mounted); recordings would fill it",
                      "" if st.get("mounted") else "mount the data disk before scheduling anything"))
     if "free_gb" in st:
         out.append(check("storage", "free space", {"HEALTHY": "PASS", "LOW": "WARNING"}.get(st["state"], "FAIL"),
