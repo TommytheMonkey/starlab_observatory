@@ -275,5 +275,6 @@ loadStatus().then(() => { loadFacets(); loadImages(false); });
 setInterval(loadStatus, 5000);
 setInterval(() => { if (!document.hidden && !S.open) { loadFacets(); if (!S.f.band && !S.f.mode && !S.f.source && !S.f.from && !S.f.to) loadImages(false); } }, 60000);
 </script>
+<script src="/ui/brain.js" defer></script>
 </body>
 </html>

@@ -277,5 +277,6 @@ document.addEventListener("change", async (e) => {
   try { W.state = await api("/v1/setup"); await loadCfg(); await enter(); } catch (e) { if (e.message !== "not signed in") $("main").innerHTML = `<div class="banner err">${esc(e.message)}</div>`; }
 })();
 </script>
+<script src="/ui/brain.js" defer></script>
 </body>
 </html>

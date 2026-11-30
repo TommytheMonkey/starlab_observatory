@@ -1125,6 +1125,9 @@ def create_app(broker: Broker, api_token: str, watchdog_s: float = 5.0,
     from ..web.integrations_api import register as register_integrations
     register_integrations(app, sched, ui_auth)            # Google Calendar from the web page, shared integrations UI
 
+    from ..web import brain_drawer                        # the Starlab Brain chat drawer (embeds monkeybrain's chat page)
+    brain_drawer.register(app, lambda: brain_drawer.brain_url(scheduler.s.config if scheduler else None))
+
     from ..web import piratewatch_proxy                   # the Pirate Watch page, forwarded to the watch on this computer
     piratewatch_proxy.register(app, ui_auth, api_token,
                                lambda: piratewatch_proxy.watch_url(scheduler.s.config if scheduler else None),

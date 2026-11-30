@@ -217,3 +217,8 @@ ifgr_db = 50
 rfgr = 8
 format = "cs16"
 satdump_pipeline = ""
+
+# Starlab Brain chat drawer (brain M3b): the brain's chat page on monkeybrain, through monkeybrain's Tailscale Serve.
+# Every page gets a "Brain" button that opens it. Leave it out for no drawer. Only an https origin works.
+# [brain]
+# url = "https://monkeybrain.tail3eac32.ts.net:8444"
