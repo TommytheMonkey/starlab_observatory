@@ -57,3 +57,32 @@ def test_old_hash_links_still_handled() -> None:
     page = (SRC / "scheduling" / "rf_ui.html").read_text()
     assert "#recording=([A-Za-z0-9_-]{1,64})" in page and '/observe/recordings/library?rec=' in page
     assert 'location.hash === "#stranded"' in page
+
+
+GROUP_JS = """
+global.window = {addEventListener() {}}; global.document = {addEventListener() {}, querySelector() { return null; }};
+global.location = {pathname: "/"}; global.history = {replaceState() {}};
+require(process.argv[1]);
+process.stdout.write(window.StarlabShell.groupWarnings(JSON.parse(process.argv[2]), {prefix: "Scheduler:"}));
+"""
+
+
+def test_receiver_warnings_are_grouped_not_a_wall_of_text() -> None:
+    import json
+    import shutil
+    import subprocess
+    if not shutil.which("node"):
+        pytest.skip("node not installed")
+    rx = [f"R{i:02d}" for i in range(2, 12)]
+    ws = ["NOAA 19: no receiver can take this pass: " + "; ".join(f"{r} is not connected" for r in rx[:5]) + "; R12 is busy with X",
+          "METEOR-M2 4: no receiver can take this pass: " + "; ".join(f"{r} is not connected" for r in rx[5:]),
+          "Disk <low>", "Disk <low>"]
+    out = subprocess.run(["node", "-e", GROUP_JS, str(SRC / "web" / "shell.js"), json.dumps(ws)],
+                         capture_output=True, text=True, check=True).stdout
+    summary, details = out.split("<details>")
+    assert "<b>10 receivers not on USB:</b> R02, R03, R04, R05, R06, R07, R08, R09, …" in summary
+    assert "<b>1 receiver busy:</b> R12" in summary and "is not connected" not in summary
+    assert summary.count("Disk &lt;low&gt;") == 1 and "<low>" not in out           # deduplicated and escaped
+    assert "Details (3 warnings)" in details and "R11 is not connected" in details
+    assert subprocess.run(["node", "-e", GROUP_JS, str(SRC / "web" / "shell.js"), "[]"],
+                          capture_output=True, text=True, check=True).stdout == ""

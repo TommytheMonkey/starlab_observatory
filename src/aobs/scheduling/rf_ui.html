@@ -329,7 +329,7 @@ table.t tr.clk { cursor: pointer; } table.t tr.clk:hover td { background: var(--
 @media (max-width: 820px) { .sl-shell .lab { left: 0; } }
 .sl-shell .tabs:has(> [data-sc-tab]), .sl-shell .tabs:has(> [data-ar-tab]) { display: none; }
 body.sl-parts .lanes { display: none; } body.sl-parts .layout { grid-template-columns: minmax(0, 720px); }
-#sl-warn:empty { display: none; } #sl-warn { padding: 8px 16px 0; display: flex; flex-direction: column; gap: 6px; }
+#sl-warn:empty { display: none; } .sl-wg details { margin-top: 4px; font-size: 12.5px; } .sl-wg summary { cursor: pointer; } .sl-wg ul { margin: 4px 0 0; padding-left: 18px; max-height: 240px; overflow: auto; } #sl-warn { padding: 8px 16px 0; display: flex; flex-direction: column; gap: 6px; }
 </style>
 </head>
 <body>
@@ -4936,8 +4936,7 @@ const Router = (() => {
       ws = [...(last.warnings || []), ...Object.values(last.rules || {}).flatMap((r) => (r.warnings || []).map((w) => `${r.name}: ${w}`)),
             ...(ov.elements || []).filter((e) => e.warning).map((e) => e.warning)];
     } catch (e) { /* signed out, or no scheduler: no strip */ }
-    $("sl-warn").innerHTML = ws.slice(0, 5).map((w) => `<div class="banner warn">Scheduler: ${esc(w)} <a href="/observe/scheduler/calendar">Open the Scheduler</a></div>`).join("")
-      + (ws.length > 5 ? `<div class="muted" style="font-size:12.5px">…and ${ws.length - 5} more in the Scheduler.</div>` : "");
+    $("sl-warn").innerHTML = StarlabShell.groupWarnings(ws, {prefix: "Scheduler:", link: ` <a href="/observe/scheduler/calendar">Open the Scheduler</a>`});
   }
   setInterval(() => { if (!document.hidden) warnings(); }, 60000);
 

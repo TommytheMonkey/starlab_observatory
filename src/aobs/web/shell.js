@@ -216,6 +216,30 @@
     apply();
   }
 
+  // Many warnings name receivers one at a time ("R02 is not connected; R03 is not connected; ..."). Group them into
+  // one line per problem ("10 receivers not on USB: R02, R03, …"); the rest stay as they are, all of it on expand.
+  const GROUPS = [["not on USB", /([A-Za-z][\w.-]*\d[\w.-]*) is not (?:connected|on USB)/g],
+                  ["not verified", /([A-Za-z][\w.-]*\d[\w.-]*) is not verified/g],
+                  ["busy", /([A-Za-z][\w.-]*\d[\w.-]*) is busy/g],
+                  ["removed", /([A-Za-z][\w.-]*\d[\w.-]*) no longer exists/g]];
+  function groupWarnings(ws, o = {}) {
+    ws = [...new Set((ws || []).map(String))];
+    if (!ws.length) return "";
+    const nat = (a, b) => a.localeCompare(b, undefined, {numeric: true});
+    const found = GROUPS.map(([what, re]) => {
+      const ids = new Set();
+      for (const w of ws) for (const m of w.matchAll(re)) ids.add(m[1]);
+      return {what, ids: [...ids].sort(nat)};
+    }).filter((g) => g.ids.length);
+    const other = ws.filter((w) => !GROUPS.some(([, re]) => new RegExp(re.source).test(w)));
+    const names = (ids) => ids.slice(0, 8).join(", ") + (ids.length > 8 ? ", …" : "");
+    const lines = [...found.map((g) => `<b>${g.ids.length} receiver${g.ids.length === 1 ? "" : "s"} ${g.what}:</b> ${esc(names(g.ids))}`),
+                   ...other.slice(0, 3).map((w) => esc(w.length > 220 ? w.slice(0, 220) + "…" : w))];
+    const more = other.length > 3 ? ` <span class="muted">(+${other.length - 3} more)</span>` : "";
+    return `<div class="banner warn sl-wg">${o.prefix ? `<b>${esc(o.prefix)}</b> ` : ""}${lines.join("<br>")}${more}${o.link || ""}
+      <details><summary>Details (${ws.length} warning${ws.length === 1 ? "" : "s"})</summary><ul>${ws.map((w) => `<li>${esc(w)}</li>`).join("")}</ul></details></div>`;
+  }
+
   window.addEventListener("popstate", () => { if (cfg.navigate) cfg.navigate(location.pathname + location.search); });
-  window.StarlabShell = {init, tabs, page, context, setContext, soon, itemFor, refresh: () => poll(true), NAV};
+  window.StarlabShell = {init, tabs, page, context, setContext, soon, itemFor, groupWarnings, refresh: () => poll(true), NAV};
 })();
