@@ -585,6 +585,22 @@ setInterval(() => { if (!document.hidden) loadHeat(); }, 60000);
 setInterval(() => { if (!document.hidden) loadIgnored(); }, 120000);
 setInterval(() => { if (S.status) renderStatus(); }, 30000);   // uptime and "ago" tick between changes
 </script>
+<script src="/ui/shell.js"></script>
+<script>
+// Sidebar + tabs (layout only): /watches/piratewatch/<tab>; each tab shows its part of this page.
+StarlabShell.page({page: "piratewatch", here: "watches/piratewatch", crumb: "Watches", title: "Pirate Watch",
+  base: "/watches/piratewatch", header: "header.top", root: "#app .wrap", watch: "#app",
+  tabs: [["live", "Live"], ["hits", "Hits"], ["activity", "Activity"], ["ignored", "Ignored"]],
+  legacy: () => location.hash === "#ignored" ? "ignored" : "live",
+  sections: (el) => {
+    if (el.id === "ign-box") return "ignored";
+    const h = (el.querySelector("h2") || {}).textContent || "";
+    if (h.startsWith("Hits")) return "hits";
+    if (h.startsWith("Activity")) return "activity";
+    return el.querySelector("#status") ? "live" : "";
+  },
+  onShow: (tab) => { const d = document.getElementById("ign-box"); if (d && tab === "ignored") d.open = true; }});
+</script>
 <script src="/ui/brain.js" defer></script>
 </body>
 </html>

@@ -25,9 +25,10 @@
   function context() {
     const names = {"/rf": "Station page", "/setup": "Setup wizard", "/piratewatch": "Pirate Watch",
                    "/sstvwatch": "SSTV Watch", "/stratolink": "Stratolink"};
-    const parts = [names[location.pathname] || location.pathname];
+    const shell = window.StarlabShell && window.StarlabShell.context();   // "Observe › Scheduler › Calendar"
+    const parts = [shell || names[location.pathname] || location.pathname];
     const lab = document.getElementById("lab"), labT = document.getElementById("lab-title");
-    if (lab && labT && (lab.classList.contains("open") || lab.getAttribute("aria-hidden") === "false") && labT.textContent.trim())
+    if (!shell && lab && labT && (lab.classList.contains("open") || lab.getAttribute("aria-hidden") === "false") && labT.textContent.trim())
       parts.push(labT.textContent.trim());
     const dr = document.getElementById("drawer"), drT = document.getElementById("d-title");
     if (dr && drT && dr.getAttribute("aria-hidden") === "false" && drT.textContent.trim()) parts.push("details: " + drT.textContent.trim());
@@ -42,6 +43,7 @@
     setTimeout(tell, 50);
   }, true);
   window.addEventListener("hashchange", tell);
+  document.addEventListener("starlab-navigate", tell);           // the sidebar/tabs changed page or tab
   window.addEventListener("message", e => { if (e.origin === origin && e.data && e.data.type === "brain-ready") tell(); });
   function toggle(open) {
     if (open && !frame) {

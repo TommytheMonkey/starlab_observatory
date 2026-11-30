@@ -275,6 +275,14 @@ loadStatus().then(() => { loadFacets(); loadImages(false); });
 setInterval(loadStatus, 5000);
 setInterval(() => { if (!document.hidden && !S.open) { loadFacets(); if (!S.f.band && !S.f.mode && !S.f.source && !S.f.from && !S.f.to) loadImages(false); } }, 60000);
 </script>
+<script src="/ui/shell.js"></script>
+<script>
+// Sidebar + tabs (layout only): /watches/sstv/<tab>; each tab shows its part of this page.
+StarlabShell.page({page: "sstv", here: "watches/sstv", crumb: "Watches", title: "SSTV",
+  base: "/watches/sstv", header: "header.top", root: "#app .wrap", watch: "#app",
+  tabs: [["status", "Status"], ["images", "Images"]],
+  sections: (el) => el.querySelector("#gallery") ? "images" : el.querySelector("#status") ? "status" : ""});
+</script>
 <script src="/ui/brain.js" defer></script>
 </body>
 </html>

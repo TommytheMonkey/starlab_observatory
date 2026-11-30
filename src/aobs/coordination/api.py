@@ -448,6 +448,13 @@ def create_app(broker: Broker, api_token: str, watchdog_s: float = 5.0,
                                                           "img-src 'self' data: https://tile.openstreetmap.org; "
                                                           "frame-ancestors 'none'"})
 
+    @app.get("/observe/{rest:path}", response_class=HTMLResponse)
+    @app.get("/hardware/{rest:path}", response_class=HTMLResponse)
+    @app.get("/system/{rest:path}", response_class=HTMLResponse)
+    def rf_tool_page(rest: str) -> HTMLResponse:
+        """The same station app at one address per tool and tab (the sidebar's links); the page picks the view."""
+        return rf_page()
+
     @app.get("/", response_class=HTMLResponse)
     def landing(aobs_rf: str | None = Cookie(default=None)) -> RedirectResponse:
         """First run goes to the setup wizard; afterwards to the station page."""
@@ -455,7 +462,7 @@ def create_app(broker: Broker, api_token: str, watchdog_s: float = 5.0,
             done = bool(((sched().s.config_store.current("setup") or {}).get("data") or {}).get("completed"))
         except Exception:  # noqa: BLE001
             done = True
-        return RedirectResponse("/rf" if done else "/setup", status_code=303)
+        return RedirectResponse("/hardware/antennas/signal-paths" if done else "/setup", status_code=303)
 
     @app.get("/setup", response_class=HTMLResponse)
     def setup_page() -> HTMLResponse:
@@ -1125,6 +1132,8 @@ def create_app(broker: Broker, api_token: str, watchdog_s: float = 5.0,
     from ..web.integrations_api import register as register_integrations
     register_integrations(app, sched, ui_auth)            # Google Calendar from the web page, shared integrations UI
 
+    from ..web import shell                               # the sidebar + tabs every page loads (/ui/shell.js)
+    shell.register(app)
     from ..web import brain_drawer                        # the Starlab Brain chat drawer (embeds monkeybrain's chat page)
     brain_drawer.register(app, lambda: brain_drawer.brain_url(scheduler.s.config if scheduler else None))
 

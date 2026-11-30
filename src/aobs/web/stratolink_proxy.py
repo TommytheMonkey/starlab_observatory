@@ -69,7 +69,8 @@ def register(app: FastAPI, ui_auth: Callable[..., str], api_token: str, url: Cal
                         media_type=out.pop("Content-Type", "application/json"))
 
     @app.get("/stratolink", response_class=HTMLResponse)
-    def stratolink_page() -> HTMLResponse:        # read per request, like /rf, so page edits need no restart
+    @app.get("/watches/stratolink/{tab}", response_class=HTMLResponse)   # the sidebar's address for each tab
+    def stratolink_page(tab: str = "") -> HTMLResponse:        # read per request, like /rf, so page edits need no restart
         return HTMLResponse(PAGE.read_text(), headers=headers)
 
     @app.get("/v1/stratolink")

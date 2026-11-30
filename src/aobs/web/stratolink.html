@@ -904,6 +904,31 @@ async function start() {
 }
 start();
 </script>
+<script src="/ui/shell.js"></script>
+<script>
+// Sidebar (layout only). Stratolink keeps its own tab bar; its tabs get addresses: /watches/stratolink/<tab>.
+(function () {
+  const base = "/watches/stratolink", tabs = document.getElementById("tabs");
+  const label = (k) => (tabs.querySelector(`[data-tab="${k}"]`) || {}).textContent || k;
+  const valid = (k) => !!(k && tabs.querySelector(`[data-tab="${k}"]`));
+  const sync = () => {
+    const k = location.hash.slice(1);
+    if (valid(k)) history.replaceState(null, "", `${base}/${k}`);
+    const cur = (tabs.querySelector('[aria-selected="true"]') || {}).dataset?.tab || "mission";
+    StarlabShell.setContext({crumb: "Watches", title: "Stratolink", tabs: [[cur, label(cur)]], tab: cur});
+  };
+  StarlabShell.init({page: "stratolink", here: "watches/stratolink", navigate: (pq) => {
+    const m = /^\/watches\/stratolink\/([a-z]+)$/.exec(new URL(pq, location.origin).pathname);
+    if (!m || !valid(m[1])) return false;
+    tabs.querySelector(`[data-tab="${m[1]}"]`).click(); return true;
+  }});
+  window.addEventListener("hashchange", sync);
+  const m = /^\/watches\/stratolink\/([a-z]+)$/.exec(location.pathname);
+  if (m && valid(m[1]) && m[1] !== "mission") tabs.querySelector(`[data-tab="${m[1]}"]`).click();
+  else if (!m) history.replaceState(null, "", `${base}/${valid(location.hash.slice(1)) ? location.hash.slice(1) : "mission"}`);
+  sync();
+})();
+</script>
 <script src="/ui/brain.js" defer></script>
 </body>
 </html>
