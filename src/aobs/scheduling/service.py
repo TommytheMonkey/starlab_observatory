@@ -157,6 +157,8 @@ class SchedulerService:
         if getattr(scheduler, "config_store", None) is not None:
             scheduler.config_store.on_change.append(self._integrations_changed)
         self._stop = threading.Event()
+        from .feed import FeedWatch
+        self.feed = FeedWatch(scheduler)           # decoded images, upcoming passes, receivers, stranded, storage
         self.last_plan: dict[str, Any] = {}
         self.last_calendar: dict[str, Any] = {}
 
@@ -168,6 +170,12 @@ class SchedulerService:
         if self.processor is not None:
             self.processor.start()
         self.watch_health(float(self.s.settings.get("health_watch_seconds", 900)))
+        from .feed import remove_slack_leftovers
+        remove_slack_leftovers(self.s.config)
+        try:
+            self.feed.start(float(self.s.settings.get("feed_watch_seconds", 20)))
+        except Exception:  # noqa: BLE001 - the feed must never stop the observatory
+            LOG.exception("starting the notification feed watch failed")
 
         try:
             self.s.rules.import_from_toml()          # once: the TOML's automatic settings, shown as disabled rules
@@ -274,6 +282,7 @@ class SchedulerService:
 
     def stop(self) -> None:
         self._stop.set()
+        self.feed.stop()
         self.runner.stop()
         if self.processor is not None:
             self.processor.stop()

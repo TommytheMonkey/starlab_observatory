@@ -948,7 +948,8 @@ def test_api_schedule_capabilities_and_notifications(env):
         assert call("GET", f"/v1/jobs/{jid}")[1]["status"] == "scheduled"
         assert call("POST", f"/v1/jobs/{jid}/cancel", {})[1]["status"] == "cancelled"
         assert call("GET", "/v1/jobs/nope")[0] == 404
-        assert call("GET", "/v1/notifications?after=0")[0] == 200
+        code, body = call("GET", "/v1/notifications?after=0")
+        assert code == 200 and {"receiver", "storage", "stranded"} <= set(body["kinds"])
         # programs beside Starlab (the pirate watch) raise health alerts for the Slack agent's channel
         assert call("POST", "/v1/notifications", {"text": "R05 stopped", "data": {"source": "pirate-watch"}}) == \
             (200, {"queued": True})

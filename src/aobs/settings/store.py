@@ -33,7 +33,7 @@ LOG = logging.getLogger("aobs.settings")
 
 NOTIFICATION_KINDS = ("scheduled", "recording", "completed", "failed", "partial", "missed", "preempted", "skipped",
                       "attempt_completed", "attempt_failed", "health", "calendar", "rf_layout", "session",
-                      "sstv")
+                      "sstv", "decoded", "upcoming", "receiver", "stranded", "storage")
 
 
 class SettingsError(RuntimeError):

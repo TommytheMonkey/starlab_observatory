@@ -1263,7 +1263,8 @@ def create_app(broker: Broker, api_token: str, watchdog_s: float = 5.0,
 
     @app.get("/v1/notifications", dependencies=deps)
     def notifications(after: int = 0) -> dict[str, Any]:
-        return {"notifications": sched().s.notifications(after)}
+        from ..settings.store import NOTIFICATION_KINDS        # the brain checks for receiver/storage/stranded here
+        return {"notifications": sched().s.notifications(after), "kinds": list(NOTIFICATION_KINDS)}
 
     @app.post("/v1/notifications", dependencies=deps)
     def notify(body: NotifyIn) -> dict[str, Any]:

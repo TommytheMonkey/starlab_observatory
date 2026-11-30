@@ -110,4 +110,17 @@ Notices went to your DM, **one thread per recording/job**. Kinds:
 | `health` | a check entered or left FAIL |
 | `calendar` | Google Calendar sync failed or recovered |
 
+Since the bot was removed, Starlab also writes what only the bot used to send into the feed
+(`aobs/scheduling/feed.py`, every 20 s; cursors in `<data>/run/feed-state.json`):
+
+| Kind | When | Phone (Starlab Brain) |
+|---|---|---|
+| `decoded` | a decode produced output; `data` has the recording, attempt and image files | no |
+| `upcoming` | a booked recording starts within `[scheduler] upcoming_notice_minutes` (15) | no |
+| `receiver` | a receiver stopped being seen on USB, or is back (`data.connected`) | yes |
+| `stranded` | recordings are booked on a removed or disabled receiver (once per recording) | yes |
+| `storage` | a storage disk has less than 1.5 × the reserve free (at most every 6 h) | yes |
+
+On its first start the broker deletes the old bot's `<secrets>/slack.json` and `<data>/run/slack-state.json`.
+
 To silence a kind, list it in `[scheduler] notifications_disabled`.
