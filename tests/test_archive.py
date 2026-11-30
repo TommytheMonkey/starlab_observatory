@@ -402,7 +402,7 @@ def test_migration_8_adds_the_archive_and_keeps_recordings(tmp_path):
                           " VALUES ('f1', 'm1', 'raw_iq', '/data/x.cu8', '2026-10-01 00:10:00')"))
         conn.execute(text("UPDATE schema_info SET value='7' WHERE key='schema_version'"))
     out = migrate(e)
-    assert out["steps"] == ["8: recording archive and decoder profiles"] and current_version(e) == SCHEMA_VERSION
+    assert out["steps"][0] == "8: recording archive and decoder profiles" and current_version(e) == SCHEMA_VERSION
     with e.connect() as conn:
         assert tuple(conn.execute(text("SELECT job_id, archive FROM sched_jobs")).one()) == ("m1", None)
         assert tuple(conn.execute(text("SELECT artifact_id, host, deleted_reason FROM artifacts")).one()) == ("f1", None, None)

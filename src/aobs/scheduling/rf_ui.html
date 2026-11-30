@@ -361,6 +361,7 @@ body.sl-parts .lanes { display: none; } body.sl-parts .layout { grid-template-co
 <script src="/ui/integrations.js"></script>
 <script src="/ui/shell.js"></script>
 <script src="/ui/logs.js"></script>
+<script src="/ui/stations.js"></script>
 <script>
 "use strict";
 const ICON = {
@@ -4892,7 +4893,7 @@ const Router = (() => {
     "hardware/receivers": {crumb: "Hardware", title: "Receivers",
       tabs: T([["receivers", "Receivers"], ["discovered", "Discovered"], ["documentation", "Documentation only"],
                ["hosts", "Hosts"], ["testing", "Testing"]])},
-    "hardware/stations": {crumb: "Hardware", title: "Stations", soon: "Field stations: the Pis and Macs with receivers of their own, enrolled into Starlab, with their receiver chains and live sessions."},
+    "hardware/stations": {crumb: "Hardware", title: "Stations"},
     "system/settings": {crumb: "System", title: "Settings",
       tabs: T([["observatory", "Observatory"], ["storage", "Storage"], ["notifications", "Notifications"],
                ["integrations", "Integrations"], ["satellites", "Satellites"], ["scheduling", "Scheduling"],
@@ -4970,6 +4971,10 @@ const Router = (() => {
       if (tab === "hosts") Lab.openHosts();
       else if (tab === "testing") Lab.openDashboard();
       else { filter = () => { sectionsShow(RX_SECT, tab); $("lab-title").textContent = R.title; }; Lab.openReceivers(); }
+    } else if (key === "hardware/stations") {
+      $("lab").classList.add("open"); $("lab").setAttribute("aria-hidden", "false");
+      $("lab-title").textContent = R.title; $("lab-actions").innerHTML = "";
+      unmount = window.StarlabStations ? StarlabStations.mount($("lab-body")) : null;
     } else if (key === "system/logs") {
       $("lab").classList.add("open"); $("lab").setAttribute("aria-hidden", "false");
       $("lab-title").textContent = R.title; $("lab-actions").innerHTML = "";

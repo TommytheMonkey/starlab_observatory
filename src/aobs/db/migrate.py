@@ -19,7 +19,7 @@ from typing import Any, Callable
 from sqlalchemy import Connection, Engine, inspect, select, text
 
 from .schema import (SCHEMA_VERSION, decoder_profile_versions, decoder_profiles, inv_events, inv_hosts, inv_receivers, metadata, rx_sessions, schema_info,
-                     sched_reservations, sched_rule_versions, sched_rules, settings_docs)
+                     sched_reservations, sched_rule_versions, sched_rules, settings_docs, stations)
 
 LOG = logging.getLogger("aobs.db.migrate")
 
@@ -112,6 +112,7 @@ MIGRATIONS: dict[int, tuple[str, Callable[[Connection], None]]] = {
     6: ("automation rules", _m0006_rules),
     7: ("receiver reservations and recording execution", _m0007_execution),
     8: ("recording archive and decoder profiles", _m0008_archive),
+    9: ("field stations", lambda conn: stations.create(conn, checkfirst=True)),
 }
 assert max(MIGRATIONS) == SCHEMA_VERSION, "every schema version needs a migration step"
 

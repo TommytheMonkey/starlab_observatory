@@ -19,7 +19,7 @@ from sqlalchemy import (
 
 from ..timeutil import UTC
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 metadata = MetaData()
 
 
@@ -116,6 +116,28 @@ inv_hosts = Table(
     *_ts(),
     UniqueConstraint("hostname", "port", "username", name="uq_inv_hosts_address"),
 )
+
+stations = Table(
+    # Field stations (schema 9, Field Stations F1): Pis and Macs with receivers of their own, running starlab-node.
+    # The node token is a file in secrets/stations/<id>.token (mode 600); only a hash of the enrollment code is kept.
+    "stations", metadata,
+    Column("id", String(32), primary_key=True),
+    Column("name", String(120), nullable=False),
+    Column("hostname", String(253), nullable=False, unique=True),
+    Column("tailscale_ip", String(64)),
+    Column("os", String(120)),                            # from Tailscale before enrollment, from the node after
+    Column("kind", String(16), nullable=False),           # linux (sudo for the brain) | mac (no sudo)
+    Column("state", String(16), nullable=False),          # pending | installing | enrolled
+    Column("enroll_code_hash", String(64)),
+    Column("enroll_expires", UTCDateTime),
+    Column("node", JSONText),                             # what the installer reported: user, sudo, host_keys, notes, ...
+    Column("last_health", JSONText),
+    Column("last_seen", UTCDateTime),
+    Column("alerted_quiet", Boolean, nullable=False, server_default="0"),
+    Column("updated_by", String(128)),
+    *_ts(),
+)
+
 
 inv_events = Table(
     "inv_events", metadata,

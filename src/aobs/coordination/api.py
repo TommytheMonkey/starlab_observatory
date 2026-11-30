@@ -135,6 +135,11 @@ class CancelIn(BaseModel):
     actor: str = "api"
 
 
+def _notify_feed(s: Any, kind: str, text: str, data: dict[str, Any]) -> None:
+    with s.engine.begin() as conn:
+        s.notify(conn, kind, None, text, data)
+
+
 def create_app(broker: Broker, api_token: str, watchdog_s: float = 5.0,
                passes: Callable[[float], list[dict[str, Any]]] | None = None, scheduler: Any = None,
                access: Any = None) -> FastAPI:
@@ -1092,6 +1097,25 @@ def create_app(broker: Broker, api_token: str, watchdog_s: float = 5.0,
     brain_drawer.register(app, lambda: brain_drawer.brain_url(scheduler.s.config if scheduler else None))
     from ..web import logs_api                            # System › Logs: Starlab's units from the journal (read-only)
     logs_api.register(app, ui_auth, lambda: brain_drawer.brain_url(scheduler.s.config if scheduler else None))
+
+    from ..stations import api as stations_api            # Field stations: enrollment, starlab-node health, products
+    from ..stations.service import Stations
+    _stations: list[Stations] = []
+
+    def stations_service() -> Stations:
+        if not _stations:
+            s_ = sched().s
+            _stations.append(Stations(
+                s_.engine, s_.config.secrets_dir, s_.config.data_root, lambda: s_.config.section("stations"),
+                lambda kind, text, data: _notify_feed(s_, kind, text, data)))
+        return _stations[0]
+
+    stations_api.register(app, ui_auth, stations_service)
+
+    @app.on_event("startup")
+    def _start_stations() -> None:
+        if scheduler is not None and scheduler.s.config.section("stations").get("poll", True):
+            stations_service().start()
 
     from ..web import piratewatch_proxy                   # the Pirate Watch page, forwarded to the watch on this computer
     piratewatch_proxy.register(app, ui_auth, api_token,

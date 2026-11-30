@@ -16,7 +16,7 @@
     {label: "Hardware", items: [
       {key: "hardware/receivers", name: "Receivers", href: "/hardware/receivers/receivers", badge: "offline", icon: "M4 10h16v9H4zM8 14h2M14 14h2M8 10l8-6"},
       {key: "hardware/antennas", name: "Antennas & chains", href: "/hardware/antennas/signal-paths", icon: "M12 21V9M7 4l5 5 5-5M5 13a9 9 0 0 1 14 0"},
-      {key: "hardware/stations", name: "Stations", href: "/hardware/stations", soon: true, icon: "M12 21s-6-6-6-11a6 6 0 0 1 12 0c0 5-6 11-6 11zM12 8v4"}]},
+      {key: "hardware/stations", name: "Stations", href: "/hardware/stations", icon: "M12 21s-6-6-6-11a6 6 0 0 1 12 0c0 5-6 11-6 11zM12 8v4"}]},
     {label: "Watches", items: [
       {key: "watches/piratewatch", name: "Pirate Watch", href: "/watches/piratewatch/live", badge: "pw", probe: "/v1/piratewatch", icon: "M5 21V4M5 4h11l-2 4 2 4H5"},
       {key: "watches/sstv", name: "SSTV", href: "/watches/sstv/status", badge: "sw", probe: "/v1/sstvwatch", icon: "M4 5h16v14H4zM4 15l5-5 4 4 3-3 4 4"},
