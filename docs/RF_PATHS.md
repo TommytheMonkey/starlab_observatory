@@ -9,8 +9,8 @@ empty path, and nothing here can detect an antenna, filter or amplifier.
 
 ## Using it
 
-- **Signing in:** ask `@observatory` in Slack for "the RF editor link". The link is valid for 15 minutes. After
-  you open it, the browser stays signed in for 30 days through an HttpOnly cookie. The page only answers on the
+- **Signing in:** run `starlab web-link` on the Starlab computer for a sign-in link (see
+  [Opening Starlab from another computer](remote-access.md#signing-in)). After you open it, the browser stays signed in for 30 days through an HttpOnly cookie. The page only answers on the
   tailnet.
 - **Dragging:** drag a part onto a receiver's path, between two parts, onto an ANTSW-01 port, or back to the
   parts bin. Mouse and touch both work. Antennas always go at the start of a path; dropping a new antenna there
@@ -92,8 +92,8 @@ whenever you turn the switch.
   - **Startup:** the broker never pushes on its own. The switch box only shows whether the board matches.
 - **Upcoming jobs:** future scheduled, shadow and legacy rows on the affected receivers get the new path, so the
   calendar matches. An OBS-R05 job follows its antenna to the antenna's new port. If the antenna leaves the
-  switch, the save result and a Slack notice tell you to reschedule the job.
-- **Slack:** each save posts a one-line summary in Slack.
+  switch, the save result and a notification tell you to reschedule the job.
+- **Notifications:** each save puts a one-line summary in the notification feed.
 
 These rules are enforced (the path is impossible, so Save is refused):
 - One physical part can be in only one place at a time. To feed two receivers from one antenna, use a splitter.
@@ -195,7 +195,7 @@ gain profiles) and the test form show a warning. That means about 18 dB or more 
 A receiver's gain profile can be ticked **Default** (RF editor → receiver → Gain profiles; one per receiver). Every
 recording on that receiver then starts from it:
 - manual bookings from the web;
-- API or Slack jobs that give no gain;
+- API jobs that give no gain;
 - rule recordings without a named gain profile, including a move to a backup receiver;
 - a change of receiver on a booked job;
 - the Signal Path Test form, which otherwise copies the last test's gain.
@@ -250,7 +250,8 @@ check and signal-path snapshot as every other recording. On top of that:
   and lets you check again.
 - **It starts quickly.** A test starts about 25 s after you click (`test_min_lead_seconds`, default 20, plus 5).
   Ordinary manual jobs need 2 minutes.
-- **It stays out of Slack.** Its status updates show only in the panel. Receiver health alerts still go to Slack.
+- **It stays out of the notification feed.** Its status updates show only in the panel. Receiver health alerts
+  still go into the feed.
 - **It keeps the DC spike out of the channel.** The receiver tunes 1/8 of the sample rate below the target unless
   you set the center yourself.
 - **The bias tee follows the signal path.** On a receiver whose bias tee Starlab switches, the test records with it

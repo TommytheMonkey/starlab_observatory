@@ -208,4 +208,5 @@ Recordings, decoding, decoder profiles, storage and raw-IQ retention are on the 
 [ARCHIVE](ARCHIVE.md). By default, raw IQ of automatic recordings is kept for 48 hours, and manual recordings and
 tests are kept until you delete them. Recordings marked **Keep** never expire.
 
-Notifications can go to Slack: see [Slack integration](slack-integration.md).
+Notifications about bookings and recordings go into the notification feed (`GET /v1/notifications`). On the
+original station the Starlab Brain forwards urgent ones to a phone.

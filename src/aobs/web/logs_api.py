@@ -30,6 +30,7 @@ CURSOR_RE = re.compile(r"^s=[0-9a-f]{32};i=[0-9a-f]+(;[a-z]=[0-9a-f]+){0,6}$")  
 # journald priorities: 0 emerg .. 7 debug. Starlab logs JSON lines with their own level, which wins.
 LEVELS = {"critical": 2, "fatal": 2, "error": 3, "warning": 4, "warn": 4, "notice": 5, "info": 6, "debug": 7}
 SCRIPT = pathlib.Path(__file__).resolve().parent / "logs.js"
+TEXT_LEVEL = re.compile(r"^(?:\S+ \S+ )?(CRITICAL|FATAL|ERROR|WARNING|WARN|NOTICE|INFO|DEBUG)\b")
 SCAN = 5000                       # lines read from the journal per request, before the level/text filter
 
 
@@ -68,6 +69,9 @@ def entry(raw: dict[str, Any]) -> dict[str, Any]:
                                           " ".join(f"{k}={json.dumps(v)}" for k, v in extra.items())]))
         except (ValueError, AttributeError):
             pass
+    else:                                                  # Python logging text: "2026-11-30 12:14:09,954 WARNING ..."
+        m = TEXT_LEVEL.match(text)
+        level = m.group(1).lower() if m else None
     if level in LEVELS:
         prio = min(prio, LEVELS[level])
     unit = raw.get("_SYSTEMD_UNIT") or raw.get("SYSLOG_IDENTIFIER") or ""

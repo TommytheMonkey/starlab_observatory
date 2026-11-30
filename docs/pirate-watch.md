@@ -8,7 +8,7 @@ Code: `src/aobs/piratewatch/`. Run: `python -m aobs.piratewatch <command>` from 
 ## How it works
 
 1. **Receiver.** The watch borrows OBS-R05 through the Starlab broker's ad-hoc lease
-   (`POST /v1/lease`, owner `pirate-watch`), the same way the Slack agent does. Scheduled
+   (`POST /v1/lease`, owner `pirate-watch`), the same way the SSTV watch does. Scheduled
    recordings still win: the broker caps the lease before a reservation, and a job that starts
    ends it. The watch renews every 5 s and stops its radio as soon as the lease ends or is
    about to end, then retries every 60 s. It never starts while another process (for example,
@@ -63,18 +63,18 @@ After `usb_reset_after` (3) rtl_power no-data failures in a row, still under its
   caps ad-hoc leases 30 s before the receiver's next scheduled reservation, so less room means a recording is due
   and the cycle is put off (nothing counted; retried after the recording).
 - Success needs the same serial to enumerate anew (a new device number) within `usb_reenumerate_s`: a stale sysfs
-  entry does not count. Another serial on the port, a duplicate, or nothing is a failed recovery (stop + Slack).
+  entry does not count. Another serial on the port, a duplicate, or nothing is a failed recovery (stop + alert in the notification feed).
   Same device number afterwards means the port kept its power (the HUB7BC's rightmost port cannot be switched; list
   it in `hub_unswitchable_ports` as `"0bda:5411:<port>"` or `"<hub path>:<port>"`); the watch then falls back to one
   USB reset, as it does when uhubctl fails (not installed, permission denied).
 - Anywhere else it does the USB reset (USBDEVFS_RESET) as before. Both methods share the budget of
   `usb_resets_per_hour` (3) in `usb-resets.jsonl` (field `method`: `uhubctl` or `usbdevfs_reset`); past it the watch
-  stops (`usb_halted`) and alerts Slack.
+  stops (`usb_halted`) and puts an alert in the notification feed.
 - uhubctl needs write access to the hub's port `disable` files: `deploy/udev/52-starlab-uhubctl.rules` (plugdev).
 
 A receiver that drops off USB and never enumerates again gives no no-data streak (rtl_power is never started), so
-the recovery above never runs: the watch waits with `not on USB`. After `usb_missing_alert_s` (300 s) it alerts
-Slack once, and again when the serial is back (it then takes the receiver as usual). It does not power-cycle or
+the recovery above never runs: the watch waits with `not on USB`. After `usb_missing_alert_s` (300 s) it puts
+an alert in the notification feed once, and again when the serial is back (it then takes the receiver as usual). It does not power-cycle or
 reset a receiver that is not there; that is left to whoever answers the alert. `0` turns the alert off.
 
 ## Antenna and bias tee
@@ -124,11 +124,11 @@ Install or update it with one command, which waits for a quiet moment (watch not
 running or due within 10 minutes) before restarting anything, and keeps a backup of what it replaces:
 `sudo /home/tommy/starlab-dev/deploy/install-piratewatch-web.sh`
 
-## Slack
+## Control API
 
 The watch serves `http://<observatory-tailscale-ip>:8752/v1/piratewatch` (Tailscale address, and 127.0.0.1 for the web page;
 broker bearer token).
-The Slack agent's `pirate_watch` tool uses it: "free R05 for an hour" → release for 60 minutes (it also drops the
+The retired obsagent Slack bot's `pirate_watch` tool used it: "free R05 for an hour" → release for 60 minutes (it also drops the
 agent's own R05 lease), "give R05 back to the pirate watch" → resume, or status.
 
 ## Commands
@@ -137,7 +137,7 @@ agent's own R05 lease), "give R05 back to the pirate watch" → resume, or statu
 |---|---|
 | `run` | the daemon (the systemd unit runs this) |
 | `status` | state, lease, baseline progress, hit counts |
-| `release [2h]` | stop the radio and hand R05 back, so SDR++ server can use it; with a duration, resume automatically (also from Slack) |
+| `release [2h]` | stop the radio and hand R05 back, so SDR++ server can use it; with a duration, resume automatically |
 | `resume` | take R05 back (waits until SDR++ has let go) |
 | `hits [--all]` | speech hits, or every detection with `--all` |
 | `heatmap` | ASCII heatmap, and writes `heatmap.html` |
@@ -157,5 +157,5 @@ The unit runs from `~/starlab-dev` as tommy, so a restart picks up whatever that
 
 ## Notes
 
-- While the watch holds R05, the Slack agent's R05 tools get "leased by pirate-watch"; the agent can release it.
-- Audio clips and transcripts stay on this machine. Nothing is posted to Slack.
+- While the watch holds R05, other lease requests for R05 get "leased by pirate-watch".
+- Audio clips and transcripts stay on this machine. Only the alerts above go into the notification feed.

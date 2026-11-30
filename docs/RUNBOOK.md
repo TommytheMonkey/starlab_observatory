@@ -2,7 +2,8 @@
 
 **Hosts:**
 - observatory: the broker, recorders and data. The broker API is on <observatory-tailscale-ip>:8751 (tailnet only; `tailscale ip -4` on observatory).
-- monkeybrain: the Slack bot (`systemctl --user … obsagent`).
+- monkeybrain: the Starlab Brain (forwards urgent notifications to the phone; chat drawer in the web page). The old
+  Slack bot (`obsagent`) is retired.
 
 **Canonical state:**
 - Database: `/data/autonomous-observatory/db/observatory.sqlite3`. The `sched_jobs`, `proc_attempts`

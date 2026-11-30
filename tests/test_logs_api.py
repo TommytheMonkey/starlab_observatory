@@ -19,6 +19,8 @@ LINES = [
      "MESSAGE": json.dumps({"ts": "x", "level": "WARNING", "logger": "aobs.rules", "msg": "orbital elements refreshed", "failed": [25544]})},
     {"__CURSOR": CUR, "__REALTIME_TIMESTAMP": "1796058191000000", "PRIORITY": "6", "_SYSTEMD_UNIT": "starlab-pirate-watch.service",
      "MESSAGE": "plain text line"},
+    {"__CURSOR": CUR, "__REALTIME_TIMESTAMP": "1796058192000000", "PRIORITY": "6", "_SYSTEMD_UNIT": "starlab-pirate-watch.service",
+     "MESSAGE": "2026-11-30 12:14:09,954 WARNING aobs.piratewatch: OBS-R05 is not on USB"},
 ]
 
 
@@ -42,9 +44,10 @@ def test_read_filters_and_never_passes_raw_input() -> None:
     out = la.read(allowed, ["starlab.service", "ssh.service"], 4, None, None, "", None, 100, run=fake(calls))
     assert calls[0].count("-u") == 1 and "ssh.service" not in calls[0]
     e = out["entries"]
-    assert len(e) == 1 and e[0]["prio"] == 4 and e[0]["msg"].startswith("aobs.rules orbital elements refreshed failed=[25544]")
+    assert [x["prio"] for x in e] == [4, 4]                # the fake journal ignores -u; both warnings pass
+    assert la.entry(LINES[2])["prio"] == 4 and la.entry(LINES[1])["prio"] == 6 and e[0]["msg"].startswith("aobs.rules orbital elements refreshed failed=[25544]")
     out = la.read(allowed, [], 6, None, None, "PLAIN", None, 100, run=fake(calls))
-    assert [x["unit"] for x in out["entries"]] == ["starlab-pirate-watch.service"]
+    assert [x["msg"] for x in out["entries"]] == ["plain text line"]
     with pytest.raises(BrokerError):
         la.read(allowed, ["ssh.service"], 6, None, None, "", None, 10, run=fake([]))
     with pytest.raises(BrokerError):
@@ -65,7 +68,7 @@ def test_logs_page_and_endpoints(http, monkeypatch: pytest.MonkeyPatch) -> None:
     code, d, _ = http("/v1/logs/units", headers={"Authorization": "Bearer t"})
     assert code == 200 and d["units"] == ["starlab-pirate-watch.service", "starlab.service"] and d["brain_url"] is None
     code, d, _ = http("/v1/logs?level=warning", headers={"Authorization": "Bearer t"})
-    assert code == 200 and len(d["entries"]) == 1
+    assert code == 200 and len(d["entries"]) == 2
     code, js, headers = http("/ui/logs.js")
     assert code == 200 and "window.StarlabLogs" in js and "starlab-ask" in js
     page = http("/system/logs")[1]

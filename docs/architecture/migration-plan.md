@@ -1,5 +1,7 @@
 # Starlab Observatory — migration plan
 
+> 2026-11-30: Slack was removed from Starlab; notifications go to the feed and the Starlab Brain forwards urgent ones. Slack references below are historical.
+
 How to get from `current-state.md` to `target-architecture.md` in small steps, without breaking the running
 station. Phases follow the briefs in `prompts/` (2–10); each phase ends with a review before the next starts.
 
@@ -337,7 +339,7 @@ Not done:
 Decoder profiles, separate outcome levels, storage locations and transfer policy, retention policies (existing
 auto-retention becomes the default policy), library UI.
 
-## Phase 9 — Optional Slack integration ✅ (2026-10-16, feature branch; see `docs/slack-integration.md`)
+## Phase 9 — Optional Slack integration ✅ (2026-10-16, feature branch; `docs/slack-integration.md`, since removed)
 
 Done:
 - **Off by default.** When disabled, nothing starts; the HTTP endpoint answers 404.

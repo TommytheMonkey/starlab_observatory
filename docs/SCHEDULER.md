@@ -2,7 +2,7 @@
 
 The broker (`aobs broker`, on observatory at <observatory-tailscale-ip>:8751) is the single schedule and
 reservation authority for every SDR. Each reservation is a row in `sched_jobs`, keyed by the
-physical device serial. Manual Slack jobs, automatic METEOR passes and windows imported from the
+physical device serial. Manual jobs (web page and API), automatic METEOR passes and windows imported from the
 old recorders all share that one table, and all of them appear on the Satellite Observatory calendar.
 
 ## Rules
@@ -16,7 +16,7 @@ old recorders all share that one table, and all of them appear on the Satellite 
 3. A running job (`preparing`/`recording`) is never interrupted, and a conflicting request is
    rejected.
 4. Manual jobs beat broker-run automatic passes. The automatic job is kept with status
-   `preempted`, a reason, and `preempted_by`, and Slack is told. If the manual job is cancelled,
+   `preempted`, a reason, and `preempted_by`, and a `preempted` notification goes into the feed. If the manual job is cancelled,
    the next plan restores the pass. Passes within `preempt_cutoff_seconds` (180 s) of starting
    are not preempted.
 5. Windows of a receiver still recorded by an old service (`legacy`/`shadow` mode) cannot be
@@ -40,7 +40,7 @@ old recorders all share that one table, and all of them appear on the Satellite 
 | bias tee | R01/R02 have none; R05 has one but cannot be switched per serial (`false` only) | `true`/`false`, must be explicit |
 
 R05 is fed by ANTSW-01, so `receiver.antenna` must name a switch port antenna. A job pauses
-ADS-B and ends any Slack-agent lease on R05. Agent leases are capped to end 30 s before the next
+ADS-B and ends any ad-hoc lease on R05. Agent leases are capped to end 30 s before the next
 reservation.
 
 SatDump (`decode_after_recording`): the pipeline must be installed, `input_type: baseband`,
@@ -60,7 +60,7 @@ sidecar (`<raw>.json`) with the full request, resolved settings, capture result,
 SatDump outcome.
 
 The web page and the `/v1/scheduler/*` API also show each job's **lifecycle state**
-(`store.LIFECYCLE`); the Slack bot keeps the detailed statuses:
+(`store.LIFECYCLE`); the stored statuses stay more detailed:
 
 | Lifecycle | Stored status | Meaning |
 |---|---|---|
@@ -316,7 +316,10 @@ Steps:
      never kills a recording).
 4. Undo with `sudo deploy/sudo/rollback-recorders.sh`.
 
-## Slack
+## Slack (retired)
+
+> **Retired.** The obsagent Slack bot is no longer used; the Starlab Brain chat replaced it. Notifications go into
+> the notification feed. This section is kept for reference.
 
 The full command reference and the Slack app setup are in `docs/COMMANDS.md` and the final
 deployment checklist. Replies and notifications go to the owner's DM with the bot, one thread per

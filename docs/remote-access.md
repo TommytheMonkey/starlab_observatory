@@ -100,10 +100,9 @@ the computer. It doesn't matter which you use: they all sign in the same way.
 - After setup, links last **15 minutes**.
 - Once you've opened a link, that browser stays signed in for **30 days**.
 - `starlab web-link --first` prints only the best link, for copying into a message.
-- If the Slack integration is set up, you can also ask it for a link.
 
 `starlab web-link` runs on the Starlab computer itself. If you're not sitting at it, log in with SSH first (next
-section), or use the [Slack integration](slack-integration.md).
+section).
 
 ## Logging in to the Starlab computer with SSH
 

@@ -46,7 +46,7 @@ Please read this before relying on Starlab with your own hardware.
 | Architecture | x86_64 or ARM64. |
 | Python | 3.12 or newer, plus the `python3-venv` package. All three distributions above ship a new enough Python. |
 | Disk | At least 2 GB free to install (the installer refuses less), and 10 GB or more for data (it warns below that). Recordings need far more: one satellite pass of raw IQ is 1 to 8 GB. |
-| Network | Needed during installation to download Python packages. Afterwards it's only needed for optional things: current orbital elements, Google Calendar, Slack and remote receiver hosts. |
+| Network | Needed during installation to download Python packages. Afterwards it's only needed for optional things: current orbital elements, Google Calendar and remote receiver hosts. |
 | systemd | Used to run Starlab as a service. Without it (in containers, for example) the installer prints the command to start Starlab yourself. |
 
 Install the basics:
@@ -132,7 +132,7 @@ Every path is configurable. Nothing assumes a particular user name or folder.
 | `--bind ADDR` | Listen address; overrides `--access` | `0.0.0.0` (network) or `127.0.0.1` (local) |
 | `--port N` | Web and API port | `8751` |
 | `--udev` | Add udev rules so the service account can open common USB SDRs | off |
-| `--no-slack` | Skip the Slack Socket Mode package (`slack_sdk`), which is otherwise installed for the Slack setup | installed |
+| `--no-slack`, `--with-slack` | Ignored, with a warning: Starlab no longer has Slack support. An upgrade removes an old `slack_sdk` package from the venv | — |
 | `--no-service` | Don't install a systemd service | off |
 | `--no-start` | Install the service but don't start it | off |
 | `--upgrade` | Upgrade an existing installation (see [Upgrading](#upgrading)) | off |
@@ -165,7 +165,7 @@ It prints one link per address this computer can be reached at; open the one tha
 - Until setup is finished, a link is valid for **24 hours**; afterwards, for **15 minutes**.
 - After you open it, that browser stays signed in for **30 days**.
 
-Not at the Starlab computer? Log in to it with SSH, or use the Slack integration. Both are explained in
+Not at the Starlab computer? Log in to it with SSH, as explained in
 [Opening Starlab from another computer](remote-access.md#signing-in).
 
 ## Receiver software (optional)
@@ -239,7 +239,7 @@ The long form, if you need it: `sudo -u starlab env STARLAB_CONFIG=/etc/starlab/
 | Database | `/var/lib/starlab/db/starlab.sqlite3` | `~/.local/share/starlab/data/db/starlab.sqlite3` |
 | Database backups | `/var/lib/starlab/db/backups/` | `…/data/db/backups/` |
 | Recordings | `/var/lib/starlab/recordings/jobs` (manual), `…/recordings/auto` (automatic) | the same under `…/data/recordings` |
-| Secrets (API token, SSH key, Slack tokens) | `/var/lib/starlab/secrets` (mode 700) | `…/data/secrets` |
+| Secrets (API token, SSH key) | `/var/lib/starlab/secrets` (mode 700) | `…/data/secrets` |
 | Logs | `journalctl -u starlab` | `journalctl --user -u starlab` |
 
 `starlab.toml` holds only what Starlab needs before the database opens: the data folder, the listen address and
@@ -264,9 +264,10 @@ The full guide, including how to set up SSH from macOS, Windows and Linux:
 
 ## Optional extras
 
-- **Slack notifications and commands:** see [Slack integration](slack-integration.md). Socket Mode needs the
-  `slack_sdk` package, which the installer adds unless you pass `--no-slack`. If it failed (no network), rerun
-  `sudo ./install.sh`: it adds the package even when Starlab itself is already up to date.
+- **Notifications:** go into Starlab's notification feed (`GET /v1/notifications`). Starlab no longer sends them
+  anywhere itself; on the original station the Starlab Brain forwards urgent ones to a phone. Older installs may
+  have left `secrets/slack.json` and `run/slack-state.json` in the data folder; nothing reads them, so you can
+  delete them.
 - **Google Calendar:** publishes bookings to a Google calendar. Set it up in the web page (setup wizard →
   *Integrations*, or **Settings → Integrations**): upload a Google service-account key, share the calendar with it,
   test, and turn it on. No files on the server and no restart. See [Google Calendar](google-calendar.md).

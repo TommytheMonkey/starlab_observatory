@@ -1,4 +1,7 @@
-# Slack command reference
+# Slack command reference (retired)
+
+> **Retired.** This was the obsagent Slack bot on monkeybrain. The Starlab Brain chat replaced it, and Starlab no
+> longer has any Slack support. Kept for reference.
 
 Everything refers to a **recording id**: the id of the job that made the recording.
 
@@ -92,7 +95,10 @@ restricted to safe names and values. No Slack text ever reaches a shell.
 
 ## Notifications
 
-Notices go to your DM, **one thread per recording/job**. Kinds:
+> **Retired.** Notifications now go into the notification feed (`GET /v1/notifications`); the Starlab Brain
+> forwards urgent ones to the phone. The rest of this section describes the old bot.
+
+Notices went to your DM, **one thread per recording/job**. Kinds:
 
 | Kind | When |
 |---|---|

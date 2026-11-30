@@ -1,5 +1,7 @@
 # Starlab Observatory — current state
 
+> 2026-11-30: Slack was removed from Starlab; notifications go to the feed and the Starlab Brain forwards urgent ones. Slack references below are historical.
+
 Audit of the repository as of 2026-10-14 (`feature/observatory-updates`, based on `main` 56ac0c0), plus the
 production host it runs on. Read-only: nothing was changed while gathering this. File references are
 `path:line` in the repository. Station coordinates, credentials and internal addresses are deliberately left out.

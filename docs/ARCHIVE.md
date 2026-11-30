@@ -1,5 +1,7 @@
 # Recording archive, decoding and retention
 
+> 2026-11-30: Slack was removed from Starlab; notifications go to the feed and the Starlab Brain forwards urgent ones. Slack references below are historical.
+
 Brief 8. One place to browse recordings, see what each one achieved, decode them again, and control how long
 their raw IQ is kept and where it lives.
 
@@ -114,7 +116,7 @@ For each raw IQ file it:
    FM noise above the tones kept synthetic passes from decoding even at 25 dB carrier-to-noise);
 4. keeps the result as a WAV (artifact kind `audio`) and decodes **every** SSTV image in it. ARISS sends one about
    every 2–3 minutes, each with its own VIS header. Each image is an `image` artifact, shown under Images and posted
-   to Slack like METEOR images.
+   to the notification feed like METEOR images.
 
 No image is a normal outcome: the ISS sends SSTV only during announced events. Such an attempt is **completed**
 ("no SSTV images"), not failed, and it does not mark the signal as "not detected". The outcome counts SSTV

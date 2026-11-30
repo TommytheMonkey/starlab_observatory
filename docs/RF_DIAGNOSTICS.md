@@ -40,8 +40,8 @@ On top of that:
   parts before you disconnect anything.
 - **Cleanup.** Stepped captures close the receiver in a `finally` block, so it is released even after an
   error. A capture stops at the end of its reservation; any steps it did not reach are reported.
-- **Quiet.** Test progress shows in the web UI, not Slack (`metadata.quiet`). Receiver health alerts still go
-  to Slack.
+- **Quiet.** Test progress shows in the web UI, not the notification feed (`metadata.quiet`). Receiver health
+  alerts still go into the feed.
 - **Low-priority analysis.** All analysis runs in the existing queue at `nice 19` / `ionice idle`, and pauses
   while anything records.
 - **Nothing is deleted automatically.** Raw IQ is kept under `/data/observatory/tests/`.

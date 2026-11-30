@@ -13,8 +13,11 @@ a user install keeps the same layout under `~/.local/share/starlab/data` and `~/
 |---|---|---|
 | **Database**: settings and their history, receivers, rules, the schedule, job and test history, the recordings index, signal-path diagram, receiver hosts and their accepted keys | `/var/lib/starlab/db/starlab.sqlite3` | Starlab's database backups (below) |
 | **Bootstrap configuration** | `/etc/starlab/starlab.toml` and `install.env` | Copy the files |
-| **Secrets**: API token, Starlab's SSH key for receiver hosts, Slack tokens, Google credentials | `/var/lib/starlab/secrets/` | Copy securely (they're credentials); keep the mode 700/600 |
+| **Secrets**: API token, Starlab's SSH key for receiver hosts, Google credentials | `/var/lib/starlab/secrets/` | Copy securely (they're credentials); keep the mode 700/600 |
 | **Recordings** (raw IQ, decoded images, plots) | `/var/lib/starlab/recordings/` and any other storage folders | Ordinary file backup; they can be large |
+
+Installs from before Slack was removed may still have `/var/lib/starlab/secrets/slack.json` and
+`/var/lib/starlab/run/slack-state.json`. Nothing reads them any more; you can delete them instead of backing them up.
 
 A database backup does **not** include the recording files, the secrets or `starlab.toml`. A configuration export
 includes even less: see [Export and import](#configuration-export-and-import).
@@ -112,8 +115,9 @@ keep a readable record.
 
 **Settings → Configuration file → Download export.** The file `starlab-config-<time>.json` contains:
 
-- the settings documents (Observatory, Storage, Notifications, Integrations, Slack, Simulation, Satellites,
-  Scheduling, Interface), current version only;
+- the settings documents (Observatory, Storage, Notifications, Integrations, Simulation, Satellites,
+  Scheduling, Interface), current version only. Older exports that still have a `slack` section import fine;
+  that section is skipped;
 - the signal-path layout (antennas, parts, chains, switch ports);
 - the receivers added in the web page (ID, name, host, driver, serial, model, capabilities).
 
@@ -157,7 +161,7 @@ To keep everything (history, schedule, recordings index):
 3. Stop the new service: `sudo systemctl stop starlab`.
 4. Copy over:
    - the backup file, into the new `/var/lib/starlab/db/backups/`;
-   - the secrets folder, if you want to keep the same SSH key (no need to re-authorize receiver hosts) and Slack or
+   - the secrets folder, if you want to keep the same SSH key (no need to re-authorize receiver hosts) and
      Google credentials. Keep ownership `starlab:starlab` and mode 700;
    - any `starlab.toml` changes you made (merge them; don't overwrite the new file blindly);
    - the recordings folders, if you want them.

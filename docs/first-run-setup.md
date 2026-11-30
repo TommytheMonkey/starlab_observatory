@@ -29,7 +29,7 @@ browser, even after a restart. Everything the wizard sets stays editable later u
 | 5 | Receivers | optional | Add discovered receivers, then verify each one. |
 | 6 | Satellites | optional | Choose satellites, the minimum peak elevation, and whether to download orbital elements. |
 | 7 | Scheduling | optional | Manual, automatic or hybrid. |
-| 8 | Integrations | optional | Set up Google Calendar and Slack, or skip them. |
+| 8 | Integrations | optional | Set up Google Calendar, or skip it. |
 | 9 | Validation | yes | Run the setup checks. |
 | 10 | Finish | yes | Finish setup. |
 
@@ -109,9 +109,6 @@ Each takes effect at once, without a restart.
 - **Google Calendar:** puts booked recordings on a Google calendar. Upload a Google service-account key (the card
   links to the Google Cloud pages that make one), share your calendar with the address Starlab shows, enter the
   calendar ID, then **Test connection** and **Turn on**. Details and error messages: [Google Calendar](google-calendar.md).
-- **Slack:** notifications in a channel and a `/starlab` command. Choose the connection and channel, copy the app
-  manifest into Slack, paste the two tokens Slack gives you, then **Test connection** and **Turn on**. Details:
-  [Slack integration](slack-integration.md).
 
 The Finish step lists which integrations are on.
 

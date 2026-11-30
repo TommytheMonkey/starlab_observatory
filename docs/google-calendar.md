@@ -70,7 +70,7 @@ example its Tailscale HTTPS address).
 
 | Method | Path | |
 |---|---|---|
-| GET | `/v1/integrations` | Google Calendar and Slack: on/off and running |
+| GET | `/v1/integrations` | Google Calendar: on/off and running |
 | GET | `/v1/integrations/calendar` | state, calendar ID, the key's e-mail address (never the key), last sync |
 | PUT | `/v1/integrations/calendar/key` | `{key_json}`: the key file's text |
 | DELETE | `/v1/integrations/calendar/key` | removes the key (refused while the calendar is on) |

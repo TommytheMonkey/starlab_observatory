@@ -24,7 +24,6 @@ More guides:
 | [Satellite scheduling](docs/satellite-scheduling.md) | Pass prediction, manual bookings, automatic rules |
 | [Backup and restore](docs/backup-and-restore.md) | Database backups, configuration export/import, rolling back an upgrade |
 | [Troubleshooting](docs/troubleshooting.md) | Messages and what to do about them |
-| [Slack integration](docs/slack-integration.md) | Optional notifications and commands |
 | [Recording archive](docs/ARCHIVE.md) | Recordings, decoding, storage and retention |
 
 Developers: `tests/install/container-test.sh [image]` runs a full install, the setup wizard in simulation mode, a

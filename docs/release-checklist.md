@@ -1,5 +1,7 @@
 # Release checklist: receiver inventory + persistent configuration
 
+> 2026-11-30: Slack was removed from Starlab; notifications go to the feed and the Starlab Brain forwards urgent ones. Slack references below are historical.
+
 This covers the feature-branch work up to this document (`feature/observatory-updates`): database schema 1 → 3,
 the receiver inventory (discovered → configured → verified), and versioned settings. Nothing here is deployed.
 **Merging into `main` and deploying need the owner's approval.** Every step that touches the station is marked
@@ -302,7 +304,7 @@ hardware test proves it.
       same automatic passes, none dropped or added.
 - [ ] Settings page: values match `observatory.toml`, with no "observatory.toml says something else" warnings.
 - [ ] The RF editor loads the same layout version as before the restart.
-- [ ] The calendar keeps updating (next sync within a few minutes), and Slack still gets job notifications.
+- [ ] The calendar keeps updating (next sync within a few minutes), and job notifications still go into the notification feed.
 - [ ] The cutover scripts and `aobs schedule set-mode` still work as before. They edit `observatory.toml`; the
       broker re-syncs those receivers from the file at its next restart, the same timing as today.
 

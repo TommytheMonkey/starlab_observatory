@@ -13,12 +13,12 @@ Starlab keeps its configuration in two places, each for a reason.
 |---|---|---|
 | Observatory | Settings | name, description, display time zone, latitude/longitude/elevation (never in the repository) |
 | Storage | Settings | output folders (under the allowed roots), automatic-recording retention, free-space reserve |
-| Notifications | Settings | which notification kinds reach Slack |
+| Notifications | Settings | what goes into the notification feed |
 | Integrations | Settings | Google Calendar on/off and ID, publishing jobs to it, antenna switch address |
 | Interface | Settings | web defaults, such as the signal-test length |
 | Signal paths | the diagram | antennas, parts, chains, switch ports (versioned since before this phase) |
 | Receivers | Receivers | inventory, capabilities, readiness evidence |
-| Manual jobs | Slack / API | the schedule |
+| Manual jobs | web page / API | the schedule |
 
 Per-browser conveniences (unsaved drafts, the last opened tab) stay in the browser.
 

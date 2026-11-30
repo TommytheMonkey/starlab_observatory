@@ -1,5 +1,7 @@
 # Release readiness — Starlab Observatory (2026-10-16)
 
+> 2026-11-30: Slack was removed from Starlab; notifications go to the feed and the Starlab Brain forwards urgent ones. Slack references below are historical.
+
 Assessment of the `feature/observatory-updates` branch after briefs 1–10. It states what was tested and how, and
 what was not tested.
 

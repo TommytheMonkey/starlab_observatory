@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/starlab_observatory_logo.png" alt="Starlab Observatory" width="420"></p>
 
-**An autonomous, receive-only home radio observatory.** Starlab schedules and records weather-satellite passes, shares a handful of SDR receivers between automatic and manual work without collisions, decodes and analyzes what it captures, and can be operated in plain English from Slack.
+**An autonomous, receive-only home radio observatory.** Starlab schedules and records weather-satellite passes, shares a handful of SDR receivers between automatic and manual work without collisions, decodes and analyzes what it captures.
 
 It runs on a single Linux box with a small fleet of RTL-SDR and SDRplay receivers, a few purpose-built antennas, and a network-controlled antenna switch.
 
@@ -13,10 +13,10 @@ It runs on a single Linux box with a small fleet of RTL-SDR and SDRplay receiver
   > Starlab now listens for much more than weather satellites:
   >
   > - **🏴 Pirate Watch:** Around-the-clock monitoring of the UHF military satcom downlink band (243–270 MHz). It learns the noise floor and steady carriers, catches intermittent voice bursts, records
-  each one as audio, and transcribes it with Whisper on the local GPU. Includes a live waterfall, heat map and clip library, plus Slack alerts if the receiver drops off USB. →
+  each one as audio, and transcribes it with Whisper on the local GPU. Includes a live waterfall, heat map and clip library, plus an alert in the notification feed if the receiver drops off USB. →
   [docs](docs/pirate-watch.md)
   > - **🖼️  SSTV Watch:** Listens on the HF SSTV calling frequencies (20/15/10 m by day, 40/80 m at night) with an Airspy HF+. It detects transmissions, decodes and quality-scores each image, keeps the
-  audio and IQ, and posts good images to a gallery and to Slack. ISS SSTV images join the same gallery. → [docs](docs/sstv-watch.md)
+  audio and IQ, and posts good images to a gallery and to the notification feed. ISS SSTV images join the same gallery. → [docs](docs/sstv-watch.md)
   > - **🎧 ISS audio and APRS:** ISS passes now produce Doppler-corrected, listenable FM audio for every channel, playable right from the Recordings page. APRS packets are decoded into a packet viewer
   with parsed fields, a map of reported positions, and click-to-play audio for each packet. → [docs](docs/ARCHIVE.md)
   > - **🎈 Stratolink balloon tracking (new):** Tracks high-altitude balloons carrying Meshtastic LoRa trackers through SenseCAP M2 gateways running custom receive-only firmware. Mission Control has a
@@ -36,9 +36,15 @@ It runs on a single Linux box with a small fleet of RTL-SDR and SDRplay receiver
 - **Sensible priorities.** Satellite passes beat manual use, which beats background discovery. A manual job can preempt an automatic pass (and the pass is restored if the job is cancelled), but nothing ever interrupts a recording that's already running.
 - **Decoding and analysis.** Recordings can be sent through SatDump, with the broker's own DSP stage shifting and decimating off-center signals first. Analysis tools produce waterfalls, noise-floor and clipping reports, and side-by-side comparisons of the same pass captured on different receivers.
 - **Google Calendar sync.** Every planned recording appears on a shared calendar, set up from the web page (upload a key, test, turn on). Event IDs are deterministic, so a lost database never creates duplicate events, and passes that drop out of the forecast are flagged rather than left looking healthy.
-- **Slack.** Optional notifications and a `/starlab` command, set up from the setup wizard. The original station also runs a Claude-powered Slack bot that can check status, book recordings, kick off decodes, upload images, and take a receiver for interactive listening, all through the same broker API and rules as everything else.
+- **Notifications.** Bookings, recordings, failures and health changes go into a notification feed (`GET /v1/notifications`). On the original station a separate system, the Starlab Brain, sends urgent ones to a phone and adds a chat drawer to the web page.
 - **Use it from any browser.** Starlab runs on the box next to the radios; you use it from your laptop or phone, at home or, with Tailscale, from anywhere over HTTPS.
 - **RF signal-path editor.** A drag-and-drop web page models how antennas, filters, amplifiers, the antenna switch, and receivers are actually wired. The scheduler validates jobs against that layout, and every save is versioned.
+
+## The web page
+
+A sidebar on the left groups the pages: **Observe** (Recordings, Scheduler, Archive (soon)), **Hardware** (Receivers, Antennas & chains, Stations (soon)), **Watches** (Pirate Watch, SSTV, Stratolink) and **System** (Settings, Logs). Each tab has its own address, such as `/observe/scheduler/calendar` or `/system/settings/storage`, so you can bookmark it. The page opens on `/hardware/antennas/signal-paths`; old `/rf` links still work.
+
+**System › Logs** shows service logs: Starlab's `starlab*.service` units from the journal, plus the Starlab Brain's units on monkeybrain. It is read-only, with filters, live follow and an **Ask the brain** button on each line.
 
 ## Design principles
 
@@ -73,8 +79,7 @@ flowchart LR
     B & S & P --> DB
     UI --> B
     B --> CAL[Google Calendar]
-    BOT[Slack agent<br/>Claude] <--> B
-    BOT -.-> SAT[SatNOGS node]
+    BRAIN[Starlab Brain<br/>phone alerts · chat] <--> B
 ```
 
 | Package | Role |
@@ -85,7 +90,7 @@ flowchart LR
 | `src/aobs/calendar` | Idempotent Google Calendar rendering and sync |
 | `src/aobs/hardware` | RTL-SDR inventory (by serial, never by USB index) and antenna-switch access |
 | `src/aobs/db` | SQLAlchemy Core schema (portable SQLite → PostgreSQL) |
-| `agent/obsagent` | Slack bot, slash commands, and a locked-down SatNOGS integration |
+| `agent/obsagent` | Retired Slack bot (the Starlab Brain chat replaced it); kept for reference |
 
 ## Hardware
 
@@ -129,7 +134,7 @@ decoding you want.
      home network                    http://starlab.local:8751/rf/login/…
    ```
 
-   The setup wizard opens: name and location, receivers, satellites, scheduling, and optional Slack and Google
+   The setup wizard opens: name and location, receivers, satellites, scheduling, and optional Google
    Calendar. Starlab answers only your private networks and Tailscale, and nothing records until you book a
    recording or enable a rule. For a new link later, run `starlab web-link` on that computer (or over SSH).
 
@@ -145,7 +150,6 @@ Full guides:
 | [Remote receivers](docs/remote-receivers.md) | receivers on other Linux computers over SSH |
 | [Satellite scheduling](docs/satellite-scheduling.md) | passes, manual bookings, automatic rules |
 | [Recordings and archive](docs/ARCHIVE.md) | outcomes, decoding, storage, retention |
-| [Slack integration](docs/slack-integration.md) | optional notifications and `/starlab` commands |
 | [Google Calendar](docs/google-calendar.md) | publishing recordings to a calendar from the web page |
 | [Backup and restore](docs/backup-and-restore.md) | backups, export/import, rolling back an upgrade |
 | [Troubleshooting](docs/troubleshooting.md) | error messages and what to do |
@@ -164,7 +168,8 @@ aobs broker                      # run the broker API
 aobs schedule validate job.json  # dry-run a recording request
 ```
 
-Its Slack bot (`agent/`) offers `/radio-*` commands and plain-English questions; see [COMMANDS](docs/COMMANDS.md).
+**Retired:** its Slack bot (`agent/`) offered `/radio-*` commands and plain-English questions. The Starlab Brain chat
+replaced it; [COMMANDS](docs/COMMANDS.md) is kept for reference.
 
 ## Documentation
 
@@ -172,9 +177,8 @@ Its Slack bot (`agent/`) offers `/radio-*` commands and plain-English questions;
 |---|---|
 | [ARCHITECTURE](docs/ARCHITECTURE.md) | Principles, components, pass state machine, readiness checks |
 | [SCHEDULER](docs/SCHEDULER.md) | Booking rules, priorities, hardware limits, job states, recorder migration |
-| [COMMANDS](docs/COMMANDS.md) | Full Slack command reference and decoding details |
+| [COMMANDS](docs/COMMANDS.md) | Retired Slack bot command reference (historical) and decoding details |
 | [ARCHIVE](docs/ARCHIVE.md) | Recordings page: outcomes, decoder profiles, storage, transfer and retention |
-| [Slack integration](docs/slack-integration.md) | Optional notifications and `/starlab` commands; manifest, credentials, security |
 | [RF_PATHS](docs/RF_PATHS.md) | The signal-path editor and what a save changes |
 | [DISCOVERY_ENGINE](docs/DISCOVERY_ENGINE.md) | Design for background RF scanning and signal discovery |
 | [OPERATIONS](docs/OPERATIONS.md) · [RUNBOOK](docs/RUNBOOK.md) | Install, recovery, and day-to-day operation |
@@ -183,7 +187,7 @@ Its Slack bot (`agent/`) offers `/radio-*` commands and plain-English questions;
 ## Roadmap
 
 - [x] Environment inventory and satellite operations (forecast, readiness, outcomes, calendar)
-- [x] Unified scheduler, broker API, and Slack agent
+- [x] Unified scheduler and broker API (the Slack agent that came with it is retired)
 - [x] SatDump decoding, IQ health checks, and RF analysis
 - [x] RF signal-path editor
 - [x] Installer, first-run setup wizard, simulation mode, remote receiver hosts
@@ -200,7 +204,7 @@ Its Slack bot (`agent/`) offers `/radio-*` commands and plain-English questions;
 ```
 
 About 530 tests cover the scheduler, broker, forecasting, readiness, DSP, IQ health, calendar sync, the setup wizard,
-integrations, web access and the Slack command layer. `tests/install/container-test.sh` runs the installer end to end
+integrations and web access. `tests/install/container-test.sh` runs the installer end to end
 in a clean container.
 
 ## License

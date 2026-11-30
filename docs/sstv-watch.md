@@ -1,9 +1,9 @@
 # SSTV watch
 
 Listens for SSTV on the HF calling frequencies, decodes every image, files it in a gallery and posts good ones to
-Slack. ISS images from pass recordings join the same gallery. Modelled on the [pirate watch](pirate-watch.md): its
+the notification feed. ISS images from pass recordings join the same gallery. Modelled on the [pirate watch](pirate-watch.md): its
 own service (`starlab-sstv-watch`, user tommy), receivers borrowed through the broker's lease API, a control
-endpoint the broker's web page talks to, Slack through the broker.
+endpoint the broker's web page talks to, notifications through the broker.
 
 ## How it works
 
@@ -29,9 +29,9 @@ endpoint the broker's web page talks to, Slack through the broker.
    with the next, scaled down for nearly flat frames: noise scores ~0, a clean picture ~0.9. Below `min_quality`
    (0.35) the transmission is filed as `noise` (not shown unless asked) with its audio and IQ kept. SNR is the
    1100–2300 Hz band over the audio noise around it.
-7. **Slack.** Each good decode: a thumbnail with frequency, sideband, band, mode, local time, receiver, quality and
-   SNR (notification kind `sstv`, posted with the image by the broker's Slack service). More than `batch_max` (5) in
-   `batch_window_s` (10 min): the rest go out as one batched message with the best six thumbnails when the window
+7. **Notifications.** Each good decode goes into the notification feed: a thumbnail with frequency, sideband, band, mode, local time, receiver, quality and
+   SNR (notification kind `sstv`, with the image). More than `batch_max` (5) in
+   `batch_window_s` (10 min): the rest go in as one batched notification with the best six thumbnails when the window
    ends. ISS SSTV images are posted by the broker as soon as their pass is decoded, always (even with decoded-image
    notifications off or a quiet job).
 
@@ -68,7 +68,7 @@ for ISS the pass recording.
 ## Setup
 
 1. `sudo ~/starlab-dev/deploy/upgrade-from-head.sh` (the broker's side: `/sstvwatch`, the `sstv` notification kind,
-   the Slack upload, the queue priority).
+   the queue priority).
 2. The broker must lend the HF receiver: `OBS-R10` in `[broker] receivers` in `/etc/starlab/starlab.toml`.
 3. `cp ~/starlab-dev/deploy/sstvwatch.example.toml ~/.config/starlab/sstvwatch.toml` and edit; the broker token is read
    from `~/.config/observatory/broker.env` like the pirate watch's.
@@ -80,5 +80,5 @@ for ISS the pass recording.
 - OBS-R10 needs an HF antenna on its HF input; it is not behind ANTSW-01 (whose MA-30 loop on port 8 serves the
   switch's own receiver).
 - Tests (`tests/test_sstvwatch.py`) generate Robot 36, Martin 1, Scottie 1 and PD 120 with pysstv (an encoder only),
-  modulate them onto USB/LSB IQ with noise, and check detection, decode, the noise threshold, the timeout and Slack
+  modulate them onto USB/LSB IQ with noise, and check detection, decode, the noise threshold, the timeout and notification
   batching; they never open a receiver.

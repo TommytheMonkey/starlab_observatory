@@ -1,5 +1,7 @@
 # Starlab Observatory — target architecture
 
+> 2026-11-30: Slack was removed from Starlab; notifications go to the feed and the Starlab Brain forwards urgent ones. Slack references below are historical.
+
 Where the system should end up so that someone else can install it on their own Linux computer, connect their own
 receivers, and run it without Slack, Tailscale, or this station's legacy software. It is built from the existing
 code (see `current-state.md`), not a rewrite. Implementation order is in `migration-plan.md`.
