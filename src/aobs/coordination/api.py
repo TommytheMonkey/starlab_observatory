@@ -29,7 +29,7 @@ class LeaseIn(BaseModel):
 
 class NotifyIn(BaseModel):
     # programs beside Starlab: the pirate watch raises receiver alerts (health); the SSTV watch reports good decodes
-    # (sstv: data.images = [{path, title}] thumbnails under its data_dir, which the Slack service uploads)
+    # (sstv: data.images = [{path, title}] thumbnails under its data_dir)
     kind: Literal["health", "sstv"] = "health"
     text: str = Field(min_length=1, max_length=2000)
     data: dict[str, Any] = Field(default_factory=dict)
@@ -111,8 +111,7 @@ code{background:#232936}}</style></head><body>
 <p>Sign-in links work for 15 minutes (24 hours while setup is unfinished). To get a new one, open a terminal on the
 computer Starlab runs on, or log in to it with SSH from this one, and run:</p>
 <p><code>starlab web-link</code></p>
-<p>It prints one link per address this computer can be reached at. Open the one that matches how you reach it. If the
-Slack integration is set up, you can also ask it for a link.</p>
+<p>It prints one link per address this computer can be reached at. Open the one that matches how you reach it. </p>
 <p>Not sure how to log in with SSH? See the guide <i>Opening Starlab from another computer</i> in Starlab's docs.</p>
 </body></html>"""
 
@@ -133,7 +132,7 @@ def _install_access_check(app: FastAPI, allowed: Any) -> None:
 
 class CancelIn(BaseModel):
     reason: str = "cancelled by owner"
-    actor: str = "slack"
+    actor: str = "api"
 
 
 def create_app(broker: Broker, api_token: str, watchdog_s: float = 5.0,
@@ -415,9 +414,9 @@ def create_app(broker: Broker, api_token: str, watchdog_s: float = 5.0,
         if body.get("batch"):
             b = body["batch"]
             return cat().cancel_batch(b.get("receiver"), b.get("source"), b.get("start"), b.get("end"), b.get("job_ids"),
-                                      body.get("confirm"), body.get("reason", "batch cancel"), body.get("actor", "slack"))
+                                      body.get("confirm"), body.get("reason", "batch cancel"), body.get("actor", "api"))
         return cat().cancel(body.get("job_id"), body.get("attempt_id"), body.get("confirm"),
-                            body.get("reason", "cancelled from Slack"), body.get("actor", "slack"))
+                            body.get("reason", "cancelled through the API"), body.get("actor", "api"))
 
     @app.post("/v1/catalog/import", dependencies=deps)
     def catalog_import(body: dict[str, Any]) -> dict[str, Any]:
@@ -814,7 +813,7 @@ def create_app(broker: Broker, api_token: str, watchdog_s: float = 5.0,
                     "receivers": {"label": "Receivers", "edit": "Receivers",
                                   "count": len(rows), "from_web": sum(r["origin"] == "ui" for r in rows),
                                   "remote": sum(r["host"] != "local" for r in rows)},
-                    "manual_jobs": {"label": "Manual recording jobs", "edit": "Slack or the jobs API",
+                    "manual_jobs": {"label": "Manual recording jobs", "edit": "the Scheduler page or the jobs API",
                                     "note": "stored in the schedule database as they are booked"},
                     "scheduling": {"label": "Automatic settings in the config file", "edit": "the config file",
                                    "note": "older automatic settings per receiver; new automatic recording is set up in "
@@ -1084,51 +1083,6 @@ def create_app(broker: Broker, api_token: str, watchdog_s: float = 5.0,
             replan()
         return res
 
-    # ---- Optional Slack integration (brief 9). Settings live in the "slack" settings document; credentials are
-    # write-only here and stored in the secrets folder.
-    def slack() -> Any:
-        sv = getattr(sched(), "slack", None)
-        if sv is None:
-            raise BrokerError("the Slack integration is not available on this broker", 501)
-        return sv
-
-    @app.get("/v1/slack")
-    def slack_get(who: str = Depends(ui_auth)) -> dict[str, Any]:
-        return slack().overview()
-
-    @app.get("/v1/slack/manifest")
-    def slack_manifest(download: bool = False, who: str = Depends(ui_auth)) -> Any:
-        import json as _json
-
-        from ..slack.manifest import manifest, problems
-        sv = slack()
-        m = manifest(sv.cfg(), str(sched().s.config.section("site").get("name") or "Observatory"))
-        if download:
-            return Response(_json.dumps(m, indent=2) + "\n", media_type="application/json",
-                            headers={"Content-Disposition": 'attachment; filename="starlab-slack-manifest.json"'})
-        return {"manifest": m, "problems": problems(sv.cfg())}
-
-    @app.put("/v1/slack/credentials")
-    def slack_credentials(body: dict[str, Any], who: str = Depends(ui_auth)) -> dict[str, Any]:
-        from ..slack.credentials import CredentialError
-        try:
-            out = slack().creds.update(dict(body or {}))
-        except CredentialError as exc:
-            raise BrokerError(str(exc), 400) from None
-        from ..logjson import log_event
-        log_event(logging.getLogger("aobs.slack"), "slack credentials changed", by=who,
-                  fields=sorted(body or {}))      # names only, never values
-        return {"credentials": out}
-
-    @app.post("/v1/slack/test")
-    def slack_test(body: dict[str, Any], who: str = Depends(ui_auth)) -> dict[str, Any]:
-        return slack().test(bool((body or {}).get("post_message")))
-
-    @app.post("/v1/slack/apply")
-    def slack_apply(who: str = Depends(ui_auth)) -> dict[str, Any]:
-        """Start, restart or stop the integration with the saved settings and credentials (no broker restart)."""
-        return slack().reload()
-
     from ..web.integrations_api import register as register_integrations
     register_integrations(app, sched, ui_auth)            # Google Calendar from the web page, shared integrations UI
 
@@ -1151,15 +1105,6 @@ def create_app(broker: Broker, api_token: str, watchdog_s: float = 5.0,
     stratolink_proxy.register(app, ui_auth, api_token,
                               lambda: stratolink_proxy.daemon_url(scheduler.s.config if scheduler else None),
                               PAGE_HEADERS)
-
-    @app.post("/slack/commands")
-    async def slack_commands(request: Request) -> JSONResponse:
-        """Slash commands in HTTP mode. No bearer token: every request must carry a valid Slack signature."""
-        body = await request.body()
-        if len(body) > 64 * 1024:
-            return JSONResponse({"error": "too large"}, status_code=413)
-        code, out = slack().handle_http(dict(request.headers), body)
-        return JSONResponse(out, status_code=code)
 
     # ---- Recording archive (brief 8): library, outcomes, decoding, files, storage and retention, profiles
     @app.get("/v1/archive/recordings")
@@ -1322,8 +1267,8 @@ def create_app(broker: Broker, api_token: str, watchdog_s: float = 5.0,
 
     @app.post("/v1/notifications", dependencies=deps)
     def notify(body: NotifyIn) -> dict[str, Any]:
-        """Queue a notification: health goes to the Slack agent's channel (it polls GET /v1/notifications); sstv is
-        posted with its thumbnails by the broker's Slack service."""
+        """Queue a notification for the feed (GET /v1/notifications), which the Starlab Brain polls and forwards urgent
+        ones from as phone alerts."""
         s = sched().s
         with s.engine.begin() as conn:
             s.notify(conn, body.kind, None, body.text, body.data)

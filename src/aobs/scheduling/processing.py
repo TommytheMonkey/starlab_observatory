@@ -1085,7 +1085,7 @@ class Processor:
 
     def reclassify_decodes(self) -> int:
         """Earlier code called a decode attempt `completed` when SatDump merely ran. Re-label those that produced
-        nothing as `failed` (results untouched) so history and Slack agree with reality."""
+        nothing as `failed` (results untouched) so history and the notifications agree with reality."""
         with self.s.engine.begin() as conn:
             rows = conn.execute(select(proc_attempts.c.attempt_id, proc_attempts.c.result, proc_attempts.c.status_reason,
                                        proc_attempts.c.resolved)

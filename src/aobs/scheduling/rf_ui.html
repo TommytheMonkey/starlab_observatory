@@ -848,7 +848,7 @@ function bin() {
 function render() {
   if (S.signin) {
     $("app").innerHTML = `<div class="panel signin"><h2 style="margin-top:0">Sign in</h2><p>This page needs a sign-in link. On the computer Starlab runs on, run <code>starlab web-link</code> and open the link it prints.</p>
-      <p>If the Slack bot is set up, you can also ask it for <i>"the RF editor link"</i>. A link works for 15 minutes; after that this browser stays signed in for 30 days.</p></div>`;
+      <p>A link works for 15 minutes; after that this browser stays signed in for 30 days.</p></div>`;
     return;
   }
   if (!S.data) { $("app").innerHTML = `<p class="muted" style="padding:16px">Loading…</p>`; return; }
@@ -3247,21 +3247,19 @@ const Lab = (() => {
     loadIntegrations();
   }
 
-  // ---------------------------------------------------------------- Slack and Google Calendar setup
-  // The cards come from /ui/integrations.js, shared with the setup wizard. The Slack settings themselves are the
-  // "Slack" settings card above; the Slack card makes the manifest, takes the tokens (write-only), tests and turns
-  // the integration on or off. The calendar card takes the Google key, tests the calendar and turns publishing on.
+  // ---------------------------------------------------------------- Google Calendar setup
+  // The card comes from /ui/integrations.js, shared with the setup wizard. It takes the Google key, tests the
+  // calendar and turns publishing on.
   function loadIntegrations() {
-    const sl = body().querySelector("[data-slack-card]"), cal = body().querySelector("[data-cal-card]");
-    if (!sl || !cal) return;
+    const cal = body().querySelector("[data-cal-card]");
+    if (!cal) return;
     if (!window.StarlabIntegrations) {
       const m = `<div class="banner err" style="margin:0">The broker is running older code than this page. Restart it to set up integrations here.</div>`;
-      sl.innerHTML = m; cal.innerHTML = m; return;
+      cal.innerHTML = m; return;
     }
     const refreshDoc = (doc) => async () => {
       L.cfg.documents[doc] = await api(`/v1/config/${doc}`); L.cfgEdit[doc] = clone(L.cfg.documents[doc].current.data); refreshCard(doc);
     };
-    StarlabIntegrations.mountSlack(sl, {api, onSlackDoc: refreshDoc("slack")});
     const c = StarlabIntegrations.mountCalendar(cal, {api});
     cal.addEventListener("click", (e) => {        // turning the calendar on or off saves the Integrations document
       const a = e.target.closest("[data-sc]");
@@ -3278,7 +3276,7 @@ const Lab = (() => {
     else if (f.kind === "downlinks") input = `<table class="t">${f.choices.map((c) => `<tr><td><label style="font-weight:400;white-space:nowrap"><input type="checkbox" data-cf="${esc(doc)}" data-cfk="${esc(f.key)}" data-dl="${esc(c.key)}" data-dldef="${c.default ? 1 : 0}" ${((v || {})[c.key] ?? c.default) ? "checked" : ""}> ${esc(c.satellite)} ${MHz(c.hz, 3)}</label></td><td class="muted" style="font-size:12px">${esc(c.mode)}${(v || {})[c.key] !== undefined && (v || {})[c.key] !== c.default ? ` <span class="tag">changed</span>` : ""}</td></tr>`).join("")}</table>`;
     else if (f.kind === "int" || f.kind === "float") input = `<input type="number" ${attr} ${f.min != null ? `min="${f.min}"` : ""} ${f.max != null ? `max="${f.max}"` : ""} step="${f.kind === "int" ? 1 : "any"}" value="${v ?? ""}" ${f.nullable ? `placeholder="not set"` : ""}>`;
     else input = `<input ${attr} value="${esc(v ?? "")}" ${f.kind === "tz" ? `list="tz-list"` : ""} ${f.nullable ? `placeholder="not set"` : ""}>`;
-    const label = f.kind === "bool" ? "" : `<label for="${id}">${esc(f.kind === "kinds" ? "Send to Slack" : f.label)}${f.applies === "restart" ? ` <span class="tag">applies after a broker restart</span>` : ""}</label>`;
+    const label = f.kind === "bool" ? "" : `<label for="${id}">${esc(f.kind === "kinds" ? "Put in the notification feed" : f.label)}${f.applies === "restart" ? ` <span class="tag">applies after a broker restart</span>` : ""}</label>`;
     return `<div class="field">${label}${input}${f.kind === "bool" && f.applies === "restart" ? ` <span class="tag">applies after a broker restart</span>` : ""}${f.help ? `<div class="muted" style="font-size:12px;margin-top:3px">${esc(f.help)}</div>` : ""}</div>`;
   }
   function docCard(doc, d) {
@@ -3306,7 +3304,7 @@ const Lab = (() => {
       <div class="grid2">${Object.entries(v.documents).map(([doc, d]) => docCard(doc, d)).join("")}</div>
       <h4 class="sect">Integrations</h4>
       <div class="grid2"><div class="card" data-cal-card><p class="muted" style="font-size:12.5px">Loading…</p></div>
-        <div class="card" data-slack-card><p class="muted" style="font-size:12.5px">Loading…</p></div></div>
+        </div>
       <h4 class="sect">Also persisted, edited elsewhere</h4>
       <div class="grid2">
         <div class="card"><h4>${esc(m.signal_paths.label)}</h4><p style="font-size:13px">Version ${esc(m.signal_paths.version)}, saved ${esc(when(m.signal_paths.saved_at))}. Edit in the diagram; History at the top has every version.</p></div>
@@ -4908,7 +4906,7 @@ const Router = (() => {
   const RX_SECT = [["Receivers Starlab controls", "receivers"], ["Discovered hardware", "discovered"], ["Documentation only", "documentation"]];
   const SET_SECT = [["Integrations", "integrations"], ["Also persisted", "backups"], ["Export, import and backups", "backups"]];
   const SET_DOC = {observatory: "observatory", interface: "observatory", storage: "storage", notifications: "notifications",
-                   integrations: "integrations", slack: "integrations", simulation: "simulation", satellites: "satellites",
+                   integrations: "integrations", simulation: "simulation", satellites: "satellites",
                    scheduling: "scheduling", setup: "backups"};
   function sectionsShow(table, tab, docs) {
     let sect = null;

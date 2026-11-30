@@ -1,4 +1,4 @@
-"""HTTP control for the pirate watch: the Slack agent (on monkeybrain) frees OBS-R05 for SDR++ and takes it back,
+"""HTTP control for the pirate watch: the Starlab Brain (on monkeybrain) frees OBS-R05 for SDR++ and takes it back,
 and Starlab's web page (through the broker, on 127.0.0.1) shows the watch, its hits and its clips.
 
 Listens on observatory's Tailscale address and on 127.0.0.1, and takes the broker's bearer token: whoever may lease

@@ -4,7 +4,7 @@ Per receiver mode:
   legacy  -> windows the old service will record are imported as locked `legacy` rows
   shadow  -> legacy rows as above, plus broker-planned `auto` rows with status `shadow` (never executed)
   broker  -> broker-planned `auto` rows that the runner executes; a manual job holding the
-             device turns the pass into `skipped` (recorded with the reason, Slack is told)
+             device turns the pass into `skipped` (recorded with the reason, and a notification)
 
 Predictions jitter by a second or two between TLE refreshes, so a planned pass is matched to
 an existing row by receiver + satellite + overlapping window, not by an exact key.

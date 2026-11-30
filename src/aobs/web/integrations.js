@@ -1,4 +1,4 @@
-// Starlab: Slack and Google Calendar setup cards, shared by the setup wizard (/setup) and Settings (/rf).
+// Starlab: the Google Calendar setup card, shared by the setup wizard (/setup) and Settings.
 // Each page passes its own api() helper (same-origin fetch with the X-AOBS-RF header). Credentials go to the server
 // write-only: nothing secret is ever sent back to the page.
 "use strict";
@@ -15,93 +15,6 @@
   }
   const checks = (c) => c ? `<table class="si-tbl">${c.checks.map((x) => `<tr><td>${x.ok ? "✅" : "❌"}</td><td><b>${esc(x.check)}</b></td><td>${esc(x.detail)}</td></tr>`).join("")}</table>` : "";
   const note = (m) => m ? `<p style="font-size:13px;margin:6px 0" class="${m.bad ? "si-bad" : "si-ok"}">${esc(m.text)}</p>` : "";
-
-  // ---------------------------------------------------------------- Slack
-  // withSettings: also show the few Slack settings needed to get going (the wizard has no Slack settings card).
-  function mountSlack(el, {api, withSettings = false, onSlackDoc = null}) {
-    const S = {ov: null, doc: null, manifest: null, test: null, msg: null, err: null};
-    async function load() {
-      try { S.ov = await api("/v1/slack"); S.err = null; if (withSettings) S.doc = await api("/v1/config/slack"); }
-      catch (e) { S.ov = null; S.err = e.message; }
-      render();
-    }
-    function render() {
-      if (!S.ov) { el.innerHTML = `<div class="si-card"><b>Slack</b><div class="banner err">${esc(S.err || "Loading…")}</div></div>`; return; }
-      const o = S.ov, c = o.settings, cr = o.credentials, socket = c.mode !== "http";
-      const credRow = (k, need) => `<label class="si-l">${esc(cr[k].label)} ${cr[k].set ? `<span class="tag ok">set</span>` : need ? `<span class="tag warn">needed</span>` : `<span class="tag">not needed</span>`}</label>
-        <div class="si-row" style="margin:0"><input type="password" autocomplete="off" data-si-cred="${k}" placeholder="${cr[k].set ? "leave empty to keep the saved value" : "paste it here"}">
-        ${cr[k].set ? `<button class="btn small" data-si="clear" data-k="${k}">Remove</button>` : ""}</div>`;
-      const state = !o.enabled ? `<span class="tag">off</span>` :
-        `<span class="tag ${o.running ? "ok" : "warn"}">${o.running ? "connected" : "on, not running"}</span>` +
-        (socket && c.commands_enabled ? ` Socket Mode ${o.socket_connected ? "connected" : o.socket_connected === false ? "<b>not connected</b>" : "not started"}` : "") +
-        (o.last_post ? ` · last message ${esc(when(o.last_post))}` : "");
-      const settings = withSettings ? `<li>Choose how Slack connects and where notifications go, then save:
-          <label class="si-l">Connection</label><select data-si-set="mode"><option value="socket" ${socket ? "selected" : ""}>Socket Mode: Starlab connects out to Slack; no public address needed (recommended)</option><option value="http" ${socket ? "" : "selected"}>HTTP: Slack calls a public HTTPS address of this server</option></select>
-          ${socket ? "" : `<label class="si-l">Public HTTPS address of this server</label><div class="si-row" style="margin:0"><input type="text" data-si-set="public_base_url" value="${esc(c.public_base_url || "")}" placeholder="https://starlab.example.org"></div>`}
-          <label class="si-l">Channel ID for notifications</label><div class="si-row" style="margin:0"><input type="text" data-si-set="channel_id" value="${esc(c.channel_id || "")}" placeholder="C0123456789"></div>
-          <div class="muted" style="font-size:12.5px">In Slack: open the channel → its name → the ID at the bottom (C…).</div>
-          <label style="font-weight:400;font-size:13.5px;display:block;margin-top:6px"><input type="checkbox" data-si-set="commands_enabled" ${c.commands_enabled ? "checked" : ""}> The <code>/${esc(c.command || "starlab")}</code> slash command</label>
-          <div class="si-row"><button class="btn small" data-si="save-settings">Save these</button><span class="muted" style="font-size:12.5px">Which events are posted: Settings → Slack.</span></div></li>` : "";
-      el.innerHTML = `<div class="si-card"><div class="h" style="display:flex;gap:8px;align-items:center"><b>Slack</b> ${state}</div>
-        <p class="muted" style="font-size:13px;margin:4px 0">Notifications about recordings in a channel, and a <code>/${esc(c.command || "starlab")}</code> command. Starlab works fully without it.</p>
-        ${o.last_error ? `<div class="banner err">${esc(o.last_error)}</div>` : ""}
-        ${socket && c.commands_enabled && o.socket_mode_available === false ? `<div class="banner warn">Socket Mode needs an optional package that isn't installed. On the Starlab computer run <code>sudo ./install.sh --with-slack</code> in Starlab's source folder, or choose HTTP, or turn off the slash command (notifications work without it).</div>` : ""}
-        ${(o.problems || []).length ? `<div class="banner warn">${o.problems.map(esc).join("<br>")}</div>` : ""}
-        <ol class="si-steps">${settings}
-          <li><button class="btn small" data-si="manifest">Show the Slack app manifest</button> In Slack, <a href="https://api.slack.com/apps?new_app=1" target="_blank" rel="noopener">Create New App</a> → <i>From an app manifest</i> → choose the workspace → paste it.</li>
-          <li><i>Install to Workspace</i>, then copy the <b>Bot User OAuth Token</b> (OAuth &amp; Permissions). ${socket ? "Also create an <b>App-Level Token</b> with the scope <code>connections:write</code> (Basic Information → App-Level Tokens)." : "Also copy the <b>Signing Secret</b> (Basic Information)."}</li>
-          <li>Paste them here and save, then invite the app to the channel (<code>/invite @${esc((c.app_name || "Starlab").toLowerCase())}</code>).</li>
-          <li><b>Test connection</b>, then <b>Turn on</b>.</li></ol>
-        ${S.manifest ? `<div class="si-row"><button class="btn small" data-si="copy">Copy manifest</button><a class="btn small" href="/v1/slack/manifest?download=1">Download</a><button class="btn small" data-si="hide">Hide</button></div><div class="si-pre">${esc(JSON.stringify(S.manifest, null, 2))}</div>` : ""}
-        ${credRow("bot_token", true)}${credRow(socket ? "app_token" : "signing_secret", c.commands_enabled)}
-        <div class="si-row"><button class="btn small primary" data-si="save-creds">Save tokens</button>
-          <button class="btn small" data-si="test">Test connection</button><button class="btn small" data-si="test-post">Send a test message</button>
-          ${o.enabled ? `<button class="btn small" data-si="apply">${o.running ? "Restart" : "Start"}</button><button class="btn small" data-si="disable">Turn off</button>` : `<button class="btn small primary" data-si="enable">Turn on</button>`}</div>
-        ${note(S.msg)}${checks(S.test)}
-        <p class="muted" style="font-size:12px;margin:6px 0 0">Tokens are stored in the server's secrets folder, never shown again, logged or exported.</p></div>`;
-    }
-    async function saveSlackDoc(changes, noteText) {
-      const cur = await api("/v1/config/slack");
-      await api("/v1/config/slack", {method: "PUT", body: JSON.stringify({data: {...cur.current.data, ...changes}, base_version: cur.current.version, note: noteText})});
-      if (onSlackDoc) await onSlackDoc();
-    }
-    el.addEventListener("click", async (e) => {
-      const a = e.target.closest("[data-si]");
-      if (!a || !el.contains(a)) return;
-      const act = a.dataset.si; S.msg = null;
-      try {
-        if (act === "manifest") S.manifest = (await api("/v1/slack/manifest")).manifest;
-        else if (act === "hide") S.manifest = null;
-        else if (act === "copy") { await navigator.clipboard.writeText(JSON.stringify(S.manifest, null, 2)); S.msg = {text: "Manifest copied."}; }
-        else if (act === "save-settings") {
-          const ch = {};
-          el.querySelectorAll("[data-si-set]").forEach((i) => { ch[i.dataset.siSet] = i.type === "checkbox" ? i.checked : i.value.trim() || (i.dataset.siSet === "public_base_url" ? null : ""); });
-          await saveSlackDoc(ch, "Slack set up from the integrations card"); S.msg = {text: "Saved."};
-        } else if (act === "save-creds" || act === "clear") {
-          const b = {};
-          if (act === "clear") b[a.dataset.k] = null;
-          else el.querySelectorAll("[data-si-cred]").forEach((i) => { if (i.value.trim()) b[i.dataset.siCred] = i.value.trim(); });
-          if (!Object.keys(b).length) S.msg = {text: "Nothing to save: paste a token first.", bad: true};
-          else { await api("/v1/slack/credentials", {method: "PUT", body: JSON.stringify(b)}); S.msg = {text: act === "clear" ? "Removed." : "Saved. Now test the connection."}; }
-        } else if (act === "test" || act === "test-post") {
-          S.test = await api("/v1/slack/test", {method: "POST", body: JSON.stringify({post_message: act === "test-post"})});
-          S.msg = S.test.ok ? {text: "Everything checks out."} : {text: "Some checks failed; see below.", bad: true};
-        } else if (act === "enable" || act === "disable") {
-          await saveSlackDoc({enabled: act === "enable"}, act === "enable" ? "Slack turned on" : "Slack turned off");
-          const ov = await api("/v1/slack/apply", {method: "POST", body: "{}"});
-          S.msg = act === "disable" ? {text: "Slack is off. The tokens are kept; remove them above if you no longer need them."}
-            : ov.running ? {text: "Slack is on."} : {text: "Turned on, but it is not running: " + (ov.last_error || "see above"), bad: true};
-        } else if (act === "apply") {
-          const ov = await api("/v1/slack/apply", {method: "POST", body: "{}"});
-          S.msg = ov.running ? {text: "Slack restarted."} : {text: "Not running: " + (ov.last_error || "see above"), bad: true};
-        }
-        S.ov = await api("/v1/slack");
-      } catch (err) { S.msg = {text: err.message, bad: true}; }
-      render();
-    });
-    load();
-    return {reload: load};
-  }
 
   // ---------------------------------------------------------------- Google Calendar
   function mountCalendar(el, {api}) {
@@ -184,5 +97,5 @@
     return {reload: load};
   }
 
-  window.StarlabIntegrations = {mountSlack, mountCalendar};
+  window.StarlabIntegrations = {mountCalendar};
 })();

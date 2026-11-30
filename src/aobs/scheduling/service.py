@@ -19,7 +19,7 @@ MAX_DOWNLOAD = 100 * 1024**2
 
 
 def artifacts(job: dict[str, Any]) -> dict[str, Any]:
-    """Every file a job produced, with existence and size; raw IQ is listed but never sent over Slack."""
+    """Every file a job produced, with existence and size; raw IQ is listed but never sent anywhere."""
     def info(p: str | None) -> dict[str, Any] | None:
         if not p:
             return None
@@ -151,8 +151,6 @@ class SchedulerService:
         from .status import StatusService
         self.catalog = Catalog(scheduler, processor)
         self.status = StatusService(scheduler, None, processor, self)
-        from ..slack.service import SlackService
-        self.slack = SlackService(scheduler, self.status, self.catalog)     # does nothing until enabled
         self.calendar_client, self.calendar_id = calendar_client, calendar_id
         self.calendar_error: str | None = None
         self._cal_lock = threading.Lock()
@@ -180,10 +178,6 @@ class SchedulerService:
             self.s.profiles.seed_sstv()              # once: the SSTV decoder, also on databases seeded before it
         except Exception:  # noqa: BLE001
             LOG.exception("creating the built-in decoder profiles failed")
-        try:
-            self.slack.start()                       # optional: only when Settings → Slack enables it (brief 9)
-        except Exception:  # noqa: BLE001 - Slack must never stop the observatory
-            LOG.exception("starting the Slack integration failed")
 
         def plan_loop() -> None:
             interval = float(self.s.settings.get("plan_interval_seconds", 300))
@@ -257,7 +251,7 @@ class SchedulerService:
                               f"{self.last_calendar['error']}" if bad else "Google Calendar sync recovered.")
 
     def watch_health(self, interval_s: float = 900) -> None:
-        """Post to Slack only when a check enters or leaves FAIL (no repeated noise)."""
+        """Post to the notification feed only when a check enters or leaves FAIL (no repeated noise)."""
         from .health import health
 
         def loop() -> None:
@@ -280,7 +274,6 @@ class SchedulerService:
 
     def stop(self) -> None:
         self._stop.set()
-        self.slack.stop()
         self.runner.stop()
         if self.processor is not None:
             self.processor.stop()

@@ -92,18 +92,3 @@ def test_http_lists_bookings_and_applies_choices(http, env):
         {"job_id": jid, "action": "move", "receiver_id": "OBS-R01"}]}, auth)
     assert code == 200 and res["ok"] and env.s.get(jid)["receiver_id"] == "OBS-R01"
     assert http("/v1/scheduler/reassign", "POST", {"decisions": "x"}, auth)[0] == 400
-
-
-def test_slack_says_once_that_recordings_need_a_receiver(env):
-    from test_slack import enable, service
-    sv, fake = service(env)
-    enable(env, notify_upcoming=False, notify_completed=False, notify_failed=False, notify_storage=False)
-    sv._init_state()
-    jid = book(env)
-    sv.tick()
-    env.s.receivers.pop("OBS-R02")                            # disabled: no longer a receiver the scheduler uses
-    got = [p for p in sv.tick() if "was removed" in p]
-    assert len(got) == 1 and "*OBS-R02*" in got[0] and "Choose a receiver" in got[0]
-    assert not [p for p in sv.tick() if "was removed" in p]   # once
-    reassign.apply(env.s, [{"job_id": jid, "action": "cancel"}], "owner (web)")
-    assert not [p for p in sv.tick() if "was removed" in p]

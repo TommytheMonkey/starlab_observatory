@@ -1,5 +1,5 @@
 """Holds OBS-R05 through the Starlab broker's ad-hoc lease (POST /v1/lease), so the watch never
-fights scheduled recordings, the Slack agent, or anything else that asks the broker.
+fights scheduled recordings, the Starlab Brain, or anything else that asks the broker.
 
 The broker caps an ad-hoc lease to end 30 s before the next scheduled job on the receiver,
 and a job that starts takes the receiver by ending the lease. The keeper renews every few
@@ -61,7 +61,7 @@ class BrokerClient:
             raise LeaseError(f"{method} {path}: {exc}") from exc
 
     def alert(self, text: str, data: dict[str, Any] | None = None) -> None:
-        """A health notification: the Slack agent posts it to its channel."""
+        """A health notification for the feed (the Starlab Brain forwards it as a phone alert)."""
         self.call("POST", "/v1/notifications", {"kind": "health", "text": text, "data": data or {}})
 
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Rotate the Starlab broker API token (the bearer token for /v1/lease, /v1/state, the pirate watch's control
-# endpoint and the Slack agent). Web sign-ins use a separate key and are not affected.
+# endpoint and the Starlab Brain). Web sign-ins use a separate key and are not affected.
 #
 #   sudo /home/tommy/starlab-dev/deploy/rotate-broker-token.sh
 #
@@ -97,7 +97,7 @@ done
 
 cat <<EOF
 
-=== monkeybrain (the Slack agent) ===
+=== monkeybrain (the Starlab Brain) ===
 Until this is done the agent's broker calls fail with HTTP 401 (it can't lease R05 or see the station state).
 The agent reads BROKER_TOKEN from ~/.config/observatory/broker.env on monkeybrain (agent/obsagent/agent.py).
 On monkeybrain, run (it fetches the new token from observatory over SSH, so it never shows on screen):

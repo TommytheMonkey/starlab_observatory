@@ -1,4 +1,4 @@
-"""The SSTV watch: listen on the HF SSTV calling frequencies, decode every image, archive it and tell Slack.
+"""The SSTV watch: listen on the HF SSTV calling frequencies, decode every image, archive it and notify.
 
 Loop, per HF watcher (OBS-R10 by default), the pirate watch's way:
   1. Hold the receiver through the broker (piratewatch.lease.LeaseKeeper). The broker ends the lease 30 s before
@@ -12,7 +12,7 @@ Loop, per HF watcher (OBS-R10 by default), the pirate watch's way:
      the end of the image time of the mode the VIS names. A dwell never ends in the middle of a transmission.
   4. Each transmission is decoded in its own process (decodeworker.run_decode: timeout + heartbeat), scored, and
      kept as an image when its quality score passes min_quality; noise is logged but not shown. Good decodes go to
-     Slack (notify.Notifier, batched past batch_max in batch_window_s).
+     the notification feed (notify.Notifier, batched past batch_max in batch_window_s).
 ISS passes (145.800 / 437.550 FM) are recorded and decoded by the broker on the receiver that has them; the watch
 imports those images into its gallery (iss.py-style scan of the broker's results), and the broker posts them.
 
@@ -70,7 +70,7 @@ class Station:
                  iss_roots: tuple[str, ...] = ISS_ROOTS):
         self.s, self.clock, self.iss_roots = s, clock, iss_roots
         s.root.mkdir(parents=True, exist_ok=True)
-        os.chmod(s.root, 0o755)                        # the broker (another account) reads thumbnails for Slack
+        os.chmod(s.root, 0o755)                        # the broker (another account) reads thumbnails for the gallery
         self.store = Store(s.path("sstvwatch.sqlite3"))
         self.planner = Planner(s)
         self.lock = threading.Lock()

@@ -19,6 +19,8 @@ from typing import Any
 from ..db.schema import SCHEMA_VERSION
 from .store import DOCS, SettingsError
 
+RETIRED = {"slack"}            # settings documents of removed features: older exports still import
+
 EXPORT_FORMAT = 1
 SECRET_KEY = re.compile(r"token|secret|password|passwd|private_key|credential|api_?key|cookie|session", re.I)
 
@@ -81,6 +83,10 @@ def import_config(s: Any, payload: Any, author: str, dry_run: bool = True) -> di
     report: dict[str, Any] = {"settings": {}, "signal_paths": None, "receivers": [], "errors": []}
     store = s.config_store
     settings = payload.get("settings") or {}
+    retired = sorted(n for n in settings if n in RETIRED)
+    settings = {n: d for n, d in settings.items() if n not in RETIRED}
+    if retired:
+        report["skipped"] = [f"{n!r}: no longer part of Starlab (skipped)" for n in retired]
     for name, doc in settings.items():
         if name not in DOCS:
             report["errors"].append(f"unknown settings document {name!r}")

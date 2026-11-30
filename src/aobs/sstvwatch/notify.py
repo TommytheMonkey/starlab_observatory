@@ -1,8 +1,8 @@
-"""Slack for good decodes: a thumbnail with frequency, mode and time, through the broker (kind "sstv").
+"""Notifications for good decodes: a thumbnail with frequency, mode and time, through the broker (kind "sstv").
 
 Up to batch_max decodes in any batch_window_s go out one by one; past that they are held and sent together as one
-message (count, bands, modes, the best few thumbnails) when the window ends, so a busy band does not flood Slack.
-ISS pass images are posted by the broker itself as soon as their decode finishes (always, see SlackService), so the
+message (count, bands, modes, the best few thumbnails) when the window ends, so a busy band does not flood the feed.
+ISS pass images are filed by the broker itself as soon as their decode finishes, so the
 watch only files them in its gallery.
 """
 
@@ -84,5 +84,5 @@ class Notifier:
     def _deliver(self, text: str, data: dict[str, Any]) -> None:
         try:
             self.send(text, {"source": "sstv-watch", **data})
-        except Exception as exc:  # noqa: BLE001 - Slack being down never stops the watch
+        except Exception as exc:  # noqa: BLE001 - the broker being down never stops the watch
             LOG.warning("SSTV notification failed: %s", exc)

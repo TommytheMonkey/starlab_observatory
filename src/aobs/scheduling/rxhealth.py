@@ -4,7 +4,7 @@ Runs after a capture ends (broker recordings) and when a legacy recorder's file 
 It reads ~8 MB per file, so it is safe to run while other receivers record. Results go to
   * the job result (capture.iq_health / capture.tuner, or iq_health for legacy rows),
   * <raw>.health.json next to the recording, indexed as a `diagnostics` artifact,
-  * a `health` Slack notification when the IQ is suspiciously flat or the capture failed.
+  * a `health` notification when the IQ is suspiciously flat or the capture failed.
 
 A replayed buffer (repeating_buffer) is a state of the receiver, not of one recording: it is alerted once when it
 appears (from a recording or from a pass's pre-pass check), reminded at most every REMIND_HOURS while it lasts, and

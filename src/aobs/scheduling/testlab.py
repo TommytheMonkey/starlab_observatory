@@ -6,7 +6,7 @@ the ANTSW-01 lease for OBS-R05, the streaming capture process, IQ health, storag
 signal-path snapshot at capture start, and the low-priority analysis queue (paused while anything
 records). What a test adds:
   * conflict_policy.on_automatic_job = "reject": a test never displaces a satellite pass;
-  * metadata.quiet: progress shows in the web UI, not in Slack (receiver-health alerts still go);
+  * metadata.quiet: progress shows in the web UI, not in the notification feed (receiver-health alerts still go);
   * a short lead (test_min_lead_seconds, default 20 s) instead of the 2 minutes manual jobs need;
   * the `rf_test` analysis task (testmetrics.py) with fixed settings, so tests stay comparable;
   * a row in rf_tests with what the test was for (name, tags, baseline, comparison group).

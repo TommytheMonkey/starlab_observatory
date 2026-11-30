@@ -174,7 +174,7 @@ def test_reset_can_be_turned_off(rig: Any) -> None:
     assert usb.resets == [] and w.state == "error"
 
 
-def test_a_receiver_gone_from_usb_alerts_slack_once_after_five_minutes_and_again_when_back(rig: Any) -> None:
+def test_a_receiver_gone_from_usb_alerts_once_after_five_minutes_and_again_when_back(rig: Any) -> None:
     usb = Usb()
     w, fb, alerts, clock = rig(usb)
     gone = {"yes": True}
@@ -188,7 +188,7 @@ def test_a_receiver_gone_from_usb_alerts_slack_once_after_five_minutes_and_again
     assert alerts == []
     clock["now"] = t0 + dt.timedelta(minutes=5)
     w.cycle()
-    assert len(alerts) == 1 and "gone from USB for 5 min" in alerts[0][0] and "Slack alerted" in w.detail
+    assert len(alerts) == 1 and "gone from USB for 5 min" in alerts[0][0] and "alert sent" in w.detail
     assert alerts[0][1]["receiver"] == "OBS-R05" and alerts[0][1]["source"] == "pirate-watch"
     clock["now"] = t0 + dt.timedelta(hours=2)
     w.cycle()

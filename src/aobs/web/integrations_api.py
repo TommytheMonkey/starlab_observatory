@@ -1,5 +1,5 @@
 """Integrations set up from the web page (setup wizard step 8 and Settings): Google Calendar, plus the shared
-integrations script that the wizard and Settings both load. Slack keeps its own /v1/slack endpoints (brief 9).
+integrations script that the wizard and Settings both load.
 """
 
 from __future__ import annotations
@@ -47,11 +47,8 @@ def register(app: FastAPI, sched: Callable[[], Any], ui_auth: Callable[..., str]
     def integrations_overview(who: str = Depends(ui_auth)) -> dict[str, Any]:
         svc = sched()
         cal = cs.status(svc.s.config, svc)
-        sl = getattr(svc, "slack", None)
-        slack = sl.overview() if sl is not None else {"enabled": False, "running": False}
         return {"calendar": {"enabled": cal["enabled"] and cal["publish"], "running": cal["running"],
-                             "calendar_id": cal["calendar_id"]},
-                "slack": {"enabled": bool(slack.get("enabled")), "running": bool(slack.get("running"))}}
+                             "calendar_id": cal["calendar_id"]}}
 
     @app.get("/v1/integrations/calendar")
     def calendar_get(who: str = Depends(ui_auth)) -> dict[str, Any]:

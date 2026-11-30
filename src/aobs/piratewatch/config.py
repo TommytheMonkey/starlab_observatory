@@ -48,12 +48,12 @@ class Settings:
     stall_s: float = 15.0                   # rtl_power / rtl_fm silent this long = the receiver went away (USB drop)
     # a wedged RTL stays on USB but streams nothing (R05, 2026-11-12, an hour off the air): after this many
     # rtl_power no-data failures in a row the watch resets the receiver's USB port and resumes once the serial is
-    # back; more than usb_resets_per_hour in an hour stops the watch and alerts Slack. 0 = never reset.
+    # back; more than usb_resets_per_hour in an hour stops the watch and sends an alert. 0 = never reset.
     usb_reset_after: int = 3
     usb_resets_per_hour: int = 3
     usb_reenumerate_s: float = 20.0
     # a receiver gone from USB entirely (R05 2026-11-14: never re-enumerated, the watch waited 2 h unnoticed) alerts
-    # Slack once after this long, and again when it is back. 0 = never alert.
+    # an alert once after this long, and again when it is back. 0 = never alert.
     usb_missing_alert_s: float = 300.0
     # this many identical sweeps in a row (after the first) = rtl_power is replaying a dead receiver's buffer: no data
     frozen_sweeps: int = 5
@@ -91,7 +91,7 @@ class Settings:
     renew_every_s: float = 5.0
     retry_lease_s: float = 60.0
 
-    # control endpoint for the Slack agent (release / resume / status); same bearer token as the broker
+    # control endpoint for the Starlab Brain (release / resume / status); same bearer token as the broker
     control_host: str = ""                 # empty: this computer's Tailscale IPv4 (tailscale_ipv4), else 127.0.0.1
     control_port: int = 8752
     control_local: bool = True              # also listen on 127.0.0.1, for Starlab's web page (through the broker)

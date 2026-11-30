@@ -4,7 +4,7 @@ A link is valid for 15 minutes; opening it sets a 30-day session cookie in that 
 wizard is finished, links last 24 hours instead (purpose "setup-login"), so the link the installer prints still
 works after a coffee; those stop working as soon as setup is finished. The
 signing key lives in <data>/secrets/rf_ui_key (created on first use, mode 0600). Anyone who can
-run `starlab web-link` on the server, or ask the Slack bot, can get a link.
+run `starlab web-link` on the server can get a link.
 """
 
 from __future__ import annotations

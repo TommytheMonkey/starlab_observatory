@@ -1,5 +1,5 @@
 """System › Logs on Starlab's side: only starlab*.service units, levels from Starlab's JSON lines, cursors, and the
-page wiring (no Slack involved)."""
+page wiring."""
 
 from __future__ import annotations
 

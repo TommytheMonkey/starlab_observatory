@@ -88,7 +88,7 @@ async function api(path, opts = {}) {
 function signin() {
   $("steps").innerHTML = "";
   $("main").innerHTML = `<h2>Sign in</h2><p>This page needs a sign-in link. On the computer Starlab runs on, run:</p>
-    <p><code>starlab web-link</code></p><p class="muted">It prints one link per address this computer can be reached at; open the one that matches how you reach it. Not at that computer? Log in to it with SSH first (see the guide <i>Opening Starlab from another computer</i>). This browser then stays signed in for 30 days. If the Slack integration is set up, it can give you a link too.</p>`;
+    <p><code>starlab web-link</code></p><p class="muted">It prints one link per address this computer can be reached at; open the one that matches how you reach it. Not at that computer? Log in to it with SSH first (see the guide <i>Opening Starlab from another computer</i>). This browser then stays signed in for 30 days.</p>`;
 }
 const doc = (name) => W.cfg[name]?.current?.data || {};
 async function loadCfg() { const c = await api("/v1/config"); W.cfg = c.documents; W.bootstrap = c.bootstrap; }
@@ -172,9 +172,8 @@ const VIEW = {
     <div class="banner info">Whatever you choose, nothing records automatically yet: automatic recording needs a receiver that passed its hardware test and an enabled rule (Scheduler → Automatic rules), with Scheduling set to automatic or hybrid.</div>
     ${nav("scheduling", {next: "Save and continue", skip: true})}`; },
   integrations: () => `<h2>Integrations (optional)</h2>
-    <p class="muted" style="font-size:13.5px;margin-top:0">Both are optional and can be set up or changed later in Settings. Starlab works fully without them.</p>
+    <p class="muted" style="font-size:13.5px;margin-top:0">Optional; it can be set up or changed later in Settings. Starlab works fully without it.</p>
     <div class="card" id="int-calendar"></div>
-    <div class="card" id="int-slack"></div>
     ${nav("integrations", {next: "Continue", skip: true})}`,
   validation: () => `<h2>Check the setup</h2><p class="muted" style="font-size:13.5px">Checks storage, the database, prediction, receivers and security settings. Warnings don't block finishing.</p>
     <button class="btn primary" id="validate">Run the checks</button><div id="checks" style="margin-top:12px">${W.checks ? checksTable(W.checks) : ""}</div>
@@ -182,7 +181,7 @@ const VIEW = {
   finish: () => `<h2>Finish</h2>${msg()}
     <p>Starlab is ready to use. From the station page you can draw your signal paths, test receivers, look at predicted passes and book recordings.</p>
     <div class="banner info">Automatic recording stays off. Simulated receivers and their recordings stay labelled as simulated.</div>
-    <p style="font-size:14px"><b>Integrations:</b> ${W.integrations ? `Google Calendar ${W.integrations.calendar.enabled ? (W.integrations.calendar.running ? "on" : "on, not publishing yet") : "off"} · Slack ${W.integrations.slack.enabled ? (W.integrations.slack.running ? "on" : "on, not running") : "off"}` : "…"} <span class="muted" style="font-size:13px">(change them any time in Settings)</span></p>
+    <p style="font-size:14px"><b>Integrations:</b> ${W.integrations ? `Google Calendar ${W.integrations.calendar.enabled ? (W.integrations.calendar.running ? "on" : "on, not publishing yet") : "off"}` : "…"} <span class="muted" style="font-size:13px">(change them any time in Settings)</span></p>
     <div class="nav"><button class="btn" data-go="validation">Back</button><span class="sp"></span><button class="btn primary" id="finish">Finish setup</button></div>`,
 };
 function checksTable(c) {
@@ -203,7 +202,6 @@ function render() {
   if (s.step === "satellites") showPasses();
   if (s.step === "integrations" && window.StarlabIntegrations) {
     StarlabIntegrations.mountCalendar($("int-calendar"), {api});
-    StarlabIntegrations.mountSlack($("int-slack"), {api, withSettings: true});
   }
 }
 async function enter() {

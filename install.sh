@@ -11,7 +11,7 @@ set -euo pipefail
 
 SOURCE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MODE=""; PREFIX=""; CONFIG_DIR=""; DATA_DIR=""; SERVICE_USER=""; BIND=""; PORT=""
-NO_SERVICE=0; NO_START=0; UDEV=0; UPGRADE=0; DRY=0; YES=0; WITH_SLACK=1; ACCESS=""; TS_HTTPS=""; BIND_GIVEN=0
+NO_SERVICE=0; NO_START=0; UDEV=0; UPGRADE=0; DRY=0; YES=0; ACCESS=""; TS_HTTPS=""; BIND_GIVEN=0
 MIN_PY="3.12"; MIN_FREE_GB=2; WARN_FREE_GB=10
 
 usage() {
@@ -35,7 +35,6 @@ Usage: install.sh [options]
   --no-service          do not install a systemd service (containers, or to run `starlab broker` yourself)
   --no-start            install the service but do not start it
   --udev                system installs: add udev rules so the service user can open common USB SDRs
-  --no-slack            skip the Slack Socket Mode package (slack_sdk), installed by default for the Slack setup
   --upgrade             upgrade an existing installation from this source tree
   --source DIR          the Starlab source tree to install (default: where this script is)
   --yes                 do not ask questions (take the defaults)
@@ -64,7 +63,7 @@ while [ $# -gt 0 ]; do
     --service-user) SERVICE_USER="$2"; shift ;; --bind) BIND="$2"; BIND_GIVEN=1; shift ;; --port) PORT="$2"; shift ;;
     --access) ACCESS="$2"; shift ;; --tailscale-https) TS_HTTPS=1 ;; --no-tailscale-https) TS_HTTPS=0 ;;
     --no-service) NO_SERVICE=1 ;; --no-start) NO_START=1 ;; --udev) UDEV=1 ;; --upgrade) UPGRADE=1 ;;
-    --with-slack) WITH_SLACK=1 ;; --no-slack) WITH_SLACK=0 ;;
+    --with-slack|--no-slack) warn "$1: Slack was removed from Starlab; ignoring" ;;
     --source) SOURCE="$(cd "$2" && pwd)"; shift ;; --yes|-y) YES=1 ;; --dry-run) DRY=1 ;;
     -h|--help) usage; exit 0 ;;
     *) usage >&2; die "unknown option $1" ;;
@@ -261,9 +260,9 @@ EOF
   fi
   chmod 0755 "$CMD_LINK"; ok "command: starlab (in $(dirname "$CMD_LINK"))"
 fi
-if [ "$WITH_SLACK" = 1 ]; then          # optional: Slack Socket Mode (on every run, also without a version change)
-  if run "$VENV/bin/pip" install --quiet --disable-pip-version-check "slack_sdk>=3.33"; then ok "Slack Socket Mode package installed"
-  else warn "installing the Slack package (slack_sdk) failed; Slack's Socket Mode needs it (check the network and run this again)"; fi
+# Slack was removed from Starlab (2026-11-30). An environment from an older install may still hold its package.
+if [ -x "$VENV/bin/pip" ] && "$VENV/bin/pip" show -q slack_sdk >/dev/null 2>&1; then
+  run "$VENV/bin/pip" uninstall -y -q slack_sdk >/dev/null 2>&1 && ok "removed the old Slack package (slack_sdk)" || true
 fi
 
 # ------------------------------------------------------------------ 4. configuration and secrets

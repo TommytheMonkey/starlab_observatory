@@ -189,7 +189,7 @@ function renderStatus() {
     return `<div class="rxrow"><b>${esc(w.receiver)}</b><span class="tag ${cls}">${esc(label)}</span>${on ? `<span>${on}</span>` : ""}
       <span class="muted small">${esc(w.detail || "")}${w.dwell_until ? ` · next hop ${esc(new Date(w.dwell_until).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}))}` : ""}</span></div>`;
   }).join("") + `<div class="muted small">${Object.entries(st.counts || {}).map(([k, v]) => `${esc(v)} ${esc(k)}`).join(" · ") || "No transmissions yet"}
-    ${st.pending_batch ? ` · ${esc(st.pending_batch)} held for the next Slack batch` : ""} · quality threshold ${esc(st.min_quality)}</div>`;
+    ${st.pending_batch ? ` · ${esc(st.pending_batch)} held for the next batch` : ""} · quality threshold ${esc(st.min_quality)}</div>`;
   ctl.innerHTML = st.released
     ? `<button class="btn primary" data-act="resume">Resume</button>`
     : `<button class="btn" data-act="release" title="Stop the watch's radio and free its receivers (until Resume)">Release receivers</button>`;

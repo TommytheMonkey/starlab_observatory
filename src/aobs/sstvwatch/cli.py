@@ -38,7 +38,7 @@ def cmd_status(s: config.Settings, a: argparse.Namespace) -> int:
     age = (dt.datetime.now(UTC) - dt.datetime.fromisoformat(st["at"].replace("Z", "+00:00"))).total_seconds()
     print(f"{st['state']}{' (stale: is the watch running?)' if age > 30 else ''}  "
           f"decoded this run {st.get('decoded_this_run', 0)}, decode queue {st.get('decode_queue', 0)}, "
-          f"held for a Slack batch {st.get('pending_batch', 0)}")
+          f"held for a batch {st.get('pending_batch', 0)}")
     for w in st.get("watchers", []):
         on = f"{w['channel']} {w['freq_hz'] / 1e6:.3f} MHz {str(w['sideband']).upper()}" if w.get("channel") else "-"
         print(f"  {w['receiver']}: {w['state']} {w.get('detail', '')}  on {on}  lease "

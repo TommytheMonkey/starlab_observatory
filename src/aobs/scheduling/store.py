@@ -10,7 +10,7 @@ Precedence (the owner's rules, 2026-10-13):
   * manual jobs never displace other manual jobs;
   * windows imported from a legacy recorder cannot be displaced (that recorder cannot be told to skip);
   * a broker-run automatic job may be preempted by a manual job if it has not started and is more
-    than preempt_cutoff_seconds away. It is kept, marked `preempted` with the reason, and Slack is told.
+    than preempt_cutoff_seconds away. It is kept, marked `preempted` with the reason, and a notification goes out.
 """
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ HOLDING = ("scheduled", "preparing", "recording")   # statuses that hold the dev
 ACTIVE = ("preparing", "recording")
 TERMINAL = ("completed", "failed", "cancelled", "preempted", "skipped", "missed", "partial")
 
-# The job states users see (brief 6). Stored statuses keep their detail (and the Slack bot keeps working); this is
+# The job states users see (brief 6). Stored statuses keep their detail (and API clients keep working); this is
 # the one place that says which user-facing state each one is.
 LIFECYCLE = {"predicted": "PREDICTED", "shadow": "PREDICTED", "scheduled": "SCHEDULED", "preparing": "RESERVED",
              "recording": "RECORDING", "recorded": "PROCESSING", "processing": "PROCESSING",
@@ -352,7 +352,7 @@ class Scheduler:
         r = p.job["resolved"]
         job_id = new_job_id("m", now)
         via = "the web page" if requested_by.startswith("web:") else "the command line" if requested_by == "cli" \
-            else "Slack"
+            else "the API"
         paths = specmod.output_paths(p.job, job_id)
         p.job["job_id"] = job_id
         r["paths"] = paths
@@ -365,7 +365,7 @@ class Scheduler:
             target=r["target_name"], estimated_bytes=r.get("estimated_bytes"), spec=p.job, paths=paths,
             requested_by=requested_by or (p.job.get("metadata") or {}).get("requested_by") or "",
             created_at=now, updated_at=now))
-        self._event(conn, job_id, None, "scheduled", f"scheduled from {via}", requested_by or "slack", now)
+        self._event(conn, job_id, None, "scheduled", f"scheduled from {via}", requested_by or "api", now)
         self.notify(conn, "scheduled", job_id, f"Scheduled {p.job['job_name']} ({job_id}) on {r['receiver_id']}, "
                     f"{fmt_clock(r['record_start'], day=True)} to {fmt_clock(r['record_end'])}.", {"receiver": r["receiver_id"]}, now)
         for x in p.preempts:
@@ -403,7 +403,7 @@ class Scheduler:
                now: dt.datetime | None = None) -> None:
         if kind in set(self.settings.get("notifications_disabled", [])):
             return
-        if job_id and kind != "health":       # quiet jobs (signal-path tests) report in the web UI, not Slack
+        if job_id and kind != "health":       # quiet jobs (signal-path tests) report in the web UI, not the feed
             spec = conn.execute(select(sched_jobs.c.spec).where(sched_jobs.c.job_id == job_id)).scalar()
             if ((spec or {}).get("metadata") or {}).get("quiet"):
                 return

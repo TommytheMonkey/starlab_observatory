@@ -374,7 +374,7 @@ class Catalog:
 
     # ================================================================ cancellation
     def cancel(self, job_id: str | None = None, attempt_id: str | None = None, confirm: str | None = None,
-               reason: str = "cancelled from Slack", actor: str = "slack") -> dict[str, Any]:
+               reason: str = "cancelled through the API", actor: str = "api") -> dict[str, Any]:
         if attempt_id:
             return self.cancel_attempt(attempt_id)
         j = self.s.get(job_id or "")
@@ -424,7 +424,7 @@ class Catalog:
 
     def cancel_batch(self, receiver: str | None = None, source: str | None = None, start: str | None = None,
                      end: str | None = None, job_ids: list[str] | None = None, confirm: str | None = None,
-                     reason: str = "batch cancel", actor: str = "slack") -> dict[str, Any]:
+                     reason: str = "batch cancel", actor: str = "api") -> dict[str, Any]:
         now = self.s.clock()
         rows = self.s.jobs(receiver=receiver, status=["scheduled"], source=source,
                            start=dt.datetime.fromisoformat(start) if start else now,

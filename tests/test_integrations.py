@@ -152,7 +152,7 @@ def test_turning_the_calendar_on_and_off_takes_effect_without_a_restart(http, en
     assert doc["data"]["calendar_enabled"] and doc["data"]["calendar_id"] == "c_1" and doc["data"]["publish_jobs_to_calendar"]
     assert doc["author"] == "api" and env.cfg.section("calendar")["enabled"] and env.cfg.section("scheduler")["calendar"]
     ov = http("/v1/integrations", headers=AUTH)[1]
-    assert ov["calendar"] == {"enabled": True, "running": True, "calendar_id": "c_1"} and ov["slack"]["enabled"] is False
+    assert ov["calendar"] == {"enabled": True, "running": True, "calendar_id": "c_1"} and "slack" not in ov
 
     code, res, _ = http("/v1/integrations/calendar/disable", "POST", {}, AUTH)
     assert code == 200 and not res["status"]["enabled"] and not res["status"]["running"]
@@ -190,8 +190,8 @@ def test_broken_credentials_leave_scheduling_running(http, env, google, monkeypa
 def test_the_wizard_and_settings_load_the_shared_integrations_script(http):
     code, js, headers = http("/ui/integrations.js")
     assert code == 200 and headers["content-type"].startswith("text/javascript")
-    assert "window.StarlabIntegrations" in js and "mountCalendar" in js and "mountSlack" in js
+    assert "window.StarlabIntegrations" in js and "mountCalendar" in js and "mountSlack" not in js
     setup = http("/setup")[1]
-    assert '<script src="/ui/integrations.js"></script>' in setup and 'id="int-calendar"' in setup and 'id="int-slack"' in setup
+    assert '<script src="/ui/integrations.js"></script>' in setup and 'id="int-calendar"' in setup and 'int-slack' not in setup
     rf_page = http("/rf")[1]
     assert '<script src="/ui/integrations.js"></script>' in rf_page and "data-cal-card" in rf_page

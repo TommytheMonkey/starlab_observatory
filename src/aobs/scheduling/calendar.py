@@ -84,7 +84,7 @@ def render(job: dict[str, Any], tz: str) -> dict[str, Any]:
     start = dt.datetime.fromisoformat(job["record_start"])
     end = dt.datetime.fromisoformat(job["record_end"])
     status = job["status"]
-    who = {"manual": "Manual (Slack)", "auto": "Automatic (broker)", "import": "Imported",
+    who = {"manual": "Manual", "auto": "Automatic (broker)", "import": "Imported",
            "legacy": f"Automatic ({job['spec'].get('legacy_unit') or 'legacy recorder'})"}[job["source"]]
     gain = (f"{radio.get('gain_db')} dB" if radio.get("gain_db") is not None else
             ", ".join(f"{k} {v}" for k, v in (radio.get("gain_elements") or {}).items()) or radio.get("gain_mode") or "-")

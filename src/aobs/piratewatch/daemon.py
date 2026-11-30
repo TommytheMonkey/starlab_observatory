@@ -11,7 +11,7 @@ A receiver that stays on USB but streams nothing (rtl_power no data, usb_reset_a
 while the lease is still held: on a power-switchable hub port (looked up by serial at that moment) uhubctl
 power-cycles that one port, otherwise (or if uhubctl fails) its USB port is reset; the watch resumes once the same
 serial is back. A power cycle is put off while a scheduled recording is due within hub_cycle_margin_s. Past
-usb_resets_per_hour (both methods count) it stops (control.json usb_halted) and alerts Slack through the broker;
+usb_resets_per_hour (both methods count) it stops (control.json usb_halted) and sends an alert through the broker's notification feed;
 `resume` lifts it.
 
 `release` (control.json) stops the radio and hands the lease back so SDR++ server can use R05;
@@ -222,7 +222,7 @@ class Watch:
         missing = any(b.endswith(NOT_ON_USB) for b in busy)
         self.track_missing(missing)
         if missing:
-            self.set_state("waiting", f"{self.s.receiver} is not on USB" + (", Slack alerted" if self._missing_alerted
+            self.set_state("waiting", f"{self.s.receiver} is not on USB" + (", alert sent" if self._missing_alerted
                                                                              else ""))
             self.wait(10)
             return
@@ -302,7 +302,7 @@ class Watch:
 
     def recover_usb(self, why: str) -> bool:
         """Power-cycle the receiver's hub port (or, off a switchable hub, reset its USB port) and wait for its serial
-        to come back. True = resume watching; False = not recovered: either the watch is stopped (usb_halted) and Slack
+        to come back. True = resume watching; False = not recovered: either the watch is stopped (usb_halted) and an alert
         has been told, or a power cycle was put off because a recording is due (nothing counted, retried later)."""
         rx, s = self.s.receiver, self.s
         recent = self.recent_resets()
@@ -473,7 +473,7 @@ class Watch:
 
     def track_missing(self, missing: bool) -> None:
         """A receiver gone from USB entirely (it never enumerated again, so there is no no-data streak and nothing to
-        reset) leaves the watch waiting: after usb_missing_alert_s, alert Slack once, and again when it is back."""
+        reset) leaves the watch waiting: after usb_missing_alert_s, alert once, and again when it is back."""
         rx, now = self.s.receiver, self.clock()
         if not missing:
             if self._missing_since is not None:
@@ -500,7 +500,7 @@ class Watch:
         try:
             self.alert(text, {"source": "pirate-watch", "receiver": self.s.receiver, **data})
         except (LeaseError, OSError) as exc:
-            LOG.error("could not alert Slack through the broker: %s", exc)
+            LOG.error("could not send the alert through the broker: %s", exc)
 
     def halt_usb(self, why: str) -> None:
         LOG.error("watch stopped, USB recovery gave up: %s", why)
@@ -513,7 +513,7 @@ class Watch:
             self.alert(text, {"source": "pirate-watch", "receiver": self.s.receiver, "usb_halted": why,
                               "resets_last_hour": self.recent_resets()})
         except (LeaseError, OSError) as exc:
-            LOG.error("could not alert Slack through the broker: %s", exc)
+            LOG.error("could not send the alert through the broker: %s", exc)
 
     def no_bias_tee(self, index: int) -> None:
         """Before any radio work under a fresh lease: the bias tee must be off and must stay off. The rtl_* commands

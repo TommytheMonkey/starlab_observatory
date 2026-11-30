@@ -125,6 +125,16 @@ def test_export_excludes_secrets_and_import_round_trips(env):
     assert done["applied"] == [f"Observatory → version {st.current('observatory')['version']}"]
 
 
+def test_an_export_from_before_slack_was_removed_still_imports(env):
+    from aobs.scheduling import rflayout
+    env.s.rf = rflayout.RfLayout(env.s)
+    env.s.rf.load()
+    out = export(env.s)
+    out["settings"]["slack"] = {"data": {"enabled": True, "channel_id": "C123"}}
+    planned = import_config(env.s, out, "owner (web)")
+    assert planned["ok"] and "slack" not in planned["settings"] and "no longer part of Starlab" in planned["skipped"][0]
+
+
 def test_a_bad_import_writes_nothing(env):
     out = export(env.s)
     out["settings"]["storage"]["data"]["reserve_free_gib"] = -5
@@ -179,7 +189,7 @@ def test_backup_and_restore_round_trip(env, tmp_path):
 def test_configuration_api(http, env):
     auth = {"Authorization": "Bearer t"}
     code, cfg, _ = http("/v1/config", headers=auth)
-    assert code == 200 and set(cfg["documents"]) == {"observatory", "storage", "notifications", "integrations", "slack", "simulation",
+    assert code == 200 and set(cfg["documents"]) == {"observatory", "storage", "notifications", "integrations", "simulation",
                                                    "satellites", "scheduling", "ui"}
     assert cfg["managed"]["scheduling"]["edit"] == "the config file" and cfg["bootstrap"]["schema_version"] == SCHEMA_VERSION
     doc = cfg["documents"]["ui"]["current"]

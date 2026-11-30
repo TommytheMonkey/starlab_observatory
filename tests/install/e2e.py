@@ -152,17 +152,9 @@ check("the built-in decoder profile exists", any(x["pipeline"] == "meteor_m2-x_l
 st, _ = call("/v1/archive/storage")
 check("retention is on, nothing is due on a fresh install", st["retention"]["enabled"] and not st["retention"]["due"])
 
-# ---- brief 9: Slack is optional and off
-sl, _ = call("/v1/slack")
-check("Slack is off by default and not running", not sl["enabled"] and not sl["running"])
+# ---- Slack was removed (2026-11-30): its endpoints are gone
+call("/v1/slack", expect=404)
 call("/slack/commands", "POST", {}, expect=404)
-man, _ = call("/v1/slack/manifest")
-check("a Slack app manifest can be generated", man["manifest"]["settings"]["socket_mode_enabled"] is True)
-fake = "xoxb-1111111111-2222222222-" + "a" * 24
-cr, _ = call("/v1/slack/credentials", "PUT", {"bot_token": fake})
-check("Slack credentials are write-only", cr["credentials"]["bot_token"]["set"] and fake not in json.dumps(cr))
-exp, _ = call("/v1/config/export")
-check("the configuration export does not contain the Slack token", fake not in json.dumps(exp))
 sch2, _ = call("/v1/scheduler/rules")
 check("no automatic recording rules exist until someone creates one", sch2["rules"] == [])
 print(f"\nE2E: {sum(ok for _, ok in results)}/{len(results)} checks passed")

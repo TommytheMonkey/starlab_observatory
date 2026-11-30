@@ -1,5 +1,5 @@
 # The observatory broker: single schedule and SDR reservation authority (unified scheduler),
-# receiver leases for the Slack agent, and the recording runner.
+# receiver leases for the Starlab Brain, and the recording runner.
 [Unit]
 Description=Observatory broker (unified SDR scheduler)
 Wants=network-online.target

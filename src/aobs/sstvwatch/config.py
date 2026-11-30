@@ -121,7 +121,7 @@ class Settings:
     iss_import: bool = True
     iss_poll_s: float = 120.0
 
-    # notifications (Slack through the broker, like the pirate watch's alerts)
+    # notifications (the broker's feed, like the pirate watch's alerts)
     notify: bool = True
     batch_window_s: float = 600.0       # more than batch_max good decodes in this window: one batched message
     batch_max: int = 5

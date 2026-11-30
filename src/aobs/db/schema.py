@@ -408,7 +408,7 @@ system_health = Table(
 Index("ix_health_comp_at", system_health.c.component, system_health.c.at)
 
 # ------------------------------------------------------- unified scheduler
-# One row per reservation of a physical SDR: manual (Slack) jobs, broker-run
+# One row per reservation of a physical SDR: manual jobs, broker-run
 # automatic pass jobs, and windows imported from legacy recorders.
 sched_jobs = Table(
     "sched_jobs", metadata,
@@ -526,7 +526,7 @@ sched_job_events = Table(
     Column("actor", String(64)),
 )
 
-# Outbox read by the Slack agent (cursor = id).
+# Outbox read by the Starlab Brain (cursor = id).
 sched_notifications = Table(
     "sched_notifications", metadata,
     Column("id", Integer, primary_key=True, autoincrement=True),
@@ -559,7 +559,7 @@ proc_attempts = Table(
     Column("resolved", JSONText),                           # exact command / settings used
     Column("status", String(16), nullable=False),           # queued | running | paused | completed | failed | cancelled
     Column("status_reason", Text),
-    Column("origin", String(32), nullable=False),           # post-recording | slack | api
+    Column("origin", String(32), nullable=False),           # post-recording | api (| slack: older rows)
     Column("requested_by", String(128)),
     Column("output_dir", Text, nullable=False),
     Column("pid", Integer),
