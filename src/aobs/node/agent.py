@@ -518,8 +518,9 @@ WantedBy=multi-user.target
         os.replace(str(tmp), "/etc/sudoers.d/50-starlab-agent")
         if "sudo-rs" in _run(["sudo", "-V"]):
             notes.append("This machine uses sudo-rs, which can't keep I/O logs. auditd still records every command.")
-        if not shutil.which("auditctl"):
-            subprocess.run(["apt-get", "install", "-y", "-q", "auditd"], check=False)
+        if not shutil.which("auditctl"):          # never install packages during enrollment: a session may be running
+            notes.append("auditd isn't installed, so commands aren't audited yet (sudo I/O logs still are). Install it "
+                         "when no session is running: sudo apt install auditd && sudo augenrules --load")
         uid = pwd.getpwnam("starlab-agent").pw_uid
         arch = "b64" if platform.machine() in ("aarch64", "arm64", "x86_64") else "b32"
         rule = f"-a always,exit -F arch={arch} -S execve -F auid={uid} -k starlab-agent\n"

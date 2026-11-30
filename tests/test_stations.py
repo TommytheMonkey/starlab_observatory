@@ -347,3 +347,17 @@ def test_migration_9_adds_stations_and_keeps_everything_else(tmp_path: pathlib.P
     out = migrate(e)
     assert out["steps"] == ["9: field stations"] and current_version(e) == SCHEMA_VERSION == 9
     assert set(inspect(e).get_table_names()) == before | {"stations"}
+
+
+def test_node_never_touches_sdrs_drivers_packages_or_udev() -> None:
+    """Enrolling a station mid-session (e.g. comet-1 recording through sdrplay_apiService) must be safe: discovery is
+    sysfs only, and the installer runs no package manager, no SDR tools and no udev, and restarts only its own unit."""
+    import re as _re
+    src = (SRC / "node" / "agent.py").read_text()
+    code = "\n".join(ln for ln in src.splitlines() if not ln.lstrip().startswith("#") and '"""' not in ln)
+    assert not _re.search(r"apt-get|dpkg|pip |brew |udevadm|/etc/udev|rules\.d/[^s]|SoapySDR|soapy|sdrplay_api|rtl_test|"
+                          r"libusb|ioctl|/dev/bus/usb", code, _re.I)
+    cmds = _re.findall(r'(?:_run|subprocess\.(?:run|Popen))\(\[\s*"?([\w.-]+)', code)
+    assert set(cmds) <= {"system_profiler", "sntp", "timedatectl", "pmset", "caffeinate", "launchctl", "id", "useradd",
+                         "getent", "usermod", "visudo", "sudo", "augenrules", "systemctl", "ts"}, set(cmds)
+    assert set(_re.findall(r'"systemctl", "(?:enable", "--now"|restart)", "([\w.-]+)"', code)) == {"starlab-node.service"}
