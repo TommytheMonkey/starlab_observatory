@@ -361,3 +361,25 @@ def test_node_never_touches_sdrs_drivers_packages_or_udev() -> None:
     assert set(cmds) <= {"system_profiler", "sntp", "timedatectl", "pmset", "caffeinate", "launchctl", "id", "useradd",
                          "getent", "usermod", "visudo", "sudo", "augenrules", "systemctl", "ts"}, set(cmds)
     assert set(_re.findall(r'"systemctl", "(?:enable", "--now"|restart)", "([\w.-]+)"', code)) == {"starlab-node.service"}
+
+
+def test_audit_rule_only_where_auditd_is_installed(monkeypatch, tmp_path: pathlib.Path) -> None:
+    """comet-1, 2026-11-30: no auditd, and the installer crashed calling augenrules. Without auditd: nothing written,
+    nothing run, a note. With it: the rule is written and loaded; a failing load is a note, not a crash."""
+    ag = load_agent()
+    ran: list[list[str]] = []
+    monkeypatch.setattr(ag.subprocess, "run", lambda argv, **k: ran.append(argv) or subprocess.CompletedProcess(argv, 0, "", ""))
+    monkeypatch.setattr(ag.shutil, "which", lambda name: None)
+    notes: list[str] = []
+    assert ag.audit_rule(998, notes, str(tmp_path / "rules.d")) is False
+    assert ran == [] and not (tmp_path / "rules.d").exists() and "auditd isn't installed" in notes[0]
+    (tmp_path / "rules.d").mkdir()
+    monkeypatch.setattr(ag.shutil, "which", lambda name: f"/usr/sbin/{name}")
+    assert ag.audit_rule(998, notes, str(tmp_path / "rules.d")) is True
+    assert ran == [["augenrules", "--load"]] and "-F auid=998 -k starlab-agent" in (tmp_path / "rules.d" / "starlab-agent.rules").read_text()
+
+    def boom(argv: list[str], **k: Any) -> Any:
+        raise FileNotFoundError(argv[0])
+    monkeypatch.setattr(ag.subprocess, "run", boom)
+    notes.clear()
+    assert ag.audit_rule(998, notes, str(tmp_path / "rules.d")) is False and "couldn't be loaded" in notes[0]

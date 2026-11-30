@@ -427,6 +427,26 @@ def host_keys() -> list[str]:
     return out
 
 
+def audit_rule(uid: int, notes: list[str], rules_dir: str = "/etc/audit/rules.d") -> bool:
+    """An auditd rule for the brain's account, only where auditd is installed. Enrollment never installs packages
+    (a session may be recording), so without auditd this writes and runs nothing and leaves a note."""
+    if not (shutil.which("auditctl") and shutil.which("augenrules") and os.path.isdir(rules_dir)):
+        notes.append("auditd isn't installed, so the brain's commands aren't audited yet (sudo keeps I/O logs). When "
+                     "no session is running: sudo apt install auditd, then run this install command again.")
+        return False
+    arch = "b64" if platform.machine() in ("aarch64", "arm64", "x86_64") else "b32"
+    _write(pathlib.Path(rules_dir) / "starlab-agent.rules",
+           f"-a always,exit -F arch={arch} -S execve -F auid={uid} -k starlab-agent\n", 0o640)
+    try:
+        r = subprocess.run(["augenrules", "--load"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        notes.append(f"the audit rule is written but couldn't be loaded ({exc}); it loads at the next boot")
+        return False
+    if r.returncode != 0:
+        notes.append(f"the audit rule is written but augenrules said: {(r.stderr or r.stdout).strip()[:200]}")
+    return r.returncode == 0
+
+
 def install(starlab: str, code: str) -> None:
     if not re.fullmatch(r"[A-Za-z0-9_-]{20,64}", code):
         raise SystemExit("that enrollment code doesn't look right; copy the whole command from Starlab again")
@@ -512,20 +532,17 @@ WantedBy=multi-user.target
                    "Defaults:starlab-agent log_output, log_input, iolog_dir=/var/log/sudo-io/%{user}\n")
         tmp = pathlib.Path("/etc/sudoers.d/.50-starlab-agent.new")
         _write(tmp, sudoers, 0o440)
+        if not shutil.which("visudo"):
+            tmp.unlink()
+            raise SystemExit("this machine has no sudo (visudo not found): sudo apt install sudo, then run it again")
         if subprocess.run(["visudo", "-cf", str(tmp)], capture_output=True).returncode != 0:
             tmp.unlink()
             raise SystemExit("visudo rejected the sudoers rule; nothing was changed in sudoers")
         os.replace(str(tmp), "/etc/sudoers.d/50-starlab-agent")
         if "sudo-rs" in _run(["sudo", "-V"]):
-            notes.append("This machine uses sudo-rs, which can't keep I/O logs. auditd still records every command.")
-        if not shutil.which("auditctl"):          # never install packages during enrollment: a session may be running
-            notes.append("auditd isn't installed, so commands aren't audited yet (sudo I/O logs still are). Install it "
-                         "when no session is running: sudo apt install auditd && sudo augenrules --load")
-        uid = pwd.getpwnam("starlab-agent").pw_uid
-        arch = "b64" if platform.machine() in ("aarch64", "arm64", "x86_64") else "b32"
-        rule = f"-a always,exit -F arch={arch} -S execve -F auid={uid} -k starlab-agent\n"
-        _write(pathlib.Path("/etc/audit/rules.d/starlab-agent.rules"), rule, 0o640)
-        subprocess.run(["augenrules", "--load"], capture_output=True)
+            notes.append("This machine uses sudo-rs, which can't keep I/O logs; only auditd (if installed) records "
+                         "the brain's commands.")
+        audit_rule(pwd.getpwnam("starlab-agent").pw_uid, notes)
         add_authorized_key(pathlib.Path("/var/lib/starlab-agent/.ssh/authorized_keys"),
                            key_line(brain_key, brain_from), "starlab-agent")
         subprocess.run(["systemctl", "daemon-reload"], check=True)
@@ -554,7 +571,12 @@ def main(argv: list[str] | None = None) -> None:
     if a.cmd == "run":
         run(a.config)
     elif a.cmd == "install":
-        install(a.starlab, a.code)
+        try:
+            install(a.starlab, a.code)
+        except (OSError, subprocess.CalledProcessError, KeyError, ValueError) as exc:
+            raise SystemExit(f"The install stopped: {exc}\nNothing on this machine's SDRs or other services was touched. "
+                             "Fix that, then make a new install command in Starlab and run it again; it picks up "
+                             "where it left off.") from None
     else:
         print(VERSION)
 
