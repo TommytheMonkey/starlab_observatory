@@ -189,9 +189,8 @@ class FeedWatch:
             self._present[rx.id] = here
             if before is None or before == here:
                 continue                        # the first look only learns the state
-            text = (f"{rx.id} is connected again." if here else
-                    f"{rx.id} is not connected (no longer seen on {rx.host or 'local'}). "
-                    "Its recordings will fail until it is back.")
+            text = (f"{rx.id} is plugged in again." if here else       # unplugged is normal; the brain alerts
+                    f"{rx.id} is unplugged (no longer seen on {rx.host or 'local'}).")   # only if a recording needs it
             self._notify("receiver", None, text, {"receiver_id": rx.id, "connected": here})
             out.append(text)
         return out

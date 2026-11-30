@@ -329,7 +329,7 @@ table.t tr.clk { cursor: pointer; } table.t tr.clk:hover td { background: var(--
 @media (max-width: 820px) { .sl-shell .lab { left: 0; } }
 .sl-shell .tabs:has(> [data-sc-tab]), .sl-shell .tabs:has(> [data-ar-tab]) { display: none; }
 body.sl-parts .lanes { display: none; } body.sl-parts .layout { grid-template-columns: minmax(0, 720px); }
-#sl-warn:empty { display: none; } .sl-wg details { margin-top: 4px; font-size: 12.5px; } .sl-wg summary { cursor: pointer; } .sl-wg ul { margin: 4px 0 0; padding-left: 18px; max-height: 240px; overflow: auto; } #sl-warn { padding: 8px 16px 0; display: flex; flex-direction: column; gap: 6px; }
+#sl-warn:empty { display: none; } .sl-wg details { margin-top: 4px; font-size: 12.5px; } .sl-wg summary { cursor: pointer; } .sl-quiet { font-size: 12.5px; padding: 0 2px; } .sl-quiet details { display: inline-block; margin: 0 0 0 6px; } .sl-wg ul { margin: 4px 0 0; padding-left: 18px; max-height: 240px; overflow: auto; } #sl-warn { padding: 8px 16px 0; display: flex; flex-direction: column; gap: 6px; }
 </style>
 </head>
 <body>
@@ -733,7 +733,7 @@ function rxHealth(rid) {
     bump({working: "ok", suspect: "warn", broken: "fault", unknown: "unknown"}[st]);
   } else {
     const st = (S.data.status || {})[rid] || {};
-    if (st.connected === false) { bump("fault"); reasons.push({text: "Not on USB", cls: "fault"}); }
+    if (st.connected === false) { bump("unknown"); reasons.push({text: "Unplugged", cls: ""}); }   // normal: not all fit at once
     else if (st.connected) reasons.push({text: "USB connected", cls: "ok"});
     else if (st.presence) { bump("unknown"); reasons.push({text: {api_unavailable: "SDRplay API service down", discovery_deferred: "USB check deferred (recording window)", re_enumerating: "Re-enumerating on USB"}[st.presence.reason] || "USB presence unknown", cls: "warn"}); }
     if (st.state) reasons.push({text: st.state, cls: /RECORDING/.test(st.state) ? "ok" : ""});

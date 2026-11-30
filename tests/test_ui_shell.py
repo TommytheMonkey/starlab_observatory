@@ -67,22 +67,32 @@ process.stdout.write(window.StarlabShell.groupWarnings(JSON.parse(process.argv[2
 """
 
 
-def test_receiver_warnings_are_grouped_not_a_wall_of_text() -> None:
+def run_group(ws: list[str]) -> str:
     import json
     import shutil
     import subprocess
     if not shutil.which("node"):
         pytest.skip("node not installed")
+    return subprocess.run(["node", "-e", GROUP_JS, str(SRC / "web" / "shell.js"), json.dumps(ws)],
+                          capture_output=True, text=True, check=True).stdout
+
+
+def test_unplugged_receivers_are_not_warnings_and_the_rest_is_grouped() -> None:
     rx = [f"R{i:02d}" for i in range(2, 12)]
-    ws = ["NOAA 19: no receiver can take this pass: " + "; ".join(f"{r} is not connected" for r in rx[:5]) + "; R12 is busy with X",
+    ws = ["NOAA 19: no receiver can take this pass: " + "; ".join(f"{r} is not connected" for r in rx[:5]),
           "METEOR-M2 4: no receiver can take this pass: " + "; ".join(f"{r} is not connected" for r in rx[5:]),
+          "NOAA 15: no receiver can take this pass: R02 is not connected; R12 is busy with X; R13 is busy",
           "Disk <low>", "Disk <low>"]
-    out = subprocess.run(["node", "-e", GROUP_JS, str(SRC / "web" / "shell.js"), json.dumps(ws)],
-                         capture_output=True, text=True, check=True).stdout
-    summary, details = out.split("<details>")
-    assert "<b>10 receivers not on USB:</b> R02, R03, R04, R05, R06, R07, R08, R09, …" in summary
-    assert "<b>1 receiver busy:</b> R12" in summary and "is not connected" not in summary
-    assert summary.count("Disk &lt;low&gt;") == 1 and "<low>" not in out           # deduplicated and escaped
-    assert "Details (3 warnings)" in details and "R11 is not connected" in details
-    assert subprocess.run(["node", "-e", GROUP_JS, str(SRC / "web" / "shell.js"), "[]"],
-                          capture_output=True, text=True, check=True).stdout == ""
+    out = run_group(ws)
+    warn, quiet = out.split('<div class="muted sl-wg sl-quiet">')
+    assert "<b>2 receivers busy:</b> R12, R13" in warn and "not on USB" not in warn and "unplugged" not in warn
+    assert warn.count("Disk &lt;low&gt;") == 2 and "<low>" not in out          # summary + details, deduplicated, escaped
+    assert "Details (2)" in warn and "NOAA 19" not in warn
+    assert quiet.startswith("2 passes not booked because their receivers are unplugged (R02, R03, R04, R05, R06, R07, "
+                            "R08, R09, …).") and "Details (2)" in quiet and 'class="banner' not in quiet
+
+
+def test_only_unplugged_gives_just_the_quiet_line_and_nothing_gives_nothing() -> None:
+    out = run_group(["NOAA 19: no receiver can take this pass: OBS-R06 is not connected"])
+    assert 'class="banner' not in out and "1 pass not booked because its receiver is unplugged (OBS-R06)" in out
+    assert run_group([]) == ""

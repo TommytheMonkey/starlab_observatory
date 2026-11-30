@@ -22,6 +22,8 @@ from ..db.schema import artifacts, proc_attempts, sched_jobs
 from .status import _run, holders, storage, unit_state
 from .store import HOLDING, Scheduler
 
+NEEDED_WITHIN_H = 2            # an unplugged receiver is a problem only with a recording booked this soon
+
 
 def check(area: str, name: str, status: str, detail: str, action: str = "") -> dict[str, str]:
     return {"area": area, "check": name, "status": status, "detail": detail, "action": action}
@@ -35,19 +37,36 @@ def health(s: Scheduler, service: Any = None, processor: Any = None) -> dict[str
     from ..hardware import rtlsdr
     rtls = rtlsdr.list_rtl_devices()
     serials = [d.serial for d in rtls]
+    unplugged: list[str] = []
     for rx in s.receivers.values():
         p = s.presence(rx)
-        out.append(check("hardware", f"{rx.id} detected", {True: "PASS", False: "FAIL"}.get(p.connected, "UNKNOWN"),
-                         p.detail, {False: "check the USB cable/hub; the scheduler rejects jobs on it until it returns",
-                                    None: "sudo systemctl restart sdrplay.service (only between recordings)"
-                                    if p.reason == "api_unavailable" else ""}.get(p.connected, "")))
+        if p.connected is False:
+            # Unplugged is normal (not every receiver fits at once). It matters only when a recording needs it soon.
+            soon = s.jobs(receiver=rx.id, status=["scheduled"], start=now, end=now + dt.timedelta(hours=NEEDED_WITHIN_H))
+            if not soon:
+                unplugged.append(rx.id)
+                continue
+            first = min(soon, key=lambda j: str(j["record_start"]))
+            out.append(check("hardware", f"{rx.id} detected", "FAIL",
+                             f"unplugged, and {first.get('target') or first['job_name']} is booked on it at "
+                             f"{fmt_clock(first['record_start'])}" + (f" (+{len(soon) - 1} more)" if len(soon) > 1 else ""),
+                             "plug it in, or move the recording to another receiver"))
+            continue
+        out.append(check("hardware", f"{rx.id} detected", {True: "PASS"}.get(p.connected, "UNKNOWN"), p.detail,
+                         "sudo systemctl restart sdrplay.service (only between recordings)"
+                         if p.connected is None and p.reason == "api_unavailable" else ""))
+    if unplugged:
+        names = sorted(unplugged, key=lambda r: [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", r)])
+        out.append(check("hardware", "unplugged receivers", "PASS",
+                         f"{len(names)} unplugged, nothing booked on them in the next {NEEDED_WITHIN_H} h: {', '.join(names)}"))
     dup = sorted({x for x in serials if serials.count(x) > 1})
     out.append(check("hardware", "unique RTL-SDR serials", "FAIL" if dup else "PASS",
                      f"duplicates: {dup}" if dup else f"{len(serials)} RTL-SDR(s): {', '.join(serials)}",
                      "reprogram one EEPROM serial (rtl_eeprom -s) so locks cannot be confused" if dup else ""))
     usb_ports = receiver_usb_ports(s)
     for rid, p in usb_ports.items():
-        out.append(usb_port_check(rid, p))
+        if not (isinstance(p, dict) and p.get("status") == "not_connected"):     # unplugged: said once above
+            out.append(usb_port_check(rid, p))
     rc, klog = _run(["journalctl", "-k", "--since", "-24h", "--no-pager", "-q"], 15)
     if rc == 0:
         errs = [ln for ln in klog.splitlines() if re.search(r"usb .*(error|reset|disconnect)|over-current", ln, re.I)]

@@ -216,28 +216,42 @@
     apply();
   }
 
-  // Many warnings name receivers one at a time ("R02 is not connected; R03 is not connected; ..."). Group them into
-  // one line per problem ("10 receivers not on USB: R02, R03, …"); the rest stay as they are, all of it on expand.
-  const GROUPS = [["not on USB", /([A-Za-z][\w.-]*\d[\w.-]*) is not (?:connected|on USB)/g],
-                  ["not verified", /([A-Za-z][\w.-]*\d[\w.-]*) is not verified/g],
-                  ["busy", /([A-Za-z][\w.-]*\d[\w.-]*) is busy/g],
-                  ["removed", /([A-Za-z][\w.-]*\d[\w.-]*) no longer exists/g]];
+  // Scheduler warnings name receivers one at a time ("R02 is not connected; R03 is busy ..."). Unplugged receivers are
+  // normal (not all fit at once), so they are never a warning: a pass that only failed for that is one quiet grey line.
+  // The rest are grouped per problem ("2 receivers busy: R04, R07"); every warning in full is under Details.
+  const RXID = "([A-Za-z][\\w.-]*\\d[\\w.-]*)";
+  const UNPLUGGED = new RegExp(RXID + " is not (?:connected|on USB)", "g");
+  const GROUPS = [["not verified", new RegExp(RXID + " is not verified", "g")],
+                  ["busy", new RegExp(RXID + " is busy", "g")],
+                  ["removed", new RegExp(RXID + " no longer exists", "g")]];
   function groupWarnings(ws, o = {}) {
     ws = [...new Set((ws || []).map(String))];
     if (!ws.length) return "";
     const nat = (a, b) => a.localeCompare(b, undefined, {numeric: true});
+    const reasons = (w) => w.replace(/^.*?no receiver can take this pass:\s*/, "").split(/;\s+/);
+    const onlyUnplugged = (w) => /no receiver can take this pass:/.test(w) && reasons(w).every((r) => new RegExp("^" + RXID + " is not (?:connected|on USB)$").test(r.trim()));
+    const quiet = ws.filter(onlyUnplugged), real = ws.filter((w) => !onlyUnplugged(w));
     const found = GROUPS.map(([what, re]) => {
       const ids = new Set();
-      for (const w of ws) for (const m of w.matchAll(re)) ids.add(m[1]);
+      for (const w of real) for (const m of w.matchAll(re)) ids.add(m[1]);
       return {what, ids: [...ids].sort(nat)};
     }).filter((g) => g.ids.length);
-    const other = ws.filter((w) => !GROUPS.some(([, re]) => new RegExp(re.source).test(w)));
+    const other = real.filter((w) => !GROUPS.some(([, re]) => new RegExp(re.source).test(w)));
     const names = (ids) => ids.slice(0, 8).join(", ") + (ids.length > 8 ? ", …" : "");
-    const lines = [...found.map((g) => `<b>${g.ids.length} receiver${g.ids.length === 1 ? "" : "s"} ${g.what}:</b> ${esc(names(g.ids))}`),
-                   ...other.slice(0, 3).map((w) => esc(w.length > 220 ? w.slice(0, 220) + "…" : w))];
-    const more = other.length > 3 ? ` <span class="muted">(+${other.length - 3} more)</span>` : "";
-    return `<div class="banner warn sl-wg">${o.prefix ? `<b>${esc(o.prefix)}</b> ` : ""}${lines.join("<br>")}${more}${o.link || ""}
-      <details><summary>Details (${ws.length} warning${ws.length === 1 ? "" : "s"})</summary><ul>${ws.map((w) => `<li>${esc(w)}</li>`).join("")}</ul></details></div>`;
+    const details = (list) => `<details><summary>Details (${list.length})</summary><ul>${list.map((w) => `<li>${esc(w)}</li>`).join("")}</ul></details>`;
+    let html = "";
+    if (real.length) {
+      const lines = [...found.map((g) => `<b>${g.ids.length} receiver${g.ids.length === 1 ? "" : "s"} ${g.what}:</b> ${esc(names(g.ids))}`),
+                     ...other.slice(0, 3).map((w) => esc(w.length > 220 ? w.slice(0, 220) + "…" : w))];
+      const more = other.length > 3 ? ` <span class="muted">(+${other.length - 3} more)</span>` : "";
+      html += `<div class="banner warn sl-wg">${o.prefix ? `<b>${esc(o.prefix)}</b> ` : ""}${lines.join("<br>")}${more}${o.link || ""}${details(real)}</div>`;
+    }
+    if (quiet.length) {
+      const ids = new Set();
+      for (const w of quiet) for (const m of w.matchAll(UNPLUGGED)) ids.add(m[1]);
+      html += `<div class="muted sl-wg sl-quiet">${quiet.length} pass${quiet.length === 1 ? "" : "es"} not booked because ${ids.size === 1 ? "its receiver is" : "their receivers are"} unplugged (${esc(names([...ids].sort(nat)))}).${details(quiet)}</div>`;
+    }
+    return html;
   }
 
   window.addEventListener("popstate", () => { if (cfg.navigate) cfg.navigate(location.pathname + location.search); });

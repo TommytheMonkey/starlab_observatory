@@ -38,7 +38,7 @@ def test_upcoming_passes_once_and_receivers_going_offline(env):
     w.tick()
     rx = [n for n in feed(env, "receiver") if n["data"]["receiver_id"] == "OBS-R02"]
     assert [n["data"]["connected"] for n in rx] == [False, True]
-    assert "not connected" in rx[0]["text"] and "connected again" in rx[1]["text"]
+    assert "is unplugged" in rx[0]["text"] and "plugged in again" in rx[1]["text"]
 
 
 def test_no_history_is_replayed_and_kinds_can_be_switched_off(env):
