@@ -36,7 +36,7 @@ def test_brain_url(url: Any, want: str) -> None:
 
 def test_frame_src_added_once() -> None:
     base = "default-src 'self'; frame-ancestors 'none'"
-    assert bd.with_frame_src(base, ORIGIN) == f"{base}; frame-src {ORIGIN}"
+    assert bd.with_frame_src(base, ORIGIN) == f"{base}; frame-src {ORIGIN}; connect-src 'self' {ORIGIN}"
     assert bd.with_frame_src(base, "") == base
     assert bd.with_frame_src(f"{base}; frame-src x", ORIGIN).count("frame-src") == 1
 

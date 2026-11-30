@@ -23,7 +23,7 @@
       {key: "watches/stratolink", name: "Stratolink", href: "/watches/stratolink/mission", badge: "sl", probe: "/v1/stratolink", icon: "M12 3a5 5 0 0 1 5 5c0 4-5 7-5 7s-5-3-5-7a5 5 0 0 1 5-5zM12 15v6"}]},
     {label: "System", items: [
       {key: "system/settings", name: "Settings", href: "/system/settings/observatory", icon: "M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"},
-      {key: "system/logs", name: "Logs", href: "/system/logs", soon: true, icon: "M5 5h14M5 10h14M5 15h10M5 20h7"}]},
+      {key: "system/logs", name: "Logs", href: "/system/logs", icon: "M5 5h14M5 10h14M5 15h10M5 20h7"}]},
   ];
   const CSS = `
   body.sl-shell{padding-left:var(--sl-w,236px);transition:padding-left .12s}

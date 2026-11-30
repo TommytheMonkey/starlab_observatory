@@ -385,6 +385,8 @@ else
     echo "Restart=on-failure"
     echo "RestartSec=5"
     if [ "$MODE" = system ]; then
+      # System › Logs reads Starlab's own units from the journal (read-only; the code asks only for starlab*.service)
+      getent group systemd-journal >/dev/null && echo "SupplementaryGroups=systemd-journal"
       echo "NoNewPrivileges=yes"
       echo "ProtectSystem=strict"
       echo "ProtectHome=yes"

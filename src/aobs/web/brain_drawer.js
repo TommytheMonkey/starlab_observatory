@@ -19,7 +19,7 @@
   tab.title = "Chat with the Starlab Brain";
   const dock = document.createElement("aside"); dock.id = "brain-dock"; dock.setAttribute("aria-hidden", "true");
   dock.innerHTML = '<div class="bh"><span>Starlab Brain (on monkeybrain)</span><button type="button" title="Close">✕</button></div>';
-  let frame = null, lastRx = "";
+  let frame = null, lastRx = "", ready = false, pending = null;
   document.body.append(tab, dock);
 
   function context() {
@@ -44,7 +44,17 @@
   }, true);
   window.addEventListener("hashchange", tell);
   document.addEventListener("starlab-navigate", tell);           // the sidebar/tabs changed page or tab
-  window.addEventListener("message", e => { if (e.origin === origin && e.data && e.data.type === "brain-ready") tell(); });
+  window.addEventListener("message", e => {
+    if (e.origin !== origin || !e.data || e.data.type !== "brain-ready") return;
+    ready = true; tell();
+    if (pending) { frame.contentWindow.postMessage(pending, origin); pending = null; }
+  });
+  // System › Logs: "Ask the brain" on a line opens the drawer with that line attached (sent as data, not as words)
+  document.addEventListener("starlab-ask", e => {
+    const msg = {type: "starlab-ask", log: e.detail && e.detail.log};
+    toggle(true);
+    if (ready) frame.contentWindow.postMessage(msg, origin); else pending = msg;
+  });
   function toggle(open) {
     if (open && !frame) {
       frame = document.createElement("iframe"); frame.src = BRAIN.replace(/\/$/, "") + "/?embed=1";

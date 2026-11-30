@@ -35,9 +35,16 @@ def brain_url(config: Any) -> str:
 
 
 def with_frame_src(csp: str, origin: str) -> str:
-    if not origin or "frame-src" in csp:
+    """Let the page frame the brain's chat, and fetch from it (System › Logs reads the brain's service logs there;
+    the brain API checks who is asking through its own Tailscale Serve)."""
+    if not origin:
         return csp
-    return f"{csp.rstrip('; ')}; frame-src {origin}"
+    out = csp.rstrip("; ")
+    if "frame-src" not in out:
+        out += f"; frame-src {origin}"
+    if "connect-src" not in out:
+        out += f"; connect-src 'self' {origin}"
+    return out
 
 
 def register(app: FastAPI, url: Callable[[], str]) -> None:

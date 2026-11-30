@@ -360,6 +360,7 @@ body.sl-parts .lanes { display: none; } body.sl-parts .layout { grid-template-co
 <section class="lab" id="lab" aria-hidden="true"><div class="lab-h"><span class="sl-crumb" id="lab-crumb"></span><h3 id="lab-title"></h3><span id="lab-actions"></span><button class="btn small" id="lab-close">Close</button></div><div class="lab-b" id="lab-body"></div></section>
 <script src="/ui/integrations.js"></script>
 <script src="/ui/shell.js"></script>
+<script src="/ui/logs.js"></script>
 <script>
 "use strict";
 const ICON = {
@@ -4898,10 +4899,10 @@ const Router = (() => {
       tabs: T([["observatory", "Observatory"], ["storage", "Storage"], ["notifications", "Notifications"],
                ["integrations", "Integrations"], ["satellites", "Satellites"], ["scheduling", "Scheduling"],
                ["simulation", "Simulation"], ["backups", "Backups & export"]])},
-    "system/logs": {crumb: "System", title: "Logs", soon: "Service logs from Starlab on observatory and the brain on monkeybrain: filter by service, severity and time, follow live, and hand any line to the Brain."},
+    "system/logs": {crumb: "System", title: "Logs"},
   };
   const LANDING = "/hardware/antennas/signal-paths";
-  let cur = {key: "", tab: ""}, filter = null;
+  let cur = {key: "", tab: ""}, filter = null, unmount = null;
 
   // Receivers and Settings are single pages of sections; a tab shows its sections and hides the rest.
   const RX_SECT = [["Receivers Starlab controls", "receivers"], ["Discovered hardware", "discovered"], ["Documentation only", "documentation"]];
@@ -4944,6 +4945,7 @@ const Router = (() => {
 
   function show(key, tab, q) {
     const R = ROUTES[key];
+    if (unmount) { unmount(); unmount = null; }
     cur = {key, tab};
     StarlabShell.init({here: key});
     document.body.classList.toggle("sl-parts", key === "hardware/antennas" && tab === "parts");
@@ -4971,6 +4973,10 @@ const Router = (() => {
       if (tab === "hosts") Lab.openHosts();
       else if (tab === "testing") Lab.openDashboard();
       else { filter = () => { sectionsShow(RX_SECT, tab); $("lab-title").textContent = R.title; }; Lab.openReceivers(); }
+    } else if (key === "system/logs") {
+      $("lab").classList.add("open"); $("lab").setAttribute("aria-hidden", "false");
+      $("lab-title").textContent = R.title; $("lab-actions").innerHTML = "";
+      unmount = window.StarlabLogs ? StarlabLogs.mount($("lab-body")) : null;
     } else if (key === "system/settings") { filter = () => { sectionsShow(SET_SECT, tab, SET_DOC); $("lab-title").textContent = R.title; }; Lab.openSettings(); }
     $("lab-crumb").textContent = R.crumb + " ›";
     StarlabShell.tabs(labHead, bar);

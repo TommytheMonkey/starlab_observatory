@@ -48,9 +48,9 @@ def test_sidebar_links_match_the_routes() -> None:
         key = "/".join(h.strip("/").split("/")[:2])
         assert key.startswith("watches/") or key in routes, h
     # placeholders until those features exist
-    for key in ("observe/archive", "hardware/stations", "system/logs"):
+    for key in ("observe/archive", "hardware/stations"):
         assert re.search(rf'"{key}": \{{[^\n]*soon:', page), key
-    assert re.search(r'key: "system/logs".*soon: true', js)
+    assert re.search(r'key: "observe/archive".*soon: true', js) and not re.search(r'key: "system/logs".*soon: true', js)
 
 
 def test_old_hash_links_still_handled() -> None:
