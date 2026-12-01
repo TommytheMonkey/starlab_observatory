@@ -73,6 +73,10 @@
     }
     async function load() {
       try { S.list = (await api("GET", "/v1/stations")).stations; S.err = ""; } catch (e) { S.err = e.message; }
+      for (const st of S.list) {            // an install command made before enrollment is used up once it's enrolled
+        const c = S.cmds[st.id];
+        if (c && st.state === "enrolled" && c.station.state !== "enrolled") delete S.cmds[st.id];
+      }
       draw();
     }
     $("st-add").onsubmit = async (e) => {
