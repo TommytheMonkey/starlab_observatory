@@ -1,0 +1,95 @@
+"""deploy/bluewatch: the systemd sandbox, the bluetoothd drop-in, the hash lock and the scripts (spec B1)."""
+from __future__ import annotations
+
+import pathlib
+import re
+import subprocess
+
+import pytest
+
+from aobs import devtools
+
+D = pathlib.Path(__file__).resolve().parents[1] / "deploy" / "bluewatch"
+UNIT = (D / "systemd" / "bluewatch.service").read_text()
+
+
+def directives(text: str) -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    for line in text.splitlines():
+        if line.strip() and not line.lstrip().startswith(("#", "[")) and "=" in line:
+            k, v = line.split("=", 1)
+            out.setdefault(k.strip(), []).append(v.strip())
+    return out
+
+
+U = directives(UNIT)
+
+
+@pytest.mark.parametrize("key,value", [
+    ("User", "bluewatch"), ("Group", "bluewatch"),
+    ("CapabilityBoundingSet", ""), ("AmbientCapabilities", ""), ("NoNewPrivileges", "yes"),
+    ("PrivateDevices", "yes"), ("DevicePolicy", "closed"),
+    ("ProtectSystem", "strict"), ("ProtectHome", "yes"), ("PrivateTmp", "yes"),
+    ("ReadWritePaths", "/var/lib/bluewatch"), ("StateDirectory", "bluewatch"),
+    ("IPAddressDeny", "any"), ("IPAddressAllow", "localhost"),
+    ("RestrictAddressFamilies", "AF_UNIX AF_INET AF_INET6"),
+])
+def test_unit_sandbox(key, value):
+    assert U.get(key) == [value]
+
+
+def test_unit_has_no_capabilities_device_or_network_escape_hatch():
+    assert "CAP_" not in UNIT
+    assert "AF_BLUETOOTH" not in UNIT and "AF_NETLINK" not in UNIT
+    assert "DeviceAllow" not in UNIT and "BindPaths" not in UNIT
+    assert not any(k.startswith("IPAddressAllow") and v != ["localhost"] for k, v in U.items())
+
+
+def test_unit_listens_on_loopback_on_the_b0_ports():
+    env = dict(e.split("=", 1) for e in U["Environment"])
+    assert env["BLUEWATCH_HOST"] == "127.0.0.1"
+    assert env["BLUEWATCH_DATA_DIR"] == "/var/lib/bluewatch"
+    assert env["BLUEWATCH_ADAPTER"] == "hci0"
+    assert U["ExecStart"] == ["/opt/bluewatch/venv/bin/bluewatch --adapter hci0 --port 8755 --metrics-port 9199"]
+
+
+def test_unit_retention_defaults():
+    env = dict(e.split("=", 1) for e in U["Environment"])
+    assert env["BLUEWATCH_PRUNE_DAYS"] == "30" and env["BLUEWATCH_PRUNE_MIN_SIGHTINGS"] == "3"
+    assert env["BLUEWATCH_SIGHTINGS_KEEP_DAYS"] == "30"
+    assert U["EnvironmentFile"] == ["-/etc/bluewatch/bluewatch.env"]
+
+
+def test_bluetoothd_dropin_only_adds_experimental():
+    d = directives((D / "systemd" / "bluetooth-experimental.conf").read_text())
+    assert d == {"ExecStart": ["", "/usr/libexec/bluetooth/bluetoothd -E"]}
+
+
+def test_lock_is_fully_hashed_and_leaves_out_online_lookups():
+    text = (D / "requirements.lock").read_text()
+    reqs = re.findall(r"^([a-z0-9_.-]+)==([^ \\\n]+)", text, re.M)
+    assert len(reqs) >= 15
+    names = {n for n, _ in reqs}
+    assert "bleak" in names and "aiohttp" in names
+    assert not names & {"mac-vendor-lookup", "zeroconf", "meshtastic", "meshcore", "requests"}
+    blocks = re.split(r"\n(?=[a-z])", text.split("\n\n", 1)[1].strip())
+    assert all("--hash=sha256:" in b for b in blocks)
+
+
+def test_scripts_parse_and_pin_matches_the_audit():
+    for s in ("lib.sh", "setup-bluewatch.sh", "check-bluewatch.sh"):
+        subprocess.run(["bash", "-n", str(D / s)], check=True)
+    pin = re.search(r"^PIN_UPSTREAM=([0-9a-f]{40})", (D / "lib.sh").read_text(), re.M).group(1)
+    audit = (D.parents[1] / "docs" / "bluewatch" / "B0-audit.md").read_text()
+    assert pin == "dfb225d1f1fbdea60ddfb5bada862e2a95c84c64" and pin in audit
+
+
+def test_setup_restarts_bluetooth_only_in_a_quiet_window():
+    s = (D / "setup-bluewatch.sh").read_text()
+    restart = s.index("run systemctl restart bluetooth.service")
+    gate = s.index('quiet_window 15 >/dev/null')
+    assert gate < restart and "bt_audio_snapshot" in s[gate:restart]
+
+
+def test_bluewatch_ports_are_production_ports():
+    assert {8751, 8755, 8756, 9199} <= devtools.PRODUCTION_PORTS

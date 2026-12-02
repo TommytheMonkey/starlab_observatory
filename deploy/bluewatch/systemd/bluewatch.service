@@ -1,0 +1,83 @@
+# BlueWatch: passive Bluetooth scanner, a receive-only sidecar for Starlab's Bluetooth watch.
+# Installed by deploy/bluewatch/setup-bluewatch.sh. Code: /opt/bluewatch (fork ~tommy/forks/bluewatch.git,
+# branch starlab, VERSION file). Data: /var/lib/bluewatch (local only). Docs: docs/bluewatch/README.md.
+#
+# The fork already never transmits, connects, looks anything up online or touches an SDR; this unit makes the
+# kernel enforce the same:
+#   no capabilities at all      BLE goes through bluetoothd over D-Bus; classic inquiry (raw HCI) is gone
+#   PrivateDevices/DevicePolicy no /dev/bus/usb, so no SDR (or any other USB device) can be opened
+#   IPAddressDeny=any           nothing but loopback, in or out: no MAC leaves the house, nothing on the
+#   IPAddressAllow=localhost    tailnet or LAN can reach 8755/9199, and Starlab still can
+[Unit]
+Description=BlueWatch passive Bluetooth scanner (Starlab Bluetooth watch, receive-only)
+After=bluetooth.service
+Wants=bluetooth.service
+
+[Service]
+Type=simple
+User=bluewatch
+Group=bluewatch
+ExecStart=/opt/bluewatch/venv/bin/bluewatch --adapter hci0 --port 8755 --metrics-port 9199
+Environment=BLUEWATCH_DATA_DIR=/var/lib/bluewatch
+Environment=BLUEWATCH_HOST=127.0.0.1
+Environment=BLUEWATCH_ADAPTER=hci0
+Environment=BLUEWATCH_PRUNE_DAYS=30
+Environment=BLUEWATCH_PRUNE_MIN_SIGHTINGS=3
+Environment=BLUEWATCH_SIGHTINGS_KEEP_DAYS=30
+Environment=BLUEWATCH_PASSIVE_PATTERNS=broad
+Environment=BLUEWATCH_MDNS=0
+Environment=BLUEWATCH_RTL433=0
+Environment=BLUEWATCH_IEEE_DIR=/usr/share/ieee-data
+# Local overrides (retention, pattern set). Optional.
+EnvironmentFile=-/etc/bluewatch/bluewatch.env
+WorkingDirectory=/var/lib/bluewatch
+StateDirectory=bluewatch
+StateDirectoryMode=0750
+UMask=0027
+Restart=always
+RestartSec=10
+# Upstream pings the watchdog only while its scan loop cycles (a wedged D-Bus call stops the pings).
+WatchdogSec=180
+NotifyAccess=main
+MemoryMax=768M
+TasksMax=64
+
+# Privileges
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+# Devices
+PrivateDevices=yes
+DevicePolicy=closed
+
+# Files
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/bluewatch
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RemoveIPC=yes
+PrivateIPC=yes
+
+# Network: loopback only, both directions
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+IPAccounting=yes
+
+[Install]
+WantedBy=multi-user.target

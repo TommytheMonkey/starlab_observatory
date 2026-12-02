@@ -24,6 +24,7 @@ Disks: `/` 913 GB (6 % used); `/data` 916 GB NVMe ext4, 859 GB free. `/opt` and 
 | observatory-sdr-scheduler.service | **disabled / not running** | Older scheduler+SatDump worker; superseded by the recorder. |
 | observatory-sdr-preflight.timer | disabled | |
 | lighttpd | active, :80 / :8080 | ADS-B radar at `http://<observatory-lan-ip>:8080/gmap.html`. Untouched. |
+| bluewatch (2026-12) | 127.0.0.1:8755 web, 127.0.0.1:9199 metrics | Passive Bluetooth scanner for the Bluetooth watch; loopback only, see docs/bluewatch/README.md. 8756 = its Starlab login gate. |
 | SDR++ server | `sdrpp --server` on :5259, **started by hand from a login shell** (PID 574447) | Not a systemd unit → does not survive reboot. Bypasses the coordinator. Configured device: OBS-R02. |
 | Intercept (?) | something root-owned listens on :5050 but **does not answer** (backlog 37, HTTP timeouts) | The coordinator's `intercept_release()` would time out against it. |
 | rf_observatory console | :8740/:8741 on the tailnet IP, hand-started (`~/radio-observatory`) | Earlier project; not modified. |

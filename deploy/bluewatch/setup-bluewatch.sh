@@ -1,0 +1,173 @@
+#!/usr/bin/env bash
+# Install or upgrade BlueWatch on observatory as a locked-down, receive-only service (spec B1).
+#
+#   sudo deploy/bluewatch/setup-bluewatch.sh [--dry-run] [--commit SHA] [--force-bt-restart]
+#   sudo deploy/bluewatch/setup-bluewatch.sh --remove [--purge]
+#
+# What it does (idempotent; re-running changes only what differs):
+#   1. checks the fork commit: it must sit on the audited upstream pin (v2.1.0, dfb225d) with only
+#      "Starlab:" commits on top, so an unreviewed upstream change can't slip in
+#   2. system user/group bluewatch (no login, no home of its own)
+#   3. /opt/bluewatch/venv-<commit>: hash-locked wheels (requirements.lock) + the fork, then the
+#      /opt/bluewatch/venv symlink is switched to it (the previous venv stays for rollback)
+#   4. bluetoothd -E drop-in (passive scanning needs AdvertisementMonitor). bluetooth.service is restarted
+#      only when Starlab's schedule is quiet for 15 min (or with --force-bt-restart), and the paired devices
+#      and desktop audio sinks are compared before and after
+#   5. bluewatch.service (see systemd/bluewatch.service for the sandbox), enabled and (re)started
+#   6. checks: listening on 127.0.0.1:8755/9199 only, passive scan started
+# Then run check-bluewatch.sh for the full proof (sandbox, reachability, btmon).
+#
+# --commit SHA     fork commit to install (default: branch starlab of ~tommy/forks/bluewatch.git)
+# --force-bt-restart  restart bluetooth.service even if a recording is due (it doesn't touch SDRs; the
+#                  quiet check is there because you asked for restarts outside passes)
+# --remove         stop and remove the service and the bluetoothd drop-in (bluetooth restart is quiet-gated);
+#                  keeps /var/lib/bluewatch and /opt/bluewatch unless --purge
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+. "$HERE/lib.sh"
+
+DRY_RUN=0; MODE=install; COMMIT=; FORCE_BT=0; PURGE=0
+while [ $# -gt 0 ]; do
+  parse_common_flag "$1" && { shift; continue; }
+  case "$1" in
+    --commit) COMMIT=${2:?}; shift 2 ;;
+    --force-bt-restart) FORCE_BT=1; shift ;;
+    --remove) MODE=remove; shift ;;
+    --purge) PURGE=1; shift ;;
+    *) die "unknown argument $1 (see --help)" ;;
+  esac
+done
+[ "$DRY_RUN" = 1 ] || [ "$(id -u)" = 0 ] || die "run it with sudo (or --dry-run)"
+
+restart_bluetooth() {   # restart_bluetooth REASON: quiet-gated, with a before/after snapshot
+  if [ "$FORCE_BT" != 1 ] && ! quiet_window 15 >/dev/null; then
+    quiet_window 15 || true
+    die "bluetooth.service needs a restart ($1), but a recording is due. Re-run after it, or add --force-bt-restart."
+  fi
+  local before after
+  before=$(bt_audio_snapshot)
+  say "before restart:"; printf '%s\n' "$before" | sed 's/^/            /'
+  act "restart bluetooth.service ($1)"
+  run systemctl restart bluetooth.service
+  [ "$DRY_RUN" = 1 ] && return 0
+  for _ in $(seq 30); do busctl --system status org.bluez >/dev/null 2>&1 && break; sleep 1; done
+  sleep 3
+  after=$(bt_audio_snapshot)
+  if [ "$before" = "$after" ]; then ok "paired devices and audio sinks unchanged after the restart"
+  else
+    warn "paired devices or audio sinks changed after the restart:"
+    diff <(printf '%s\n' "$before") <(printf '%s\n' "$after") | sed 's/^/            /' || true
+  fi
+}
+
+# ---------------------------------------------------------------- remove
+if [ "$MODE" = remove ]; then
+  if systemctl list-unit-files bluewatch.service >/dev/null 2>&1 && [ -f "$UNIT" ]; then
+    act "stop and disable bluewatch.service"; run systemctl disable --now bluewatch.service
+    act "remove $UNIT"; run rm -f "$UNIT"
+  else ok "bluewatch.service not installed"; fi
+  if [ -f "$DROPIN" ]; then
+    act "remove $DROPIN"; run rm -f "$DROPIN"; run systemctl daemon-reload
+    restart_bluetooth "back to the stock bluetoothd"
+  else ok "no bluetoothd drop-in"; fi
+  run systemctl daemon-reload
+  if [ "$PURGE" = 1 ]; then
+    act "remove /opt/bluewatch and /var/lib/bluewatch and user bluewatch"
+    run rm -rf --one-file-system /opt/bluewatch /var/lib/bluewatch /etc/bluewatch
+    getent passwd bluewatch >/dev/null && run userdel bluewatch
+  else say "kept /opt/bluewatch, /var/lib/bluewatch and user bluewatch (--purge removes them)"; fi
+  exit 0
+fi
+
+# ---------------------------------------------------------------- 1. preflight
+[ -d "$FORK" ] || die "fork not found at $FORK"
+WANT=$(forkgit rev-parse --verify "${COMMIT:-starlab}^{commit}") || die "commit ${COMMIT:-starlab} not in $FORK"
+forkgit merge-base --is-ancestor "$PIN_UPSTREAM" "$WANT" || die "$WANT is not based on the audited pin $PIN_UPSTREAM"
+BAD=$(forkgit log --format='%h %s' "$PIN_UPSTREAM..$WANT" | grep -v '^[0-9a-f]* Starlab: ' || true)
+[ -z "$BAD" ] || die "commits on top of the pin that aren't Starlab patches (re-audit first):
+$BAD"
+SHORT=${WANT:0:12}
+ok "fork commit $SHORT ($(forkgit log --oneline "$PIN_UPSTREAM..$WANT" | wc -l) Starlab patches on v2.1.0)"
+PY=/usr/bin/python3
+"$PY" -c 'import sys, venv; assert sys.version_info >= (3, 11)' || die "python3 >= 3.11 with venv needed"
+[ -f /usr/share/ieee-data/oui.csv ] || die "ieee-data is missing (apt install ieee-data); vendor names come from it"
+[ -e /sys/class/bluetooth/hci0 ] || die "no hci0"
+ok "python $("$PY" -V | cut -d' ' -f2), ieee-data, hci0"
+
+# ---------------------------------------------------------------- 2. user
+if getent passwd bluewatch >/dev/null; then ok "user bluewatch"
+else act "create system user bluewatch"
+  run useradd --system --no-create-home --home-dir /var/lib/bluewatch --shell /usr/sbin/nologin \
+    --comment "BlueWatch passive Bluetooth scanner" --user-group bluewatch
+fi
+
+# ---------------------------------------------------------------- 3. code
+ensure_dir /opt/bluewatch 755 root:root
+ensure_dir /etc/bluewatch 750 root:bluewatch
+VENV=/opt/bluewatch/venv-$SHORT
+LOCK_SHA=$(sha256sum "$HERE/requirements.lock" | cut -c1-16)
+STAMP="$WANT lock:$LOCK_SHA"
+if [ -f "$VENV/STARLAB-VERSION" ] && [ "$(cat "$VENV/STARLAB-VERSION")" = "$STAMP" ]; then ok "$VENV"
+else
+  act "build $VENV"
+  if [ "$DRY_RUN" != 1 ]; then
+    rm -rf --one-file-system "$VENV" "$VENV.src"
+    mkdir -p "$VENV.src"
+    forkgit archive "$WANT" | tar -x -C "$VENV.src"
+    "$PY" -m venv "$VENV"
+    "$VENV/bin/pip" install -q --disable-pip-version-check --require-hashes --only-binary=:all: \
+      -r "$HERE/requirements.lock"
+    "$VENV/bin/pip" install -q --disable-pip-version-check --no-deps --no-build-isolation "$VENV.src"
+    rm -rf --one-file-system "$VENV.src"
+    "$VENV/bin/python" -I -c 'import bluewatch.daemon, bluewatch.passive' || die "the new venv does not import"
+    printf '%s\n' "$STAMP" > "$VENV/STARLAB-VERSION"
+  fi
+fi
+CUR=$(readlink /opt/bluewatch/venv 2>/dev/null || true)
+CHANGED=0
+if [ "$CUR" = "$VENV" ]; then ok "/opt/bluewatch/venv -> $VENV"
+else act "/opt/bluewatch/venv -> $VENV (was ${CUR:-none})"; CHANGED=1
+  run ln -sfn "$VENV" /opt/bluewatch/venv.new; run mv -Tf /opt/bluewatch/venv.new /opt/bluewatch/venv
+fi
+if [ "$CHANGED" = 1 ] || [ ! -f /opt/bluewatch/VERSION ]; then
+  printf '%s\ninstalled %s\nupstream %s (v2.1.0)\n' "$STAMP" "$(date -u +%FT%TZ)" "$PIN_UPSTREAM" \
+    | put_file /opt/bluewatch/VERSION 644 root:root
+else ok "/opt/bluewatch/VERSION"; fi
+
+# ---------------------------------------------------------------- 4. bluetoothd -E
+ensure_dir "$(dirname "$DROPIN")" 755 root:root
+put_file "$DROPIN" 644 root:root < "$HERE/systemd/bluetooth-experimental.conf"
+if bluetoothd_experimental && monitor_api; then ok "bluetoothd runs with -E (AdvertisementMonitor available)"
+else
+  run systemctl daemon-reload
+  restart_bluetooth "load the -E drop-in"
+  if [ "$DRY_RUN" != 1 ]; then
+    for _ in $(seq 15); do monitor_api && break; sleep 1; done
+    monitor_api || die "bluetoothd restarted but AdvertisementMonitorManager1 is still missing"
+    ok "AdvertisementMonitorManager1 available"
+  fi
+fi
+
+# ---------------------------------------------------------------- 5. service
+before=$(sha256sum "$UNIT" 2>/dev/null || true)
+put_file "$UNIT" 644 root:root < "$HERE/systemd/bluewatch.service"
+[ "$before" = "$(sha256sum "$UNIT" 2>/dev/null || true)" ] || CHANGED=1
+run systemctl daemon-reload
+if systemctl is-enabled -q bluewatch.service 2>/dev/null; then ok "bluewatch.service enabled"
+else act "enable bluewatch.service"; run systemctl enable -q bluewatch.service; fi
+if [ "$CHANGED" = 1 ] || ! systemctl is-active -q bluewatch.service; then
+  act "(re)start bluewatch.service"; run systemctl restart bluewatch.service
+else ok "bluewatch.service running the current version"; fi
+[ "$DRY_RUN" = 1 ] && { say "dry run: nothing changed"; exit 0; }
+
+# ---------------------------------------------------------------- 6. quick checks
+for _ in $(seq 30); do curl -s -o /dev/null -m 2 http://127.0.0.1:8755/ && break; sleep 1; done
+curl -s -o /dev/null -m 2 -w '%{http_code}' http://127.0.0.1:8755/ | grep -q '^[23]' \
+  && ok "web answers on 127.0.0.1:8755" || warn "web on 127.0.0.1:8755 does not answer"
+L=$(ss -Hltn '( sport = :8755 or sport = :9199 )' | awk '{print $4}' | sort | tr '\n' ' ')
+[ "$L" = "127.0.0.1:8755 127.0.0.1:9199 " ] && ok "listening on $L" || warn "listeners: '$L' (want 127.0.0.1:8755 127.0.0.1:9199 only)"
+sleep 5
+if journalctl -u bluewatch --since "-2min" -o cat | grep -q "Continuous passive BLE scan started"; then
+  ok "$(journalctl -u bluewatch --since '-2min' -o cat | grep 'Continuous passive BLE scan started' | tail -1)"
+else warn "no passive scan start in the journal yet: journalctl -u bluewatch -n 50"; fi
+say "done. Next: sudo $HERE/check-bluewatch.sh"

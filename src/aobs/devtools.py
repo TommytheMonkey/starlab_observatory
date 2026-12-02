@@ -25,7 +25,8 @@ import sys
 import time
 from typing import Any, Iterator
 
-PRODUCTION_PORTS = {8751}
+# 8751 broker/web UI; 8755 BlueWatch web, 8756 its Starlab login gate, 9199 BlueWatch metrics (docs/bluewatch)
+PRODUCTION_PORTS = {8751, 8755, 8756, 9199}
 
 
 class DevSafetyError(RuntimeError):
