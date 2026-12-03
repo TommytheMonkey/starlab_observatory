@@ -155,6 +155,7 @@ put_file "$UNIT" 644 root:root < "$HERE/systemd/bluewatch.service"
 run systemctl daemon-reload
 if systemctl is-enabled -q bluewatch.service 2>/dev/null; then ok "bluewatch.service enabled"
 else act "enable bluewatch.service"; run systemctl enable -q bluewatch.service; fi
+BT_NRESTARTS0=$(systemctl show -p NRestarts --value bluetooth.service 2>/dev/null || echo 0)
 if [ "$CHANGED" = 1 ] || ! systemctl is-active -q bluewatch.service; then
   act "(re)start bluewatch.service"; run systemctl restart bluewatch.service
 else ok "bluewatch.service running the current version"; fi
@@ -167,6 +168,11 @@ curl -s -o /dev/null -m 2 -w '%{http_code}' http://127.0.0.1:8755/ | grep -q '^[
 L=$(ss -Hltn '( sport = :8755 or sport = :9199 )' | awk '{print $4}' | sort | tr '\n' ' ')
 [ "$L" = "127.0.0.1:8755 127.0.0.1:9199 " ] && ok "listening on $L" || warn "listeners: '$L' (want 127.0.0.1:8755 127.0.0.1:9199 only)"
 sleep 5
+if [ "$(systemctl show -p NRestarts --value bluetooth.service)" != "$BT_NRESTARTS0" ]; then
+  systemctl disable --now bluewatch.service
+  die "bluetoothd crashed after bluewatch started; stopped and disabled bluewatch. journalctl -u bluetooth -n 30"
+fi
+ok "bluetoothd still running (no automatic restarts)"
 if journalctl -u bluewatch --since "-2min" -o cat | grep -q "Continuous passive BLE scan started"; then
   ok "$(journalctl -u bluewatch --since '-2min' -o cat | grep 'Continuous passive BLE scan started' | tail -1)"
 else warn "no passive scan start in the journal yet: journalctl -u bluewatch -n 50"; fi

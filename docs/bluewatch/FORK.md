@@ -12,11 +12,22 @@ The fork is the local repo `~tommy/forks/bluewatch.git` (working clone `~tommy/b
 | `8af4666` | no classic inquiry (`hcitool inq`) or remote-name request (`hcitool name`); BLE is never paused for one | test_starlab_no_classic.py |
 | `d37189f` | never connect: Scan Unit, batch scan, SDP browse, Fast Pair read/verify and ESP32 connect removed; endpoints answer 403; `BleakClient` no longer imported | test_starlab_no_connect.py |
 | `a2a2094` | no ntfy sends, heartbeat POSTs or other-site polls (Starlab alerts, B3) | test_starlab_no_outbound.py |
-| `86ddcfe` | passive BLE only: AdvertisementMonitor or-patterns (1280 broad, 256 Flags fallback), never active | test_starlab_passive.py |
-| `9e3665e` | readings age limit `BLUEWATCH_SIGHTINGS_KEEP_DAYS` (default 30; watched and categorised devices kept) | test_starlab_sightings_age.py |
+| `86ddcfe` | passive BLE only: AdvertisementMonitor or-patterns, never active (pattern sets replaced by `a738603`) | test_starlab_passive.py |
+| `03dc04c` | readings age limit `BLUEWATCH_SIGHTINGS_KEEP_DAYS` (default 30). Kept longer: only devices you watched or put in a category yourself; BlueWatch's automatic classification keeps nothing | test_starlab_sightings_age.py |
+| `a738603` | passive monitors of **at most 7 patterns** each: 11 monitors, 74 patterns (Flags 0x00-0x1F, manufacturer and 16-bit service data low bytes, 16-bit UUID lists); `flags` set = the 5 Flags monitors. All or none; the fallback is never active | test_starlab_passive.py, test_scanner_freshness.py |
+| `30a0a84` | never power-cycle the controller (`hciconfig down/up`) or toggle rfkill; a zero-sightings streak only re-registers the monitors | test_starlab_no_power_cycle.py |
 
 Six upstream tests cover behaviour the fork removed. They're skipped, with the reason in the decorator: two SDR tests, two shared-serial tests, ntfy bearer token, and one upstream skip.
 
-Suite at `9e3665e`: **352 passed, 6 skipped** (`BLUEWATCH_DATA_DIR=… python -m pytest`).
+Suite at `30a0a84`: **358 passed, 6 skipped** (`BLUEWATCH_DATA_DIR=… python -m pytest`).
 
 `setup-bluewatch.sh` refuses any commit that isn't `dfb225d` plus `Starlab:` commits only, so an upstream change can only come in through a deliberate rebase and re-audit.
+
+## Why at most 7 patterns per monitor
+
+bluetoothd 5.85 builds MGMT_OP_ADD_ADV_PATTERNS_MONITOR with `uint8_t cp_len = sizeof(*cp) + pattern_count * 34`
+(`src/adv_monitor.c`, `merged_pattern_send_add_pattern` and the `_rssi` variant). From the 8th pattern the length
+wraps past 255, the buffer is allocated too small, and fortify aborts bluetoothd ("buffer overflow detected").
+The first install (`86ddcfe`, one monitor of 1280 patterns) crashed bluetoothd on every registration, 6 times on
+2026-12-03 06:33-06:44, until BlueWatch was stopped. The kernel advertises 32 monitors x 16 patterns; bluetoothd's
+bug makes 7 the real limit. Measured on observatory with the 11-monitor set: 45-54 devices a minute, no errors.

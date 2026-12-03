@@ -93,3 +93,13 @@ def test_setup_restarts_bluetooth_only_in_a_quiet_window():
 
 def test_bluewatch_ports_are_production_ports():
     assert {8751, 8755, 8756, 9199} <= devtools.PRODUCTION_PORTS
+
+
+def test_check_and_setup_watch_for_bluetoothd_crashes():
+    # 2026-12-03: an oversized passive monitor crashed bluetoothd while every other check passed
+    check = (D / "check-bluewatch.sh").read_text()
+    assert "NRestarts" in check and "buffer overflow detected" in check
+    assert "Failed to Add Adv Patterns Monitor" in check
+    setup = (D / "setup-bluewatch.sh").read_text()
+    i = setup.index("bluetoothd crashed after bluewatch started")
+    assert "systemctl disable --now bluewatch.service" in setup[setup.rindex("\n", 0, i - 200):i]

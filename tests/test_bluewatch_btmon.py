@@ -170,3 +170,31 @@ def test_summary_lines():
     assert btmon_check.summary(run(PASSIVE_EXT + LE_CONNECT)) == \
         "LE Extended Create Connection #40 2026-12-02 15:43:00.000000 5A:11:22:33:44:55"
     assert "no passive scan" in btmon_check.summary(run(""))
+
+
+# btmon -r writing to a file cuts long names to 80 columns (seen on observatory, 2026-12-03)
+TRUNCATED_PASSIVE = PASSIVE_EXT.replace("LE Set Extended Scan Parameters (0x08|0x0041)", "LE Set Extended Sca.. (0x08|0x0041)") \
+                               .replace("LE Set Extended Scan Enable (0x08|0x0042)", "LE Set Extended Sca.. (0x08|0x0042)")
+TRUNCATED_CONNECT = LE_CONNECT.replace("LE Extended Create Connection (0x08|0x0043)", "LE Extended Create.. (0x08|0x0043)")
+TRUNCATED_NAME = REMOTE_NAME.replace("Remote Name Request (0x01|0x0019)", "Remote Name Reque.. (0x01|0x0019)")
+
+
+def test_truncated_names_are_matched_by_opcode():
+    assert run(TRUNCATED_PASSIVE)["verdict"] == "PASS"
+    r = run(TRUNCATED_PASSIVE + TRUNCATED_CONNECT + TRUNCATED_NAME)
+    assert r["verdict"] == "FAIL"
+    assert [v["what"] for v in r["violations"]] == ["LE Extended Create Connection", "Remote Name Request"]
+
+
+def test_real_observatory_lines_parse():
+    # verbatim from the 2026-12-03 check trace: advertising *disabled* at a bluetoothd restart is not a note
+    real = """\
+< HCI Command: LE Set Extended Adv.. (0x08|0x0039) plen 2  #51 [hci0] 64.443969
+        Extended advertising: Disabled (0x00)
+        Number of sets: Disable all sets (0x00)
+< HCI Command: Write Scan Enable (0x03|0x001a) plen 1       #21 [hci0] 4.654021
+        Scan enable: Page Scan (0x02)
+"""
+    r = run(real)
+    assert r["verdict"] == "INCONCLUSIVE" and r["violations"] == [] and not any("advertising" in n for n in r["notes"])
+    assert btmon_check.Block("<", "HCI Command: LE Set Extended Adv.. (0x08|0x0039) plen 2  #51 [hci0] 64.443969").opcode == (0x08, 0x39)

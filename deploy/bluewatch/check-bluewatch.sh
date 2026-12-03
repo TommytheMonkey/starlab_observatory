@@ -14,6 +14,8 @@
 #  6. scanning     new sightings in the database during the trace
 #  7. bt restart   inside the trace: restart bluetooth.service, then bluewatch must scan again within 2 min;
 #                  paired devices and audio sinks compared before/after
+#  8. bluetoothd   did not crash during the window, and refused none of BlueWatch's monitors (a monitor
+#                  over 7 patterns crashes bluetoothd 5.85: this caught it on 2026-12-03)
 # Results (trace, report) go to /var/tmp/bluewatch-check-<time>/, readable by tommy.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -97,6 +99,7 @@ say "note: DNS still resolves inside the unit (127.0.0.53 is loopback); BlueWatc
 
 # ---------------------------------------------------------------- 5-7. btmon window
 say "btmon for ${SECONDS_WANTED}s, from a fresh start of bluewatch"
+BT_NRESTARTS0=$(systemctl show -p NRestarts --value bluetooth.service)
 btmon -w "$OUT/trace.btsnoop" >/dev/null 2>&1 & BTMON=$!
 trap 'kill -INT $BTMON 2>/dev/null || true' EXIT
 sleep 2
@@ -104,7 +107,7 @@ T0=$(now_local); START=$(date +%s)
 systemctl restart bluewatch.service
 sleep 60
 n=$(sightings_since "$T0")
-[ "$n" -gt 0 ] && pass "scanning: $n sightings in the first minute" || fail "no sightings in the first minute after start"
+[ "$n" -ge 10 ] && pass "scanning: $n sightings in the first minute" || fail "only $n sightings in the first minute after start (expect dozens)"
 
 if [ "$BT_RESTART" = 1 ]; then
   if [ "$FORCE_BT" = 1 ] || quiet_window 15 >/dev/null; then
@@ -140,7 +143,17 @@ case $rc in
   *) fail "btmon inconclusive: $line" ;;
 esac
 journalctl -u bluewatch --since "@$START" -o short-iso --no-pager > "$OUT/journal.txt" 2>&1 || true
+journalctl -u bluetooth --since "@$START" -o short-iso --no-pager > "$OUT/journal-bluetooth.txt" 2>&1 || true
 journalctl -u bluewatch --since "@$START" -o cat | grep -E "passive BLE scan|Local IEEE" | sed 's/^/            /' || true
+
+# ---------------------------------------------------------------- 8. bluetoothd health
+crashes=$(grep -cE 'buffer overflow detected|code=dumped|Failed with result' "$OUT/journal-bluetooth.txt" || true)
+autorestarts=$(( $(systemctl show -p NRestarts --value bluetooth.service) - BT_NRESTARTS0 ))
+if [ "$crashes" = 0 ] && [ "$autorestarts" -le 0 ]; then pass "bluetoothd did not crash during the check"
+else fail "bluetoothd crashed during the check ($crashes journal lines, $autorestarts automatic restarts): see journal-bluetooth.txt"; fi
+refused=$(grep -c 'Failed to Add Adv Patterns Monitor' "$OUT/journal-bluetooth.txt" || true)
+[ "$refused" = 0 ] && pass "bluetoothd accepted every passive monitor" \
+                   || fail "bluetoothd refused $refused passive monitor(s): see journal-bluetooth.txt"
 
 chown -R tommy:tommy "$OUT"
 say "$PASSES passed, $FAILS failed. Report and trace: $OUT"

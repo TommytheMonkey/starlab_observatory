@@ -6,8 +6,8 @@ BlueWatch is a passive Bluetooth scanner, run on observatory as a pinned, locked
 |---|---|
 | Spec | B0 audit → B1 locked-down service → B2 Starlab UI → B3 alerts/health → B4 brain tools |
 | B0 | done 2026-12-02, [B0-audit.md](B0-audit.md) |
-| B1 | built 2026-12-02 (this branch); **not installed**: Tommy runs `setup-bluewatch.sh`, then `check-bluewatch.sh` |
-| Fork | `~tommy/forks/bluewatch.git`, branch `starlab` = upstream v2.1.0 (`dfb225d`) + 10 `Starlab:` patches ([FORK.md](FORK.md)). Local only (no GitHub until `gh auth` on another machine). |
+| B1 | built 2026-12-02. First install 2026-12-03 06:33: sandbox, network and audio checks passed, but the 1280-pattern monitor crashed bluetoothd (fixed in fork `a738603`, reinstall pending) |
+| Fork | `~tommy/forks/bluewatch.git`, branch `starlab` = upstream v2.1.0 (`dfb225d`) + 12 `Starlab:` patches ([FORK.md](FORK.md)). Local only (no GitHub until `gh auth` on another machine). |
 | Code | `/opt/bluewatch/venv-<commit>`, `/opt/bluewatch/venv` symlink, `/opt/bluewatch/VERSION` |
 | Data | `/var/lib/bluewatch/bluewatch.db` (0750 bluewatch). Local disk only, never the NAS. |
 | Ports | web `127.0.0.1:8755`, metrics `127.0.0.1:9199`, Starlab login gate `127.0.0.1:8756` (B2), Serve `https:8445` (B2) |
@@ -73,4 +73,5 @@ sudo tailscale serve --bg --https=8445 http://127.0.0.1:8756
 - Observatory is online over the AX211's Wi-Fi (wlp128s20f3), which shares the radio with Bluetooth. Passive scanning is light, but watch Wi-Fi throughput after install; a USB BT dongle on the Plugable hub is the fallback.
 - btmon sees the whole adapter. Opening GNOME's Bluetooth panel, or the C7 headset reconnecting, shows up as inquiry or connection in a trace, and check-bluewatch.sh reports that as a failure with time and target. Re-run the check if it coincides.
 - DNS still resolves inside the unit (systemd-resolved is on loopback). BlueWatch has nothing left that looks a name up.
-- If the controller refuses the 1280-pattern monitor (MSFT offload limits), BlueWatch falls back to the 256 Flags patterns and logs it. Fewer flagless beacons (AirTags, some trackers) are seen then. `BLUEWATCH_PASSIVE_PATTERNS=flags` in `/etc/bluewatch/bluewatch.env` forces that set.
+- Passive scanning is 11 AdvertisementMonitors of at most 7 patterns each. **Never more than 7 in one monitor:** bluetoothd 5.85 aborts (see [FORK.md](FORK.md#why-at-most-7-patterns-per-monitor)); the first install crashed it 6 times on 2026-12-03. If registering a monitor fails, BlueWatch drops to the 5 Flags monitors and logs it (fewer flagless beacons such as AirTags). A refusal that comes later, from the kernel, doesn't reach bleak: only bluetoothd's journal shows it (`Failed to Add Adv Patterns Monitor`), which is why the check reads it; `BLUEWATCH_PASSIVE_PATTERNS=flags` in `/etc/bluewatch/bluewatch.env` forces that. `check-bluewatch.sh` fails if bluetoothd crashed or refused a monitor during the check, and `setup-bluewatch.sh` stops and disables bluewatch if bluetoothd restarts right after it starts.
+- Retention: readings older than 30 days are deleted, except for devices you watched or put in a category yourself. BlueWatch's automatic device types never keep anything.
