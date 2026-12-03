@@ -117,10 +117,22 @@ def test_gate_unit_sandbox(key, value):
     assert GATE[key] == [value]
 
 
-def test_gate_listens_on_loopback_8756_and_forwards_to_8755_only():
+def test_gate_listens_on_a_private_unix_socket_and_forwards_to_8755_only():
     cmd = GATE["ExecStart"][0]
     assert "-m aobs.bluetoothwatch.gate" in cmd
-    assert "--listen 127.0.0.1:8756" in cmd and "--upstream http://127.0.0.1:8755" in cmd
+    assert "--listen unix:/run/starlab-bluewatch-gate/gate.sock" in cmd and "--upstream http://127.0.0.1:8755" in cmd
+    assert "--logins /etc/starlab/bluewatch-gate.toml" in cmd
+    assert GATE["RuntimeDirectory"] == ["starlab-bluewatch-gate"] and GATE["RuntimeDirectoryMode"] == ["0700"]
+
+
+def test_only_tommys_tailnet_login_by_default():
+    lib = (D / "lib.sh").read_text()
+    assert re.search(r"^DEFAULT_LOGIN=tommy@takeoffmonkey\.com\b", lib, re.M)
+    setup = (D / "setup-bluewatch.sh").read_text()
+    assert 'put_file "$GATE_LOGINS" 640 root:starlab' in setup
+    assert "unix:$GATE_SOCK" in setup and "127.0.0.1:8756" not in setup
+    check = (D / "check-bluewatch.sh").read_text()
+    assert "someone-else@example.com" in check and "runuser -u nobody" in check
 
 
 def test_starlab_gets_read_access_through_the_group_only():

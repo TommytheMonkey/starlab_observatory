@@ -80,12 +80,19 @@ done
 
 if systemctl is-active -q starlab-bluewatch-gate.service; then      # B2 login gate
   GPID=$(systemctl show -p MainPID --value starlab-bluewatch-gate.service)
-  GL=$(ss -Hltnp | grep "pid=$GPID," | awk '{print $4}' | sort | tr '\n' ' ')
-  [ "$GL" = "127.0.0.1:8756 " ] && pass "gate listens only on $GL" || fail "gate listeners: '$GL'"
-  for path in / /api/devices /api/site/v1/summary; do
-    code=$(curl -s -o /dev/null -m 3 -w '%{http_code}' "http://127.0.0.1:8756$path" || true)
-    [ "$code" = 401 ] && pass "gate: $path without a Starlab session -> 401" || fail "gate: $path without a session gave $code"
+  GL=$(ss -Hltnp | grep "pid=$GPID," | awk '{print $4}' | tr '\n' ' ')
+  [ -z "$GL" ] && pass "gate has no TCP listener" || fail "gate listens on TCP: '$GL'"
+  m=$(stat -c '%a %U' "$GATE_SOCK" 2>/dev/null; stat -c '%a' "$(dirname "$GATE_SOCK")" 2>/dev/null)
+  [ "$(echo $m)" = "600 starlab 700" ] && pass "gate socket 0600 starlab in a 0700 directory" || fail "gate socket/dir: $(echo $m)"
+  code=$(runuser -u nobody -- curl -s -o /dev/null -m 3 -w '%{http_code}' --unix-socket "$GATE_SOCK" http://gate/ 2>/dev/null || true)
+  [ "$code" = 000 ] && pass "another local account cannot open the gate socket" || fail "user nobody reached the gate ($code)"
+  for who in "" "someone-else@example.com"; do
+    code=$(curl -s -o /dev/null -m 3 -w '%{http_code}' --unix-socket "$GATE_SOCK" ${who:+-H "Tailscale-User-Login: $who"} http://gate/ || true)
+    [ "$code" = 403 ] && pass "gate: tailnet login '${who:-none}' -> 403" || fail "gate: tailnet login '${who:-none}' gave $code"
   done
+  me=$(grep -oE '"[^"]+@[^"]+"' "$GATE_LOGINS" | head -1 | tr -d '"')
+  code=$(curl -s -o /dev/null -m 3 -w '%{http_code}' --unix-socket "$GATE_SOCK" -H "Tailscale-User-Login: $me" http://gate/ || true)
+  [ "$code" = 401 ] && pass "gate: $me without a Starlab session -> 401" || fail "gate: $me without a session gave $code"
 else say "login gate not installed yet (B2): skipped its checks"; fi
 
 # ---------------------------------------------------------------- 3. devices

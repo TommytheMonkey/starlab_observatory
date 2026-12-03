@@ -18,6 +18,8 @@ import uvicorn
 from aobs.bluetoothwatch import gate
 
 KEY = b"k" * 32
+ME = "tommy@takeoffmonkey.com"
+LOGINS = (ME,)
 
 
 def signer(purpose, exp):
@@ -75,7 +77,7 @@ def stack():
     up = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
     threading.Thread(target=up.serve_forever, daemon=True).start()
     port = free_port()
-    app = gate.build_app(signer, f"http://127.0.0.1:{up.server_address[1]}")
+    app = gate.build_app(signer, LOGINS, f"http://127.0.0.1:{up.server_address[1]}")
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     threading.Thread(target=server.run, daemon=True).start()
     for _ in range(100):
@@ -87,8 +89,11 @@ def stack():
     up.shutdown()
 
 
-def call(base, path, method="GET", headers=None, body=None):
-    req = urllib.request.Request(base + path, method=method, headers=headers or {}, data=body)
+def call(base, path, method="GET", headers=None, body=None, login=ME):
+    h = dict(headers or {})
+    if login is not None:
+        h.setdefault("Tailscale-User-Login", login)
+    req = urllib.request.Request(base + path, method=method, headers=h, data=body)
     try:
         with urllib.request.urlopen(req, timeout=5) as r:
             return r.status, r.headers, r.read()
@@ -147,10 +152,17 @@ def test_origin_matches_the_served_host():
     assert not gate.origin_ok(R({**served, "origin": "https://observatory.tail1234.ts.net"}), None)
     assert gate.origin_ok(R({"origin": "https://h:8445"}), "https://h:8445")
     assert not gate.origin_ok(R({"origin": "https://h:8445", "host": "h:8445"}), "https://other:8445")
+    # behind Serve's unix: proxy Host is not the public name: the browser's own same-origin marker counts
+    assert gate.origin_ok(R({"host": "localhost", "origin": "https://observatory.tail3eac32.ts.net:8445",
+                             "sec-fetch-site": "same-origin"}), None)
+    assert not gate.origin_ok(R({**served, "origin": "https://observatory.tail1234.ts.net:8445",
+                                 "sec-fetch-site": "cross-site"}), None)
+    assert gate.origin_ok(R({"host": "localhost", "x-forwarded-host": "a, observatory.tail1234.ts.net:8445",
+                             "origin": "https://observatory.tail1234.ts.net:8445"}), None)
 
 
 def test_server_sent_events_stream_through(stack):
-    req = urllib.request.Request(stack + "/api/live-events", headers={"Cookie": cookie()})
+    req = urllib.request.Request(stack + "/api/live-events", headers={"Cookie": cookie(), "Tailscale-User-Login": ME})
     with urllib.request.urlopen(req, timeout=5) as r:
         assert r.headers["Content-Type"] == "text/event-stream"
         assert r.read() == b"".join(f"data: tick {i}\n\n".encode() for i in range(3))
@@ -158,7 +170,7 @@ def test_server_sent_events_stream_through(stack):
 
 def test_bluewatch_down_is_a_clear_503():
     port = free_port()
-    app = gate.build_app(signer, f"http://127.0.0.1:{free_port()}")
+    app = gate.build_app(signer, LOGINS, f"http://127.0.0.1:{free_port()}")
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     threading.Thread(target=server.run, daemon=True).start()
     for _ in range(100):
@@ -173,12 +185,53 @@ def test_bluewatch_down_is_a_clear_503():
 def test_upstream_must_be_local_http():
     for bad in ("https://127.0.0.1:8755", "http://192.168.4.66:8755", "http://example.com"):
         with pytest.raises(ValueError):
-            gate.build_app(signer, bad)
+            gate.build_app(signer, LOGINS, bad)
 
 
-def test_gate_refuses_a_non_loopback_listen():
+@pytest.mark.parametrize("listen", ["0.0.0.0:8756", "127.0.0.1:8756", "tcp:127.0.0.1:8756"])
+def test_gate_refuses_tcp_where_any_local_process_could_forge_the_login(listen, tmp_path):
+    f = tmp_path / "logins.toml"
+    f.write_text(f'allowed_logins = ["{ME}"]')
     with pytest.raises(SystemExit):
-        gate.main(["--listen", "0.0.0.0:8756"])
+        gate.main(["--listen", listen, "--logins", str(f)])
+
+
+def test_gate_refuses_to_start_without_logins(tmp_path):
+    f = tmp_path / "logins.toml"
+    f.write_text("allowed_logins = []")
+    with pytest.raises(SystemExit):
+        gate.main(["--logins", str(f)])
+    with pytest.raises(SystemExit):
+        gate.main(["--logins", str(tmp_path / "missing.toml")])
+    with pytest.raises(ValueError):
+        gate.build_app(signer, ())
+    f.write_text(f'allowed_logins = ["{ME}", " "]')
+    assert gate.load_logins(str(f)) == (ME,)
+
+
+@pytest.mark.parametrize("login", ["leah@takeoffmonkey.com", "rakesh02@takeoff-monkey.com", "", None,
+                                   "TOMMY@takeoffmonkey.com", ME + " ", "tagged-devices"])
+def test_other_tailnet_users_are_refused_even_with_a_starlab_session(stack, login):
+    if login == ME + " ":        # surrounding space is trimmed: still me
+        assert call(stack, "/", headers={"Cookie": cookie()}, login=login)[0] == 200
+        return
+    st, _, body = call(stack, "/", headers={"Cookie": cookie()}, login=login)
+    assert st == 403 and b"tailnet login" in body
+    st, _, _ = call(stack, "/api/device/AA/watch", "POST", {"Cookie": cookie(), "Origin": stack}, b"{}", login=login)
+    assert st == 403
+    assert Upstream.seen == []
+
+
+def test_my_login_without_a_starlab_session_is_still_refused(stack):
+    assert call(stack, "/")[0] == 401
+    assert Upstream.seen == []
+
+
+def test_tailscale_identity_headers_are_not_forwarded(stack):
+    call(stack, "/api/devices", headers={"Cookie": cookie(), "Tailscale-User-Name": "Tommy",
+                                         "Tailscale-User-Profile-Pic": "x"})
+    sent = {k.lower() for k in Upstream.seen[-1]["headers"]}
+    assert not any(k.startswith("tailscale-") for k in sent)
 
 
 def test_session_check_uses_starlabs_signature():
@@ -186,3 +239,16 @@ def test_session_check_uses_starlabs_signature():
     assert gate.session_ok(f"{until}.{signer('session', until)}", signer)
     assert not gate.session_ok(f"{until}.{signer('login', until)}", signer)   # a login-link sig isn't a session
     assert not gate.session_ok(None, signer)
+
+
+def test_socket_is_private(tmp_path):
+    import os
+    import stat
+    sock = gate.bind_private(str(tmp_path / "gate.sock"))
+    try:
+        mode = stat.S_IMODE(os.stat(tmp_path / "gate.sock").st_mode)
+        assert mode == 0o600
+    finally:
+        sock.close()
+    sock = gate.bind_private(str(tmp_path / "gate.sock"))      # a stale socket from the last run is replaced
+    sock.close()

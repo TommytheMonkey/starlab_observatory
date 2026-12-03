@@ -10,7 +10,7 @@ BlueWatch is a passive Bluetooth scanner, run on observatory as a pinned, locked
 | Fork | `~tommy/forks/bluewatch.git`, branch `starlab` = upstream v2.1.0 (`dfb225d`) + 12 `Starlab:` patches ([FORK.md](FORK.md)). Local only (no GitHub until `gh auth` on another machine). |
 | Code | `/opt/bluewatch/venv-<commit>`, `/opt/bluewatch/venv` symlink, `/opt/bluewatch/VERSION` |
 | Data | `/var/lib/bluewatch/bluewatch.db` (0750 bluewatch). Local disk only, never the NAS. |
-| Ports | web `127.0.0.1:8755`, metrics `127.0.0.1:9199`, Starlab login gate `127.0.0.1:8756` (B2), Serve `https:8445` (B2) |
+| Ports | web `127.0.0.1:8755`, metrics `127.0.0.1:9199`, Starlab login gate on the Unix socket `/run/starlab-bluewatch-gate/gate.sock` (B2), Serve `https:8445` (B2) |
 | B2 | built 2026-12-03 on this branch, not deployed (see below) |
 | Adapter | hci0, onboard Intel AX211 (BT 5.3), passive scanning via `bluetoothd -E` |
 
@@ -67,21 +67,21 @@ sudo ~/starlab-bluewatch/deploy/bluewatch/check-bluewatch.sh             # ~11 m
 |---|---|
 | Page | `/watches/bluetooth/status`, under **Watches** in the sidebar (shown once `/v1/bluetooth` answers, i.e. BlueWatch is installed). `src/aobs/web/bluetooth.html`, `bluetoothwatch_api.py` |
 | Summary | built by Starlab from BlueWatch's database opened **read-only** (`mode=ro`; `immutable=1` only when BlueWatch is stopped and left no WAL): here now (last 5 min), new in 24 h, watched here / gone, known devices, devices per hour for 24 h, scanner health (`127.0.0.1:9199` metrics: running, scans a minute, errors) and last heard. `src/aobs/bluetoothwatch/summary.py` |
-| Full UI | **Open BlueWatch** → `https://<host>:8445/` → Tailscale Serve → login gate `127.0.0.1:8756` → BlueWatch `127.0.0.1:8755`. `src/aobs/bluetoothwatch/gate.py`, unit `starlab-bluewatch-gate.service` (user starlab, loopback only) |
+| Full UI | **Open BlueWatch** → `https://<host>:8445/` → Tailscale Serve → login gate (Unix socket) → BlueWatch `127.0.0.1:8755`. `src/aobs/bluetoothwatch/gate.py`, unit `starlab-bluewatch-gate.service` (user starlab, loopback only) |
 | Hardware | Receivers page: a **Bluetooth, listen only** section with the adapter card (hci0, Intel AX211, USB port 3-14, btusb, rfkill state). Read from sysfs; never scheduled or opened. `src/aobs/bluetoothwatch/adapter.py` |
 | Access | starlab.service drop-in `bluewatch-group.conf` (`SupplementaryGroups=bluewatch`); `/var/lib/bluewatch` is 0750 and the files 0640 |
 
-**The gate checks Starlab's own sign-in.** Starlab has no per-person login list (the B1 note about `web.allowed_logins` was wrong: no such setting exists); its sign-in is the signed session cookie `aobs_rf` from a `starlab web-link` link. That cookie is host-only and cookies ignore the port, so the session from `https://<host>/` reaches `:8445` too. The gate:
-- answers 401 (and a "sign in to Starlab first" page) without a valid session;
-- takes writes (POST, PUT, DELETE…) only with an `Origin` equal to the address the browser used. BlueWatch's page can't send Starlab's `X-AOBS-RF` header, so this is the cross-site check here, next to the SameSite=Strict cookie;
-- never forwards `/api/site/v1/`, `/api/ears/v1/` (machine APIs) or `/api/auth/` (BlueWatch's own login, off);
-- strips Starlab's cookie and any `Authorization` header before BlueWatch sees the request, and streams the live-events feed.
+**Who gets through the gate** (Tommy, 2026-12-03: "only my tailnet login, checked with Tailscale identity, the same rule as the brain chat; a Starlab session alone isn't enough"). Both are required:
+1. **Tailnet identity:** Serve's `Tailscale-User-Login` must be in `/etc/starlab/bluewatch-gate.toml` (`allowed_logins = ["tommy@takeoffmonkey.com"]`, written by setup; `--allow-login` changes it). Serve sets that header from the tailnet identity and drops any copy a client sends; tagged devices get none. As with the brain, the header can be trusted only because nothing but Serve can reach the gate: it listens on a **Unix socket**, 0600 starlab in a 0700 directory, so only starlab and root (tailscaled) can open it. On a TCP port any local process could forge the header, so the gate refuses to listen on TCP.
+2. **Starlab session:** the signed cookie `aobs_rf` from a `starlab web-link` link. It is host-only and cookies ignore the port, so the session from `https://<host>/` reaches `:8445` too. (Starlab itself has no per-person login list; `allowed_logins` is the brain's setting, and the B1 note that Starlab had one was wrong.)
+
+Then: writes (POST, PUT, DELETE…) need `Sec-Fetch-Site: same-origin` or an `Origin` equal to Host or Serve's `X-Forwarded-Host` (the brain's rule; Host isn't the public name behind Serve's `unix:` proxy). `/api/site/v1/`, `/api/ears/v1/` and `/api/auth/` are never forwarded. Starlab's cookie, `Authorization` and the `Tailscale-*` headers are stripped before BlueWatch sees the request. The live-events feed streams.
 
 **Deploy order** (all outside a pass):
 1. Deploy Starlab with this branch (it changes `coordination/api.py`, `inventory/service.py`, `scheduling/rf_ui.html`, `web/shell.js`, and adds `aobs.bluetoothwatch` and `web/bluetooth*`). That deploy's starlab.service restart also picks up the group in step 2 if it runs first.
 2. `sudo ~/starlab-bluewatch/deploy/bluewatch/setup-bluewatch.sh`: installs the group drop-in and the gate when it finds the new code in `/opt/starlab/venv`. It never restarts starlab.service; it says whether the running broker already has the group.
-3. Once: `sudo tailscale serve --bg --https=8445 http://127.0.0.1:8756`. **Never point Serve at 8755**: BlueWatch's own login is off.
-4. `sudo ~/starlab-bluewatch/deploy/bluewatch/check-bluewatch.sh` also checks the gate (loopback only, 401 without a session).
+3. Once: `sudo tailscale serve --bg --https=8445 unix:/run/starlab-bluewatch-gate/gate.sock`. **Never point Serve at 8755**: BlueWatch's own login is off.
+4. `sudo ~/starlab-bluewatch/deploy/bluewatch/check-bluewatch.sh` also checks the gate: no TCP listener, socket 0600 in a 0700 directory, another local account can't open it, no login or another login → 403, your login without a session → 401.
 
 ## Notes
 

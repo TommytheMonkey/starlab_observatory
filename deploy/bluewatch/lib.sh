@@ -56,6 +56,9 @@ UNIT=/etc/systemd/system/bluewatch.service
 UPCOMING=/usr/local/bin/starlab-upcoming
 GATE_UNIT=/etc/systemd/system/starlab-bluewatch-gate.service
 GROUP_DROPIN=/etc/systemd/system/starlab.service.d/bluewatch-group.conf
+GATE_LOGINS=/etc/starlab/bluewatch-gate.toml
+GATE_SOCK=/run/starlab-bluewatch-gate/gate.sock
+DEFAULT_LOGIN=tommy@takeoffmonkey.com      # the only tailnet login allowed through the :8445 gate (Tommy, 2026-12-03)
 
 forkgit() { git -c safe.directory="$FORK" -C "$FORK" "$@"; }
 

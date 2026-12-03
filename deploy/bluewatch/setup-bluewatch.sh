@@ -17,7 +17,11 @@
 #   6. checks: listening on 127.0.0.1:8755/9199 only, passive scan started
 #   7. Starlab access (B2), once Starlab's code has aobs.bluetoothwatch: starlab.service drop-in adding the bluewatch
 #      group (read-only database access; takes effect at the next starlab.service restart, which this never does),
-#      and starlab-bluewatch-gate.service (login gate 127.0.0.1:8756 for https:8445)
+#      /etc/starlab/bluewatch-gate.toml (the tailnet logins allowed through the gate), and
+#      starlab-bluewatch-gate.service (login gate on a Unix socket, published by Serve as https:8445)
+#
+# --allow-login L  tailnet login allowed through the :8445 gate (repeatable; default: the logins already in
+#                  /etc/starlab/bluewatch-gate.toml, else tommy@takeoffmonkey.com)
 # Then run check-bluewatch.sh for the full proof (sandbox, reachability, btmon).
 #
 # --commit SHA     fork commit to install (default: branch starlab of ~tommy/forks/bluewatch.git)
@@ -30,7 +34,7 @@ set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/lib.sh"
 
-DRY_RUN=0; MODE=install; COMMIT=; FORCE_BT=0; PURGE=0
+DRY_RUN=0; MODE=install; COMMIT=; FORCE_BT=0; PURGE=0; LOGINS=()
 while [ $# -gt 0 ]; do
   parse_common_flag "$1" && { shift; continue; }
   case "$1" in
@@ -38,6 +42,8 @@ while [ $# -gt 0 ]; do
     --force-bt-restart) FORCE_BT=1; shift ;;
     --remove) MODE=remove; shift ;;
     --purge) PURGE=1; shift ;;
+    --allow-login) [[ "${2:-}" =~ ^[^[:space:]\"]+@[^[:space:]\"]+$ ]] || die "--allow-login needs a login like you@example.com"
+                   LOGINS+=("$2"); shift 2 ;;
     *) die "unknown argument $1 (see --help)" ;;
   esac
 done
@@ -72,7 +78,8 @@ if [ "$MODE" = remove ]; then
   else ok "bluewatch.service not installed"; fi
   if [ -f "$GATE_UNIT" ]; then
     act "stop and remove starlab-bluewatch-gate.service"; run systemctl disable --now starlab-bluewatch-gate.service
-    run rm -f "$GATE_UNIT"
+    run rm -f "$GATE_UNIT" "$GATE_LOGINS"
+    say "also remove the Serve route: sudo tailscale serve --https=8445 off"
   fi
   if [ -f "$GROUP_DROPIN" ]; then
     act "remove $GROUP_DROPIN (starlab.service keeps the group until its next restart)"; run rm -f "$GROUP_DROPIN"
@@ -197,21 +204,31 @@ else warn "no passive scan start in the journal yet: journalctl -u bluewatch -n 
 if /opt/starlab/venv/bin/python -c 'import aobs.bluetoothwatch.gate, aobs.web.bluetoothwatch_api' 2>/dev/null; then
   ensure_dir "$(dirname "$GROUP_DROPIN")" 755 root:root
   put_file "$GROUP_DROPIN" 644 root:root < "$HERE/systemd/starlab-bluewatch-group.conf"
-  gbefore=$(sha256sum "$GATE_UNIT" 2>/dev/null || true)
+  if [ ${#LOGINS[@]} = 0 ]; then
+    if [ -f "$GATE_LOGINS" ]; then mapfile -t LOGINS < <(grep -oE '"[^"]+@[^"]+"' "$GATE_LOGINS" | tr -d '"')
+    else LOGINS=("$DEFAULT_LOGIN"); fi
+  fi
+  [ ${#LOGINS[@]} -gt 0 ] || die "no tailnet login for the gate (--allow-login you@example.com)"
+  { echo "# Tailnet logins (Tailscale-User-Login) allowed through the Bluetooth watch gate, https:8445."
+    echo "# Written by deploy/bluewatch/setup-bluewatch.sh; change it with --allow-login."
+    printf 'allowed_logins = [%s]\n' "$(printf '"%s", ' "${LOGINS[@]}" | sed 's/, $//')"; } \
+    | put_file "$GATE_LOGINS" 640 root:starlab
+  gbefore=$(sha256sum "$GATE_UNIT" 2>/dev/null; sha256sum "$GATE_LOGINS")
   put_file "$GATE_UNIT" 644 root:root < "$HERE/systemd/starlab-bluewatch-gate.service"
   systemctl daemon-reload
   systemctl enable -q starlab-bluewatch-gate.service
-  if [ "$gbefore" != "$(sha256sum "$GATE_UNIT")" ] || ! systemctl is-active -q starlab-bluewatch-gate.service; then
+  if [ "$gbefore" != "$(sha256sum "$GATE_UNIT"; sha256sum "$GATE_LOGINS")" ] || ! systemctl is-active -q starlab-bluewatch-gate.service; then
     act "(re)start starlab-bluewatch-gate.service"; systemctl restart starlab-bluewatch-gate.service
   else ok "starlab-bluewatch-gate.service running"; fi
   sleep 2
-  code=$(curl -s -o /dev/null -m 3 -w '%{http_code}' http://127.0.0.1:8756/ || true)
-  [ "$code" = 401 ] && ok "gate answers 401 without a Starlab session on 127.0.0.1:8756" \
-                    || warn "gate on 127.0.0.1:8756 gave '$code' (want 401): journalctl -u starlab-bluewatch-gate -n 30"
+  code=$(curl -s -o /dev/null -m 3 -w '%{http_code}' --unix-socket "$GATE_SOCK" http://gate/ || true)
+  [ "$code" = 403 ] && ok "gate answers 403 to a request without a tailnet login ($GATE_SOCK)" \
+                    || warn "gate on $GATE_SOCK gave '$code' (want 403): journalctl -u starlab-bluewatch-gate -n 30"
+  ok "gate allows: ${LOGINS[*]}"
   if starlab_has_group; then ok "starlab.service can read BlueWatch's database (group bluewatch)"
   else say "starlab.service gets the bluewatch group at its next restart (with the Starlab deploy, outside a pass);"
        say "until then the Bluetooth page says it can't read the database"; fi
-  say "Tailscale Serve (once): sudo tailscale serve --bg --https=8445 http://127.0.0.1:8756"
+  say "Tailscale Serve (once): sudo tailscale serve --bg --https=8445 unix:$GATE_SOCK"
 else
   say "B2 skipped: production Starlab has no aobs.bluetoothwatch yet (deploy Starlab with it, then re-run this)"
 fi

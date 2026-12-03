@@ -1,7 +1,9 @@
 # Starlab login gate in front of BlueWatch's web UI (Bluetooth watch, spec B2). Installed by setup-bluewatch.sh.
-# 127.0.0.1:8756 -> BlueWatch 127.0.0.1:8755, only for a valid Starlab session; Tailscale Serve publishes it as
-# https:8445 (sudo tailscale serve --bg --https=8445 http://127.0.0.1:8756). Runs as the broker's account to read
-# Starlab's signing key; reaches nothing but loopback.
+# Unix socket /run/starlab-bluewatch-gate/gate.sock (0600 in a 0700 directory: only starlab and root/tailscaled can
+# open it) -> BlueWatch 127.0.0.1:8755, only for an allowed tailnet login (Serve's Tailscale-User-Login, listed in
+# /etc/starlab/bluewatch-gate.toml) that also has a Starlab session. Tailscale Serve publishes it as https:8445:
+#   sudo tailscale serve --bg --https=8445 unix:/run/starlab-bluewatch-gate/gate.sock
+# Runs as the broker's account to read Starlab's signing key; reaches nothing but loopback.
 [Unit]
 Description=Starlab login gate for BlueWatch (Bluetooth watch UI)
 After=network.target bluewatch.service
@@ -9,7 +11,9 @@ After=network.target bluewatch.service
 [Service]
 User=starlab
 Group=starlab
-ExecStart=/opt/starlab/venv/bin/python -m aobs.bluetoothwatch.gate --listen 127.0.0.1:8756 --upstream http://127.0.0.1:8755 --config /etc/starlab/starlab.toml
+ExecStart=/opt/starlab/venv/bin/python -m aobs.bluetoothwatch.gate --listen unix:/run/starlab-bluewatch-gate/gate.sock --logins /etc/starlab/bluewatch-gate.toml --upstream http://127.0.0.1:8755 --config /etc/starlab/starlab.toml
+RuntimeDirectory=starlab-bluewatch-gate
+RuntimeDirectoryMode=0700
 Restart=on-failure
 RestartSec=5
 UMask=0077
