@@ -196,9 +196,17 @@ if [ "$(systemctl show -p NRestarts --value bluetooth.service)" != "$BT_NRESTART
   die "bluetoothd crashed after bluewatch started; stopped and disabled bluewatch. journalctl -u bluetooth -n 30"
 fi
 ok "bluetoothd still running (no automatic restarts)"
-if journalctl -u bluewatch --since "-2min" -o cat | grep -q "Continuous passive BLE scan started"; then
-  ok "$(journalctl -u bluewatch --since '-2min' -o cat | grep 'Continuous passive BLE scan started' | tail -1)"
-else warn "no passive scan start in the journal yet: journalctl -u bluewatch -n 50"; fi
+# the scan-start line of the running BlueWatch (this start, or an earlier one when it wasn't restarted)
+started=""
+for _ in $(seq 30); do
+  inv=$(systemctl show -p InvocationID --value bluewatch.service)
+  started=$(journalctl -o cat --no-pager "_SYSTEMD_INVOCATION_ID=$inv" 2>/dev/null \
+            | { grep "Continuous passive BLE scan started" || true; } | tail -1)
+  [ -n "$started" ] && break
+  sleep 1
+done
+if [ -n "$started" ]; then ok "$started (since $(systemctl show -p ActiveEnterTimestamp --value bluewatch.service))"
+else warn "the running BlueWatch has not started its passive scan: journalctl -u bluewatch -n 50"; fi
 
 # ---------------------------------------------------------------- 7. Starlab access (B2)
 if /opt/starlab/venv/bin/python -c 'import aobs.bluetoothwatch.gate, aobs.web.bluetoothwatch_api' 2>/dev/null; then

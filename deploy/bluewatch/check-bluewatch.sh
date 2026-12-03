@@ -39,6 +39,15 @@ REPORT=$OUT/report.txt
 PASSES=0; FAILS=0
 pass() { ok "PASS  $*"; echo "PASS  $*" >> "$REPORT"; PASSES=$((PASSES+1)); }
 fail() { warn "FAIL  $*"; echo "FAIL  $*" >> "$REPORT"; FAILS=$((FAILS+1)); }
+summary() { chown -R tommy:tommy "$OUT" 2>/dev/null || true; say "$PASSES passed, $FAILS failed. Report and trace: $OUT"; }
+# Anything that stops the script early is a FAIL with its line, followed by the summary: never a silent exit.
+on_error() {
+  trap - ERR
+  fail "check-bluewatch.sh stopped at line $1 (exit $2): $3"
+  summary
+  exit 1
+}
+trap 'on_error $LINENO $? "$BASH_COMMAND"' ERR
 DB=/var/lib/bluewatch/bluewatch.db
 sightings_since() {   # sightings_since ISO-LOCAL-TIME -> count (database read-only)
   python3 -I - "$DB" "$1" <<'PY'
@@ -69,7 +78,7 @@ say "exposure: $(tail -1 "$OUT/systemd-analyze-security.txt")"
 
 # ---------------------------------------------------------------- 2. listeners
 PID=$(systemctl show -p MainPID --value bluewatch.service)
-L=$(ss -Hltnp | grep "pid=$PID," | awk '{print $4}' | sort | tr '\n' ' ')
+L=$(ss -Hltnp | { grep "pid=$PID," || true; } | awk '{print $4}' | sort | tr '\n' ' ')
 [ "$L" = "127.0.0.1:8755 127.0.0.1:9199 " ] && pass "listens only on $L" || fail "listeners: '$L'"
 for ip in $(ip -4 -o addr show scope global | awk '{print $4}' | cut -d/ -f1); do
   for port in 8755 9199; do
@@ -80,9 +89,9 @@ done
 
 if systemctl is-active -q starlab-bluewatch-gate.service; then      # B2 login gate
   GPID=$(systemctl show -p MainPID --value starlab-bluewatch-gate.service)
-  GL=$(ss -Hltnp | grep "pid=$GPID," | awk '{print $4}' | tr '\n' ' ')
+  GL=$(ss -Hltnp | { grep "pid=$GPID," || true; } | awk '{print $4}' | tr '\n' ' ')     # none is right
   [ -z "$GL" ] && pass "gate has no TCP listener" || fail "gate listens on TCP: '$GL'"
-  m=$(stat -c '%a %U' "$GATE_SOCK" 2>/dev/null; stat -c '%a' "$(dirname "$GATE_SOCK")" 2>/dev/null)
+  m=$(stat -c '%a %U' "$GATE_SOCK" 2>/dev/null; stat -c '%a' "$(dirname "$GATE_SOCK")" 2>/dev/null || true)
   [ "$(echo $m)" = "600 starlab 700" ] && pass "gate socket 0600 starlab in a 0700 directory" || fail "gate socket/dir: $(echo $m)"
   code=$(runuser -u nobody -- curl -s -o /dev/null -m 3 -w '%{http_code}' --unix-socket "$GATE_SOCK" http://gate/ 2>/dev/null || true)
   [ "$code" = 000 ] && pass "another local account cannot open the gate socket" || fail "user nobody reached the gate ($code)"
@@ -90,13 +99,13 @@ if systemctl is-active -q starlab-bluewatch-gate.service; then      # B2 login g
     code=$(curl -s -o /dev/null -m 3 -w '%{http_code}' --unix-socket "$GATE_SOCK" ${who:+-H "Tailscale-User-Login: $who"} http://gate/ || true)
     [ "$code" = 403 ] && pass "gate: tailnet login '${who:-none}' -> 403" || fail "gate: tailnet login '${who:-none}' gave $code"
   done
-  me=$(grep -oE '"[^"]+@[^"]+"' "$GATE_LOGINS" | head -1 | tr -d '"')
+  me=$({ grep -oE '"[^"]+@[^"]+"' "$GATE_LOGINS" || true; } | head -1 | tr -d '"')
   code=$(curl -s -o /dev/null -m 3 -w '%{http_code}' --unix-socket "$GATE_SOCK" -H "Tailscale-User-Login: $me" http://gate/ || true)
   [ "$code" = 401 ] && pass "gate: $me without a Starlab session -> 401" || fail "gate: $me without a session gave $code"
 else say "login gate not installed yet (B2): skipped its checks"; fi
 
 # ---------------------------------------------------------------- 3. devices
-DEVS=$(/usr/bin/nsenter -t "$PID" -m -- ls -R /dev 2>&1 | tr '\n' ' ')
+DEVS=$({ /usr/bin/nsenter -t "$PID" -m -- ls -R /dev 2>&1 || true; } | tr '\n' ' ')
 echo "$DEVS" > "$OUT/unit-dev.txt"
 if /usr/bin/nsenter -t "$PID" -m -- test -e /dev/bus/usb; then fail "the unit can see /dev/bus/usb"
 else pass "no /dev/bus/usb in the unit"; fi
@@ -153,7 +162,7 @@ left=$(( SECONDS_WANTED - ($(date +%s) - START) ))
 kill -INT $BTMON; wait $BTMON 2>/dev/null || true; trap - EXIT
 btmon -r "$OUT/trace.btsnoop" > "$OUT/trace.txt" 2>&1 || true
 python3 -I "$HERE/btmon_check.py" "$OUT/trace.txt" > "$OUT/btmon-check.json" || true
-set +e; line=$(python3 -I "$HERE/btmon_check.py" --summary "$OUT/trace.txt"); rc=$?; set -e
+rc=0; line=$(python3 -I "$HERE/btmon_check.py" --summary "$OUT/trace.txt") || rc=$?
 case $rc in
   0) pass "btmon: $line" ;;
   1) fail "btmon: $line" ;;
@@ -172,6 +181,6 @@ refused=$(grep -c 'Failed to Add Adv Patterns Monitor' "$OUT/journal-bluetooth.t
 [ "$refused" = 0 ] && pass "bluetoothd accepted every passive monitor" \
                    || fail "bluetoothd refused $refused passive monitor(s): see journal-bluetooth.txt"
 
-chown -R tommy:tommy "$OUT"
-say "$PASSES passed, $FAILS failed. Report and trace: $OUT"
+trap - ERR
+summary
 [ "$FAILS" = 0 ]

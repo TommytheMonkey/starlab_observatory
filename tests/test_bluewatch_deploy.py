@@ -145,3 +145,43 @@ def test_setup_never_restarts_starlab_service():
     setup = (D / "setup-bluewatch.sh").read_text()
     assert "restart starlab.service" not in setup.replace("# ", "")
     assert not re.search(r"systemctl\s+(try-)?(re)?start\s+starlab\.service", setup)
+
+
+STUBS = {
+    "id": 'echo 0',
+    "systemctl": r'''case "$*" in
+  *"-p MainPID --value starlab-bluewatch-gate"*) echo 4343 ;; *"-p MainPID"*) echo 4242 ;; *"-p NRestarts"*) echo 0 ;; *"-p ControlGroup"*) echo /system.slice/bluewatch.service ;;
+  *"show bluewatch.service -p"*) printf '%s\n' User=bluewatch CapabilityBoundingSet= AmbientCapabilities= NoNewPrivileges=yes \
+     PrivateDevices=yes DevicePolicy=closed PrivateTmp=yes ProtectSystem=strict ProtectHome=yes \
+     ReadWritePaths=/var/lib/bluewatch "IPAddressDeny=0.0.0.0/0 ::/0" "IPAddressAllow=127.0.0.0/8 ::1/128" ;;
+esac; exit 0''',
+    "ss": '''echo 'LISTEN 0 128 127.0.0.1:8755 0.0.0.0:* users:(("bluewatch",pid=4242,fd=5))'
+echo 'LISTEN 0 128 127.0.0.1:9199 0.0.0.0:* users:(("bluewatch",pid=4242,fd=6))' ''',
+    "ip": 'exit 0', "curl": 'echo -n 000', "runuser": 'echo -n 000; exit 7', "btmon": 'exit 0', "sleep": 'exit 0',
+    "chown": 'exit 0', "systemd-analyze": 'echo exposure', "journalctl": 'exit 0', "sudo": 'exit 1',
+}
+
+
+def test_check_never_exits_silently(tmp_path):
+    """2026-12-03: the gate rightly has no TCP listener, `grep` found nothing, and set -e + pipefail ended the
+    check without a word. It must get past that, and any unexpected stop must be a FAIL line plus the summary."""
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    for name, body in STUBS.items():
+        (bin_ / name).write_text("#!/bin/bash\n" + body + "\n")
+        (bin_ / name).chmod(0o755)
+    env = {"PATH": f"{bin_}:/usr/bin:/bin", "HOME": str(tmp_path), "LC_ALL": "C"}
+    r = subprocess.run(["bash", str(D / "check-bluewatch.sh"), "--seconds", "1"], capture_output=True, text=True,
+                       env=env, timeout=60)
+    out = r.stdout + r.stderr
+    outdir = re.search(r"Report and trace: (\S+)", out)
+    try:
+        assert "PASS  gate has no TCP listener" in out, out
+        # the stand-in database read fails (no BlueWatch database here): a FAIL with its line, then the summary
+        assert re.search(r"FAIL  check-bluewatch\.sh stopped at line \d+ \(exit \d+\): ", out), out
+        assert outdir and re.search(r"\d+ passed, \d+ failed\.", out)
+        assert r.returncode == 1
+    finally:
+        if outdir and outdir.group(1).startswith("/var/tmp/bluewatch-check-"):
+            import shutil
+            shutil.rmtree(outdir.group(1), ignore_errors=True)
