@@ -2,7 +2,10 @@
 # Upgrade the installed Starlab to this checkout's committed HEAD, the way rotate-broker-token.sh does it (a clean
 # worktree of HEAD, install.sh --upgrade, database backup first), without rotating the broker token.
 #
-#   sudo /home/tommy/starlab-dev/deploy/upgrade-from-head.sh
+#   sudo /home/tommy/starlab-dev/deploy/upgrade-from-head.sh [--ref BRANCH-OR-COMMIT]
+#
+# --ref deploys that commit instead of ~/starlab-dev's HEAD (any branch of the same repository, e.g.
+# --ref feature/bluewatch). It must contain what is installed now. ~/starlab-dev's files are never touched.
 #
 # Refuses to start while a scheduled capture runs, while the pirate watch is recording, or when a booked recording's
 # reservation starts within GUARD_MIN minutes (default 20). Waits up to MAX_WAIT_MIN (default 30) for a quiet moment.
@@ -17,11 +20,18 @@ MAX_WAIT_MIN=${MAX_WAIT_MIN:-30}
 GUARD_MIN=${GUARD_MIN:-20}
 say() { printf '%s  %s\n' "$(date '+%H:%M:%S')" "$*"; }
 die() { say "STOPPED: $*"; exit 1; }
+REF=HEAD
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --ref) REF=${2:?--ref needs a branch or commit}; shift 2 ;;
+    *) die "unknown argument $1 (usage: upgrade-from-head.sh [--ref BRANCH-OR-COMMIT])" ;;
+  esac
+done
 [ "$(id -u)" = 0 ] || die "run it with sudo"
 
 TOKEN_FILE=$(/opt/starlab/venv/bin/python3 -c 'from aobs.config import load_config; print(load_config("/etc/starlab/starlab.toml").section("broker")["token_file"])')
 installed=$(sed -E 's/^.*\+([0-9a-f]+).*$/\1/' /opt/starlab/VERSION)
-head=$(git -C "$DEV" rev-parse --short HEAD)
+head=$(git -C "$DEV" rev-parse --short --verify "$REF^{commit}") || die "$REF is not a commit in $DEV"
 [ "$installed" != "$head" ] || die "Starlab $installed is already installed; nothing to do"
 git -C "$DEV" merge-base --is-ancestor "$installed" "$head" 2>/dev/null \
   || die "installed $installed is not an ancestor of HEAD $head; refusing"
