@@ -54,11 +54,19 @@ FORK=${BLUEWATCH_FORK:-/home/tommy/forks/bluewatch.git}
 DROPIN=/etc/systemd/system/bluetooth.service.d/starlab-experimental.conf
 UNIT=/etc/systemd/system/bluewatch.service
 UPCOMING=/usr/local/bin/starlab-upcoming
+GATE_UNIT=/etc/systemd/system/starlab-bluewatch-gate.service
+GROUP_DROPIN=/etc/systemd/system/starlab.service.d/bluewatch-group.conf
 
 forkgit() { git -c safe.directory="$FORK" -C "$FORK" "$@"; }
 
 bluetoothd_experimental() { pgrep -a -x bluetoothd | grep -q -- ' -E\b\| --experimental'; }
 monitor_api() { busctl --system introspect org.bluez /org/bluez/hci0 2>/dev/null | grep -q AdvertisementMonitorManager1; }
+
+# starlab_has_group: 0 when the running broker already has the bluewatch group
+starlab_has_group() {
+  local pid gid; pid=$(systemctl show -p MainPID --value starlab.service); gid=$(getent group bluewatch | cut -d: -f3)
+  [ -n "$gid" ] && [ "${pid:-0}" != 0 ] && awk '/^Groups:/{for(i=2;i<=NF;i++) print $i}' "/proc/$pid/status" | grep -qx "$gid"
+}
 
 # quiet_window MIN: 0 when nothing records now or within MIN minutes (Starlab's schedule reader)
 quiet_window() {

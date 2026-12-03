@@ -1,0 +1,42 @@
+# Starlab login gate in front of BlueWatch's web UI (Bluetooth watch, spec B2). Installed by setup-bluewatch.sh.
+# 127.0.0.1:8756 -> BlueWatch 127.0.0.1:8755, only for a valid Starlab session; Tailscale Serve publishes it as
+# https:8445 (sudo tailscale serve --bg --https=8445 http://127.0.0.1:8756). Runs as the broker's account to read
+# Starlab's signing key; reaches nothing but loopback.
+[Unit]
+Description=Starlab login gate for BlueWatch (Bluetooth watch UI)
+After=network.target bluewatch.service
+
+[Service]
+User=starlab
+Group=starlab
+ExecStart=/opt/starlab/venv/bin/python -m aobs.bluetoothwatch.gate --listen 127.0.0.1:8756 --upstream http://127.0.0.1:8755 --config /etc/starlab/starlab.toml
+Restart=on-failure
+RestartSec=5
+UMask=0077
+MemoryMax=256M
+
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+DevicePolicy=closed
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

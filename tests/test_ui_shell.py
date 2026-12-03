@@ -25,7 +25,8 @@ def test_every_station_address_serves_the_station_page(http, path: str) -> None:
 
 
 @pytest.mark.parametrize("path,title", [("/watches/piratewatch/hits", "Pirate Watch"), ("/watches/sstv/images", "SSTV Watch"),
-                                        ("/watches/stratolink/flights", "STRATOLINK"), ("/piratewatch", "Pirate Watch")])
+                                        ("/watches/stratolink/flights", "STRATOLINK"), ("/piratewatch", "Pirate Watch"),
+                                        ("/watches/bluetooth/status", "Bluetooth Watch")])
 def test_watch_addresses(http, path: str, title: str) -> None:
     code, page, _ = http(path)
     assert code == 200 and f"<h1>{title}</h1>" in page and '<script src="/ui/shell.js"></script>' in page
@@ -42,7 +43,7 @@ def test_sidebar_links_match_the_routes() -> None:
     js = (SRC / "web" / "shell.js").read_text()
     page = (SRC / "scheduling" / "rf_ui.html").read_text()
     hrefs = re.findall(r'href: "(/[a-z/-]+)"', js)
-    assert len(hrefs) == 11 and "/observe/scheduler/calendar" in hrefs and not any("home" in h for h in hrefs)
+    assert len(hrefs) == 12 and "/observe/scheduler/calendar" in hrefs and not any("home" in h for h in hrefs)
     routes = set(re.findall(r'^    "([a-z]+/[a-z]+)": \{', page, re.M))
     for h in hrefs:
         key = "/".join(h.strip("/").split("/")[:2])

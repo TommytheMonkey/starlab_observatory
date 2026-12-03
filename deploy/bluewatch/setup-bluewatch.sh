@@ -15,12 +15,16 @@
 #      and desktop audio sinks are compared before and after
 #   5. bluewatch.service (see systemd/bluewatch.service for the sandbox), enabled and (re)started
 #   6. checks: listening on 127.0.0.1:8755/9199 only, passive scan started
+#   7. Starlab access (B2), once Starlab's code has aobs.bluetoothwatch: starlab.service drop-in adding the bluewatch
+#      group (read-only database access; takes effect at the next starlab.service restart, which this never does),
+#      and starlab-bluewatch-gate.service (login gate 127.0.0.1:8756 for https:8445)
 # Then run check-bluewatch.sh for the full proof (sandbox, reachability, btmon).
 #
 # --commit SHA     fork commit to install (default: branch starlab of ~tommy/forks/bluewatch.git)
 # --force-bt-restart  restart bluetooth.service even if a recording is due (it doesn't touch SDRs; the
 #                  quiet check is there because you asked for restarts outside passes)
-# --remove         stop and remove the service and the bluetoothd drop-in (bluetooth restart is quiet-gated);
+# --remove         stop and remove the service, the login gate, Starlab's group drop-in and the bluetoothd drop-in
+#                  (bluetooth restart is quiet-gated);
 #                  keeps /var/lib/bluewatch and /opt/bluewatch unless --purge
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -66,6 +70,13 @@ if [ "$MODE" = remove ]; then
     act "stop and disable bluewatch.service"; run systemctl disable --now bluewatch.service
     act "remove $UNIT"; run rm -f "$UNIT"
   else ok "bluewatch.service not installed"; fi
+  if [ -f "$GATE_UNIT" ]; then
+    act "stop and remove starlab-bluewatch-gate.service"; run systemctl disable --now starlab-bluewatch-gate.service
+    run rm -f "$GATE_UNIT"
+  fi
+  if [ -f "$GROUP_DROPIN" ]; then
+    act "remove $GROUP_DROPIN (starlab.service keeps the group until its next restart)"; run rm -f "$GROUP_DROPIN"
+  fi
   if [ -f "$DROPIN" ]; then
     act "remove $DROPIN"; run rm -f "$DROPIN"; run systemctl daemon-reload
     restart_bluetooth "back to the stock bluetoothd"
@@ -159,7 +170,12 @@ BT_NRESTARTS0=$(systemctl show -p NRestarts --value bluetooth.service 2>/dev/nul
 if [ "$CHANGED" = 1 ] || ! systemctl is-active -q bluewatch.service; then
   act "(re)start bluewatch.service"; run systemctl restart bluewatch.service
 else ok "bluewatch.service running the current version"; fi
-[ "$DRY_RUN" = 1 ] && { say "dry run: nothing changed"; exit 0; }
+if [ "$DRY_RUN" = 1 ]; then
+  if /opt/starlab/venv/bin/python -c 'import aobs.bluetoothwatch.gate' 2>/dev/null; then
+    act "would install $GROUP_DROPIN and $GATE_UNIT and start the gate (B2)"
+  else say "B2 would be skipped: production Starlab has no aobs.bluetoothwatch yet"; fi
+  say "dry run: nothing changed"; exit 0
+fi
 
 # ---------------------------------------------------------------- 6. quick checks
 for _ in $(seq 30); do curl -s -o /dev/null -m 2 http://127.0.0.1:8755/ && break; sleep 1; done
@@ -176,4 +192,27 @@ ok "bluetoothd still running (no automatic restarts)"
 if journalctl -u bluewatch --since "-2min" -o cat | grep -q "Continuous passive BLE scan started"; then
   ok "$(journalctl -u bluewatch --since '-2min' -o cat | grep 'Continuous passive BLE scan started' | tail -1)"
 else warn "no passive scan start in the journal yet: journalctl -u bluewatch -n 50"; fi
+
+# ---------------------------------------------------------------- 7. Starlab access (B2)
+if /opt/starlab/venv/bin/python -c 'import aobs.bluetoothwatch.gate, aobs.web.bluetoothwatch_api' 2>/dev/null; then
+  ensure_dir "$(dirname "$GROUP_DROPIN")" 755 root:root
+  put_file "$GROUP_DROPIN" 644 root:root < "$HERE/systemd/starlab-bluewatch-group.conf"
+  gbefore=$(sha256sum "$GATE_UNIT" 2>/dev/null || true)
+  put_file "$GATE_UNIT" 644 root:root < "$HERE/systemd/starlab-bluewatch-gate.service"
+  systemctl daemon-reload
+  systemctl enable -q starlab-bluewatch-gate.service
+  if [ "$gbefore" != "$(sha256sum "$GATE_UNIT")" ] || ! systemctl is-active -q starlab-bluewatch-gate.service; then
+    act "(re)start starlab-bluewatch-gate.service"; systemctl restart starlab-bluewatch-gate.service
+  else ok "starlab-bluewatch-gate.service running"; fi
+  sleep 2
+  code=$(curl -s -o /dev/null -m 3 -w '%{http_code}' http://127.0.0.1:8756/ || true)
+  [ "$code" = 401 ] && ok "gate answers 401 without a Starlab session on 127.0.0.1:8756" \
+                    || warn "gate on 127.0.0.1:8756 gave '$code' (want 401): journalctl -u starlab-bluewatch-gate -n 30"
+  if starlab_has_group; then ok "starlab.service can read BlueWatch's database (group bluewatch)"
+  else say "starlab.service gets the bluewatch group at its next restart (with the Starlab deploy, outside a pass);"
+       say "until then the Bluetooth page says it can't read the database"; fi
+  say "Tailscale Serve (once): sudo tailscale serve --bg --https=8445 http://127.0.0.1:8756"
+else
+  say "B2 skipped: production Starlab has no aobs.bluetoothwatch yet (deploy Starlab with it, then re-run this)"
+fi
 say "done. Next: sudo $HERE/check-bluewatch.sh"

@@ -11,6 +11,7 @@ BlueWatch is a passive Bluetooth scanner, run on observatory as a pinned, locked
 | Code | `/opt/bluewatch/venv-<commit>`, `/opt/bluewatch/venv` symlink, `/opt/bluewatch/VERSION` |
 | Data | `/var/lib/bluewatch/bluewatch.db` (0750 bluewatch). Local disk only, never the NAS. |
 | Ports | web `127.0.0.1:8755`, metrics `127.0.0.1:9199`, Starlab login gate `127.0.0.1:8756` (B2), Serve `https:8445` (B2) |
+| B2 | built 2026-12-03 on this branch, not deployed (see below) |
 | Adapter | hci0, onboard Intel AX211 (BT 5.3), passive scanning via `bluetoothd -E` |
 
 ## B1 decisions (Tommy, 2026-12-02)
@@ -60,13 +61,27 @@ sudo ~/starlab-bluewatch/deploy/bluewatch/check-bluewatch.sh             # ~11 m
 - Stop it: `sudo systemctl disable --now bluewatch`
 - Remove the service and the `-E` drop-in, keeping data: `sudo deploy/bluewatch/setup-bluewatch.sh --remove`. Add `--purge` to also delete `/opt/bluewatch`, `/var/lib/bluewatch` and the user.
 
-## Tailscale Serve (for B2, Tommy runs it)
+## B2: Bluetooth watch in Starlab (built 2026-12-03, not deployed)
 
-```
-sudo tailscale serve --bg --https=8445 http://127.0.0.1:8756
-```
+| Piece | What |
+|---|---|
+| Page | `/watches/bluetooth/status`, under **Watches** in the sidebar (shown once `/v1/bluetooth` answers, i.e. BlueWatch is installed). `src/aobs/web/bluetooth.html`, `bluetoothwatch_api.py` |
+| Summary | built by Starlab from BlueWatch's database opened **read-only** (`mode=ro`; `immutable=1` only when BlueWatch is stopped and left no WAL): here now (last 5 min), new in 24 h, watched here / gone, known devices, devices per hour for 24 h, scanner health (`127.0.0.1:9199` metrics: running, scans a minute, errors) and last heard. `src/aobs/bluetoothwatch/summary.py` |
+| Full UI | **Open BlueWatch** → `https://<host>:8445/` → Tailscale Serve → login gate `127.0.0.1:8756` → BlueWatch `127.0.0.1:8755`. `src/aobs/bluetoothwatch/gate.py`, unit `starlab-bluewatch-gate.service` (user starlab, loopback only) |
+| Hardware | Receivers page: a **Bluetooth, listen only** section with the adapter card (hci0, Intel AX211, USB port 3-14, btusb, rfkill state). Read from sysfs; never scheduled or opened. `src/aobs/bluetoothwatch/adapter.py` |
+| Access | starlab.service drop-in `bluewatch-group.conf` (`SupplementaryGroups=bluewatch`); `/var/lib/bluewatch` is 0750 and the files 0640 |
 
-8756 is the Starlab login gate that B2 builds (only `web.allowed_logins`, Origin check on writes, `/api/site/v1/` and `/api/ears/v1/` blocked). Until B2 is deployed this route answers 502, which is harmless. **Never point Serve at 8755 directly:** BlueWatch's own login is off, so that would give everyone on the tailnet the full UI and its settings.
+**The gate checks Starlab's own sign-in.** Starlab has no per-person login list (the B1 note about `web.allowed_logins` was wrong: no such setting exists); its sign-in is the signed session cookie `aobs_rf` from a `starlab web-link` link. That cookie is host-only and cookies ignore the port, so the session from `https://<host>/` reaches `:8445` too. The gate:
+- answers 401 (and a "sign in to Starlab first" page) without a valid session;
+- takes writes (POST, PUT, DELETE…) only with an `Origin` equal to the address the browser used. BlueWatch's page can't send Starlab's `X-AOBS-RF` header, so this is the cross-site check here, next to the SameSite=Strict cookie;
+- never forwards `/api/site/v1/`, `/api/ears/v1/` (machine APIs) or `/api/auth/` (BlueWatch's own login, off);
+- strips Starlab's cookie and any `Authorization` header before BlueWatch sees the request, and streams the live-events feed.
+
+**Deploy order** (all outside a pass):
+1. Deploy Starlab with this branch (it changes `coordination/api.py`, `inventory/service.py`, `scheduling/rf_ui.html`, `web/shell.js`, and adds `aobs.bluetoothwatch` and `web/bluetooth*`). That deploy's starlab.service restart also picks up the group in step 2 if it runs first.
+2. `sudo ~/starlab-bluewatch/deploy/bluewatch/setup-bluewatch.sh`: installs the group drop-in and the gate when it finds the new code in `/opt/starlab/venv`. It never restarts starlab.service; it says whether the running broker already has the group.
+3. Once: `sudo tailscale serve --bg --https=8445 http://127.0.0.1:8756`. **Never point Serve at 8755**: BlueWatch's own login is off.
+4. `sudo ~/starlab-bluewatch/deploy/bluewatch/check-bluewatch.sh` also checks the gate (loopback only, 401 without a session).
 
 ## Notes
 

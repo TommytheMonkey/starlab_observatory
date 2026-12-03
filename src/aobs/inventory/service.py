@@ -158,6 +158,7 @@ class InventoryService:
                     item["identified"]["capabilities"] = p["capabilities"]
             disc.append(item)
         return {"receivers": receivers, "discovered": disc, "hosts": self._host_view(), "passive_note": PASSIVE_NOTE,
+                "other_receivers": _other_receivers(),
                 "drivers": {k: {"label": v.label, "tests": list(v.test_kinds), "automatic": v.automatic,
                                 "needs_identify": v.needs_probe} for k, v in DRIVERS.items()},
                 "checked_at": self.s.clock().isoformat()}
@@ -387,3 +388,13 @@ class InventoryService:
         if options.get("switched"):
             body["antenna"] = d.get("antenna") or next(iter(options.get("switch_ports", {}).values()), None)
         return body
+
+
+def _other_receivers() -> list[dict[str, Any]]:
+    """Listen-only receivers Starlab shows but never schedules: the Bluetooth adapter BlueWatch scans with (read
+    from sysfs; none is fine)."""
+    try:
+        from ..bluetoothwatch.adapter import adapters
+        return adapters()
+    except Exception:  # noqa: BLE001 - the page must render
+        return []

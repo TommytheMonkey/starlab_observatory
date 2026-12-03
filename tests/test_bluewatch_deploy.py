@@ -103,3 +103,33 @@ def test_check_and_setup_watch_for_bluetoothd_crashes():
     setup = (D / "setup-bluewatch.sh").read_text()
     i = setup.index("bluetoothd crashed after bluewatch started")
     assert "systemctl disable --now bluewatch.service" in setup[setup.rindex("\n", 0, i - 200):i]
+
+
+GATE = directives((D / "systemd" / "starlab-bluewatch-gate.service").read_text())
+
+
+@pytest.mark.parametrize("key,value", [
+    ("User", "starlab"), ("CapabilityBoundingSet", ""), ("NoNewPrivileges", "yes"), ("PrivateDevices", "yes"),
+    ("DevicePolicy", "closed"), ("ProtectSystem", "strict"), ("ProtectHome", "yes"),
+    ("IPAddressDeny", "any"), ("IPAddressAllow", "localhost"),
+])
+def test_gate_unit_sandbox(key, value):
+    assert GATE[key] == [value]
+
+
+def test_gate_listens_on_loopback_8756_and_forwards_to_8755_only():
+    cmd = GATE["ExecStart"][0]
+    assert "-m aobs.bluetoothwatch.gate" in cmd
+    assert "--listen 127.0.0.1:8756" in cmd and "--upstream http://127.0.0.1:8755" in cmd
+
+
+def test_starlab_gets_read_access_through_the_group_only():
+    drop = directives((D / "systemd" / "starlab-bluewatch-group.conf").read_text())
+    assert drop == {"SupplementaryGroups": ["bluewatch"]}
+    assert U["StateDirectoryMode"] == ["0750"] and U["UMask"] == ["0027"]
+
+
+def test_setup_never_restarts_starlab_service():
+    setup = (D / "setup-bluewatch.sh").read_text()
+    assert "restart starlab.service" not in setup.replace("# ", "")
+    assert not re.search(r"systemctl\s+(try-)?(re)?start\s+starlab\.service", setup)

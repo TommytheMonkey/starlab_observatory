@@ -99,7 +99,7 @@ The same applies to **scanner health**: Starlab checks the newest `sightings.tim
 
 **Full UI: its own Serve port behind an identity gate, not a sub-path.** Patching ~250 URLs in a fork that changes daily isn't maintainable, and an HTML-rewriting proxy is fragile, especially for SSE. Plan:
 - BlueWatch `127.0.0.1:8755`.
-- A small Starlab gate `127.0.0.1:8756` that accepts only `Tailscale-User-Login` ∈ `web.allowed_logins`. The header can't be spoofed there, because only Serve reaches a loopback port. It refuses non-GET requests without a same-origin `Origin`, blocks `/api/site/v1/`, `/api/ears/v1/` and the GATT-scan endpoints, and streams SSE.
+- A small Starlab gate `127.0.0.1:8756` that accepts only `Tailscale-User-Login` ∈ `web.allowed_logins`. *(Corrected in B2: Starlab has no `allowed_logins`; the gate checks Starlab's own session cookie instead. See README, B2.)* The header can't be spoofed there, because only Serve reaches a loopback port. It refuses non-GET requests without a same-origin `Origin`, blocks `/api/site/v1/`, `/api/ears/v1/` and the GATT-scan endpoints, and streams SSE.
 - Serve `https:8445 → 127.0.0.1:8756`, a route **you** add, as with 8444.
 - Starlab's Bluetooth page shows the summary card and an "Open BlueWatch" link (or iframe if the frame headers allow it).
 - Without the gate, everyone on the tailnet (Konur included) would see the neighbourhood's devices and could change BlueWatch's config.

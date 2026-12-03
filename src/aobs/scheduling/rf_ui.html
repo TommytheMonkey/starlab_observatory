@@ -2818,6 +2818,8 @@ const Lab = (() => {
       <h4 class="sect">Discovered hardware, not configured (${fresh.length})</h4>
       <p class="muted" style="font-size:12.5px;margin-top:0">${esc(v.passive_note || "")} <b>Discover devices</b> also looks on every enabled remote host; <b>Refresh</b> re-reads this computer only.</p>
       ${(v.hosts || [{id: "local", name: "This computer", remote: false, discovery: {}}]).map((h) => discGroup(h, fresh.filter((d) => (d.host || "local") === h.id))).join("")}
+      ${(v.other_receivers || []).length ? `<h4 class="sect">Bluetooth, listen only (${v.other_receivers.length})</h4><p class="muted" style="font-size:12.5px;margin-top:0">Used by the <a href="/watches/bluetooth/status">Bluetooth watch</a>; never scheduled, tested or opened by Starlab.</p>
+      ${v.other_receivers.map((a) => `<div class="card rxcard"><div class="rxh"><b>${esc(a.id)}</b><span class="tag">${esc(a.state)}</span></div><div class="muted" style="font-size:12.5px">${esc([a.chipset, a.usb_path && "USB port " + a.usb_path, a.driver, a.role].filter(Boolean).join(" · "))}</div></div>`).join("")}` : ""}
       <h4 class="sect">Documentation only (${docs.length})</h4><p class="muted" style="font-size:12.5px;margin-top:0">In the signal-path diagram, but Starlab never opens, tests or records with these.</p>
       ${docs.map((r) => `<div class="card rxcard"><div class="rxh"><b>${esc(r.label || r.id)}</b><span class="tag">documentation only</span></div><div class="muted" style="font-size:12.5px">${esc([r.id, r.hardware, r.serial && "serial " + r.serial, r.host].filter(Boolean).join(" · "))}</div></div>`).join("") || `<p class="muted">None.</p>`}`;
   }

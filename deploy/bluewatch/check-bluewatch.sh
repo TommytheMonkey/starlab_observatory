@@ -78,6 +78,16 @@ for ip in $(ip -4 -o addr show scope global | awk '{print $4}' | cut -d/ -f1); d
   done
 done
 
+if systemctl is-active -q starlab-bluewatch-gate.service; then      # B2 login gate
+  GPID=$(systemctl show -p MainPID --value starlab-bluewatch-gate.service)
+  GL=$(ss -Hltnp | grep "pid=$GPID," | awk '{print $4}' | sort | tr '\n' ' ')
+  [ "$GL" = "127.0.0.1:8756 " ] && pass "gate listens only on $GL" || fail "gate listeners: '$GL'"
+  for path in / /api/devices /api/site/v1/summary; do
+    code=$(curl -s -o /dev/null -m 3 -w '%{http_code}' "http://127.0.0.1:8756$path" || true)
+    [ "$code" = 401 ] && pass "gate: $path without a Starlab session -> 401" || fail "gate: $path without a session gave $code"
+  done
+else say "login gate not installed yet (B2): skipped its checks"; fi
+
 # ---------------------------------------------------------------- 3. devices
 DEVS=$(/usr/bin/nsenter -t "$PID" -m -- ls -R /dev 2>&1 | tr '\n' ' ')
 echo "$DEVS" > "$OUT/unit-dev.txt"
