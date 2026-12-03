@@ -30,4 +30,4 @@ bluetoothd 5.85 builds MGMT_OP_ADD_ADV_PATTERNS_MONITOR with `uint8_t cp_len = s
 wraps past 255, the buffer is allocated too small, and fortify aborts bluetoothd ("buffer overflow detected").
 The first install (`86ddcfe`, one monitor of 1280 patterns) crashed bluetoothd on every registration, 6 times on
 2026-12-03 06:33-06:44, until BlueWatch was stopped. The kernel advertises 32 monitors x 16 patterns; bluetoothd's
-bug makes 7 the real limit. Measured on observatory with the 11-monitor set: 45-54 devices a minute, no errors.
+bug makes 7 the real limit. Fixed upstream in BlueZ 5.88 (5cf94acaea71, 14347c86fb99); Ubuntu's 5.85-4ubuntu0.4 doesn't have it. Write-up: [bluez-adv-monitor-overflow.md](bluez-adv-monitor-overflow.md). Measured on observatory with the 11-monitor set: 45-54 devices a minute, no errors.
