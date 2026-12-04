@@ -147,4 +147,11 @@ def read_health(url: str = DEFAULT_METRICS, now: float | None = None,
     return {"up": True, "scans": scans, "scan_errors": errors, "uptime_s": up_s,
             "scans_per_min": round(rate, 2) if rate is not None else None,
             "active": m.get("bluewatch_devices_active"),
-            "last_scan_devices": m.get('bluewatch_last_scan_devices{scan_type="ble"}')}
+            "last_scan_devices": m.get('bluewatch_last_scan_devices{scan_type="ble"}'),
+            # passive monitors bluetoothd is running vs. the set's size (fork 63e94b5+; None on older forks)
+            "monitors_active": _int(m.get("bluewatch_passive_monitors_active")),
+            "monitors_expected": _int(m.get("bluewatch_passive_monitors_expected"))}
+
+
+def _int(v: float | None) -> int | None:
+    return None if v is None else int(v)

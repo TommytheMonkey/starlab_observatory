@@ -152,6 +152,9 @@ function render(d) {
     <dt>BlueWatch</dt><dd>${h.up ? `<span class="tag ok">running</span>` : `<span class="tag bad">not answering</span> ${esc(h.error || "")}`}</dd>
     <dt>Last heard</dt><dd>${s ? ago(s.last_heard) : "–"}</dd>
     ${h.up ? `<dt>Scans</dt><dd>${esc(h.scans)} (${esc(h.scans_per_min ?? "–")} a minute)${h.scan_errors ? `, ${esc(h.scan_errors)} errors` : ""}</dd>` : ""}
+    ${h.up && h.monitors_expected ? `<dt>Monitors</dt><dd>${h.monitors_active === h.monitors_expected
+      ? `<span class="tag ok">all ${esc(h.monitors_expected)} running</span>`
+      : `<span class="tag bad">${esc(h.monitors_active)} of ${esc(h.monitors_expected)} running</span> devices that match only the others are missed`}</dd>` : ""}
     <dt>Listening</dt><dd>passive only: never scans actively, inquires or connects</dd></dl>
     ${ad ? `<hr>${ad}` : `<p class="muted">No Bluetooth adapter on this computer.</p>`}</div>`);
   $("status").innerHTML = parts.join("");

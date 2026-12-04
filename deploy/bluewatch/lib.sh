@@ -56,6 +56,15 @@ UNIT=/etc/systemd/system/bluewatch.service
 UPCOMING=/usr/local/bin/starlab-upcoming
 GATE_UNIT=/etc/systemd/system/starlab-bluewatch-gate.service
 GROUP_DROPIN=/etc/systemd/system/starlab.service.d/bluewatch-group.conf
+MONITORS_DROPIN=/etc/systemd/system/bluetooth.service.d/starlab-bluewatch-monitors.conf
+CLEAR_BIN=/usr/local/libexec/starlab-bluewatch-clear-monitors
+WANTS_LINK=/etc/systemd/system/bluetooth.service.wants/bluewatch.service
+# "active expected" passive monitor counts from BlueWatch's metrics (empty if it doesn't answer)
+monitor_counts() {
+  { curl -s -m 3 http://127.0.0.1:9199/metrics 2>/dev/null || true; } | awk '
+    $1 == "bluewatch_passive_monitors_active" {a = $2} $1 == "bluewatch_passive_monitors_expected" {e = $2}
+    END {if (e != "") printf "%d %d\n", a, e}'
+}
 GATE_LOGINS=/etc/starlab/bluewatch-gate.toml
 GATE_SOCK=/run/starlab-bluewatch-gate/gate.sock
 DEFAULT_LOGIN=tommy@takeoffmonkey.com      # the only tailnet login allowed through the :8445 gate (Tommy, 2026-12-03)

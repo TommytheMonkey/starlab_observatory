@@ -1,6 +1,7 @@
 """deploy/bluewatch: the systemd sandbox, the bluetoothd drop-in, the hash lock and the scripts (spec B1)."""
 from __future__ import annotations
 
+import os
 import pathlib
 import re
 import subprocess
@@ -185,3 +186,71 @@ def test_check_never_exits_silently(tmp_path):
         if outdir and outdir.group(1).startswith("/var/tmp/bluewatch-check-"):
             import shutil
             shutil.rmtree(outdir.group(1), ignore_errors=True)
+
+
+# ---------------------------------------------------------------- monitors left in the kernel (2026-12-03 10:05)
+def test_bluewatch_lives_and_dies_with_bluetoothd():
+    # its monitors die with the bluetoothd they were registered with; it must start again with the next one
+    assert U["BindsTo"] == ["bluetooth.service"] and U["After"] == ["bluetooth.service"]
+    assert "Wants" not in U
+    assert set(U["WantedBy"][0].split()) == {"multi-user.target", "bluetooth.service"}
+
+
+def test_bluetoothd_start_clears_leftover_monitors_and_never_fails_the_start():
+    drop = directives((D / "systemd" / "bluetooth-clear-monitors.conf").read_text())
+    assert drop == {"ExecStartPost": ["-/usr/local/libexec/starlab-bluewatch-clear-monitors"]}
+    script = (D / "clear-adv-monitors.sh").read_text()
+    body = "\n".join(l for l in script.splitlines() if not l.lstrip().startswith("#"))
+    assert "btmgmt --timeout 5 --index 0 monitor.remove 0" in body            # handle 0: every monitor
+    assert "Adapter1 Powered" in body                                          # only once the adapter is up
+    # only removes monitors: never powers, resets or rfkills the controller
+    assert not re.search(r"\b(power|reset|rfkill|hciconfig|bluetoothctl)\b", body.replace("Powered", ""))
+    assert body.rstrip().endswith("exit 0") and "set -e" not in body
+    assert os.access(D / "clear-adv-monitors.sh", os.X_OK)
+
+
+def test_clear_script_waits_for_power_then_removes(tmp_path):
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    log = tmp_path / "calls"
+    (bin_ / "busctl").write_text(f"#!/bin/sh\nn=$(cat {tmp_path}/n 2>/dev/null || echo 0); echo $((n+1)) > {tmp_path}/n\n"
+                                 f"[ $n -ge 2 ] && echo 'b true' || echo 'b false'\n")
+    (bin_ / "btmgmt").write_text(f"#!/bin/sh\necho \"$@\" >> {log}\necho 'Advertisement monitor with handle: 0x0000 removed'\n")
+    (bin_ / "sleep").write_text("#!/bin/sh\n")
+    for f in bin_.iterdir():
+        f.chmod(0o755)
+    r = subprocess.run(["sh", str(D / "clear-adv-monitors.sh"), "--wait", "3"], capture_output=True, text=True,
+                       env={"PATH": f"{bin_}:/usr/bin:/bin"}, timeout=30)
+    assert r.returncode == 0 and log.read_text() == "--timeout 5 --index 0 monitor.remove 0\n"
+    assert "cleared advertisement monitors" in r.stdout and "rc=0" in r.stdout
+    (bin_ / "busctl").write_text("#!/bin/sh\necho 'b false'\n")
+    log.unlink()
+    r = subprocess.run(["sh", str(D / "clear-adv-monitors.sh"), "--wait", "1"], capture_output=True, text=True,
+                       env={"PATH": f"{bin_}:/usr/bin:/bin"}, timeout=30)
+    assert r.returncode == 0 and "not powered" in r.stdout and not log.exists()
+
+
+def test_setup_installs_the_cleanup_and_restarts_bluewatch_through_it():
+    setup = (D / "setup-bluewatch.sh").read_text()
+    assert 'put_file "$CLEAR_BIN" 755 root:root < "$HERE/clear-adv-monitors.sh"' in setup
+    assert 'put_file "$MONITORS_DROPIN" 644 root:root < "$HERE/systemd/bluetooth-clear-monitors.conf"' in setup
+    i_stop, i_clear, i_start = (setup.index(x) for x in ('run systemctl stop bluewatch.service',
+                                                         '"$CLEAR_BIN" --wait 5', 'run systemctl start bluewatch.service'))
+    assert i_stop < i_clear < i_start
+    assert "systemctl restart bluewatch.service" not in setup        # a plain restart wouldn't clear leftovers
+    assert '[ -L "$WANTS_LINK" ]' in setup                            # re-enable to get the bluetooth.service link
+    assert 'rm -f "$MONITORS_DROPIN" "$CLEAR_BIN"' in setup            # --remove takes them away
+    assert "passive monitors: all" in setup and "only ${counts% *} of ${counts#* } running" in setup
+
+
+def test_check_proves_every_monitor_runs_before_and_after_a_bluetooth_restart():
+    check = (D / "check-bluewatch.sh").read_text()
+    assert 'check_monitors "after start"' in check and 'check_monitors "after the bluetooth.service restart"' in check
+    assert "bluewatch was restarted with bluetooth.service (BindsTo)" in check
+    assert "leftover advertisement monitors cleared at bluetoothd start" in check
+
+
+def test_monitor_counts_survive_pipefail_when_bluewatch_is_down(tmp_path):
+    r = subprocess.run(["bash", "-c", f'set -euo pipefail; . "{D}/lib.sh"; x=$(monitor_counts); echo "[$x]"'],
+                       capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"}, timeout=30)
+    assert r.returncode == 0 and re.fullmatch(r"\[(\d+ \d+)?\]", r.stdout.strip().splitlines()[-1]), r

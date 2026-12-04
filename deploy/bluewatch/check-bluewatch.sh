@@ -11,8 +11,10 @@
 #                  the internet, the LAN or the tailnet (the same requests outside it work)
 #  5. btmon        HCI trace for N seconds (default 600) from a fresh start of bluewatch: it must set up a
 #                  passive scan and never scan actively, inquire, or connect (btmon_check.py)
-#  6. scanning     new sightings in the database during the trace
-#  7. bt restart   inside the trace: restart bluetooth.service, then bluewatch must scan again within 2 min;
+#  6. scanning     new sightings in the database during the trace, and every passive monitor running
+#                  (bluewatch_passive_monitors_active = _expected: bluetoothd answered Activate for each)
+#  7. bt restart   inside the trace: restart bluetooth.service; the leftover-monitor cleanup must run, bluewatch
+#                  must be restarted with it (BindsTo), run every monitor again and scan within 2 min;
 #                  paired devices and audio sinks compared before/after
 #  8. bluetoothd   did not crash during the window, and refused none of BlueWatch's monitors (a monitor
 #                  over 7 patterns crashes bluetoothd 5.85: this caught it on 2026-12-03)
@@ -134,11 +136,19 @@ systemctl restart bluewatch.service
 sleep 60
 n=$(sightings_since "$T0")
 [ "$n" -ge 10 ] && pass "scanning: $n sightings in the first minute" || fail "only $n sightings in the first minute after start (expect dozens)"
+check_monitors() {   # $1: when
+  local c; c=$(monitor_counts)
+  if [ -z "$c" ]; then fail "passive monitors $1: BlueWatch's metrics don't report them (fork older than 63e94b5?)"
+  elif [ "${c% *}" = "${c#* }" ] && [ "${c#* }" != 0 ]; then pass "passive monitors $1: all ${c#* } running"
+  else fail "passive monitors $1: only ${c% *} of ${c#* } running (journal-bluetooth.txt: Failed to Add Adv Patterns Monitor)"; fi
+}
+check_monitors "after start"
 
 if [ "$BT_RESTART" = 1 ]; then
   if [ "$FORCE_BT" = 1 ] || quiet_window 15 >/dev/null; then
     before=$(bt_audio_snapshot)
     T1=$(now_local); say "restart bluetooth.service (survival test)"
+    BW_INV0=$(systemctl show -p InvocationID --value bluewatch.service)
     systemctl restart bluetooth.service
     ok=0
     for _ in $(seq 24); do
@@ -147,6 +157,17 @@ if [ "$BT_RESTART" = 1 ]; then
     done
     [ "$ok" = 1 ] && pass "bluewatch scans again after a bluetooth.service restart ($(sightings_since "$T1") sightings)" \
                   || fail "no sightings within 2 min of the bluetooth.service restart"
+    [ "$(systemctl show -p InvocationID --value bluewatch.service)" != "$BW_INV0" ] \
+      && pass "bluewatch was restarted with bluetooth.service (BindsTo), so it registered with the new bluetoothd" \
+      || fail "bluewatch kept running across the bluetooth.service restart: its monitors died with the old bluetoothd"
+    cleared=$(journalctl -u bluetooth --since "$T1" -o cat --no-pager 2>/dev/null \
+              | { grep "starlab-bluewatch: " || true; } | tail -1)
+    case "$cleared" in
+      *"cleared advertisement monitors"*"rc=0"*) pass "leftover advertisement monitors cleared at bluetoothd start" ;;
+      "") fail "the bluetooth.service cleanup (starlab-bluewatch-monitors.conf) left no journal line" ;;
+      *) fail "leftover monitor cleanup: ${cleared#starlab-bluewatch: }" ;;
+    esac
+    check_monitors "after the bluetooth.service restart"
     sleep 5; after=$(bt_audio_snapshot)
     if [ "$before" = "$after" ]; then pass "paired devices and audio sinks unchanged by the bluetooth restart"
     else fail "paired devices or audio sinks changed: $(diff <(echo "$before") <(echo "$after") | tr '\n' ' ')"; fi

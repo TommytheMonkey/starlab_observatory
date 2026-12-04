@@ -83,6 +83,23 @@ Then: writes (POST, PUT, DELETE…) need `Sec-Fetch-Site: same-origin` or an `Or
 3. Once: `sudo tailscale serve --bg --https=8445 unix:/run/starlab-bluewatch-gate/gate.sock`. **Never point Serve at 8755**: BlueWatch's own login is off.
 4. `sudo ~/starlab-bluewatch/deploy/bluewatch/check-bluewatch.sh` also checks the gate: no TCP listener, socket 0600 in a 0700 directory, another local account can't open it, no login or another login → 403, your login without a session → 401.
 
+## Leftover advertisement monitors (found 2026-12-04, check of 2026-12-03 10:05)
+
+bluetoothd 5.85 exits without removing its advertisement monitors, and the next bluetoothd's own "remove all" runs
+before the adapter is powered and fails (`Failed to reset Adv Monitors: Failed (0x03)`). The kernel keeps the old
+monitors, owned by nobody, and loads them into the controller again at power-on. Two effects:
+
+- BlueWatch's own monitors die with the bluetoothd they were registered with; bleak never registers them again.
+  BlueWatch kept seeing devices only through the leftovers.
+- The leftovers fill the controller (AX211, MSFT extension), and it refuses new monitors with 0x12: on 2026-12-03
+  10:05 it took 1 of BlueWatch's 11. After the 10:06 bluetoothd restart the kernel loaded 10 leftovers, the 10 that
+  are running since: everything except `flags1` (Flags 0x06, 0x02, 0x1A, 0x1E, 0x18, 0x1B, 0x04).
+
+Fix: `bluewatch.service` is `BindsTo=bluetooth.service` (and wanted by it), so it restarts with every bluetoothd
+start or crash; a `bluetooth.service` drop-in (`starlab-bluewatch-monitors.conf`) runs `clear-adv-monitors.sh`
+first (`btmgmt monitor.remove 0` once the adapter is powered: monitors only, no power cycle); the fork reports
+monitors bluetoothd didn't start (`63e94b5`), shown on the Bluetooth page and checked by setup and the check.
+
 ## Notes
 
 - Observatory is online over the AX211's Wi-Fi (wlp128s20f3), which shares the radio with Bluetooth. Passive scanning is light, but watch Wi-Fi throughput after install; a USB BT dongle on the Plugable hub is the fallback.

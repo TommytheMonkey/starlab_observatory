@@ -16,10 +16,11 @@ The fork is the local repo `~tommy/forks/bluewatch.git` (working clone `~tommy/b
 | `03dc04c` | readings age limit `BLUEWATCH_SIGHTINGS_KEEP_DAYS` (default 30). Kept longer: only devices you watched or put in a category yourself; BlueWatch's automatic classification keeps nothing | test_starlab_sightings_age.py |
 | `a738603` | passive monitors of **at most 7 patterns** each: 11 monitors, 74 patterns (Flags 0x00-0x1F, manufacturer and 16-bit service data low bytes, 16-bit UUID lists); `flags` set = the 5 Flags monitors. All or none; the fallback is never active | test_starlab_passive.py, test_scanner_freshness.py |
 | `30a0a84` | never power-cycle the controller (`hciconfig down/up`) or toggle rfkill; a zero-sightings streak only re-registers the monitors | test_starlab_no_power_cycle.py |
+| `63e94b5` | know which passive monitors bluetoothd runs: records its Activate/Release answers (`monitor_state.py`), logs an error naming refused monitors, keeps the rest running, exports `bluewatch_passive_monitors_{expected,active}` | test_starlab_passive.py |
 
 Six upstream tests cover behaviour the fork removed. They're skipped, with the reason in the decorator: two SDR tests, two shared-serial tests, ntfy bearer token, and one upstream skip.
 
-Suite at `30a0a84`: **358 passed, 6 skipped** (`BLUEWATCH_DATA_DIR=… python -m pytest`).
+Suite at `63e94b5`: **364 passed, 6 skipped** (`BLUEWATCH_DATA_DIR=… python -m pytest`).
 
 `setup-bluewatch.sh` refuses any commit that isn't `dfb225d` plus `Starlab:` commits only, so an upstream change can only come in through a deliberate rebase and re-audit.
 

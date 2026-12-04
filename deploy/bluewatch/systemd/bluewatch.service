@@ -8,10 +8,15 @@
 #   PrivateDevices/DevicePolicy no /dev/bus/usb, so no SDR (or any other USB device) can be opened
 #   IPAddressDeny=any           nothing but loopback, in or out: no MAC leaves the house, nothing on the
 #   IPAddressAllow=localhost    tailnet or LAN can reach 8755/9199, and Starlab still can
+#
+# Lifetime tied to bluetoothd's: BlueWatch's monitors die with the bluetoothd they were registered with, and
+# bleak doesn't register them again with the next one. BindsTo stops BlueWatch whenever bluetooth.service stops
+# (restart or crash), and WantedBy=bluetooth.service starts it again after bluetooth.service has finished starting,
+# which includes clearing the monitors the kernel kept (ExecStartPost, starlab-bluewatch-monitors.conf).
 [Unit]
 Description=BlueWatch passive Bluetooth scanner (Starlab Bluetooth watch, receive-only)
 After=bluetooth.service
-Wants=bluetooth.service
+BindsTo=bluetooth.service
 
 [Service]
 Type=simple
@@ -80,4 +85,4 @@ IPAddressAllow=localhost
 IPAccounting=yes
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=multi-user.target bluetooth.service

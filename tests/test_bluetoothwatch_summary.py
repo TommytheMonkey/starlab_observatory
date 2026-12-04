@@ -165,3 +165,11 @@ def test_no_permission_is_not_reported_as_not_installed(tmp_path):
     finally:
         os.chmod(d, 0o750)
     assert not summary.installed(tmp_path / "nope" / "bluewatch.db")
+
+
+def test_health_reports_passive_monitors_running():
+    text = METRICS + "bluewatch_passive_monitors_expected 11.0\nbluewatch_passive_monitors_active 10.0\n"
+    h = summary.read_health("http://x/metrics", now=2200.0, opener=lambda url, timeout: FakeResp(text.encode()))
+    assert h["monitors_active"] == 10 and h["monitors_expected"] == 11
+    h = summary.read_health("http://x/metrics", now=2200.0, opener=lambda url, timeout: FakeResp(METRICS.encode()))
+    assert h["monitors_active"] is None and h["monitors_expected"] is None      # an older fork: no line on the page
