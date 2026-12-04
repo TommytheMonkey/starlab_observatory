@@ -95,3 +95,9 @@ def test_dropin_gives_the_socket_its_own_private_directory():
     d = (ROOT / "deploy/access/systemd/serve-socket.conf").read_text()
     assert "RuntimeDirectory=starlab" in d and "RuntimeDirectoryMode=0700" in d
     assert 'SOCK=/run/starlab/serve.sock' in SCRIPT
+
+
+def test_script_refuses_an_installed_starlab_without_the_login_check_on_enrollment():
+    assert 'assert not hasattr(a, "SERVE_OPEN_PATHS")' in SCRIPT
+    from aobs.web import access
+    assert not hasattr(access, "SERVE_OPEN_PATHS") and hasattr(access, "ServeSocket")

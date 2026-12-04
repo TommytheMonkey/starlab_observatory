@@ -104,8 +104,8 @@ if [ "$MODE" = rollback ]; then
 fi
 
 # ----------------------------------------------------------------------------------------------------- apply
-"$PY" -c 'from aobs.web.access import ServeSocket' 2>/dev/null \
-  || die "the installed Starlab has no serve_socket support yet: deploy it first (upgrade-from-head.sh --ref feature/bluewatch)"
+"$PY" -c 'import aobs.web.access as a; a.ServeSocket; assert not hasattr(a, "SERVE_OPEN_PATHS")' 2>/dev/null \
+  || die "the installed Starlab is older than 18afad6 (no serve_socket, or enrollment pages without the login check): deploy it first (upgrade-from-head.sh --ref feature/bluewatch)"
 args=(broker.host='"127.0.0.1"' broker.serve_socket="\"$SOCK\"")
 args+=(web.allowed_logins="$(python3 -I -c 'import json,sys; print(json.dumps(sys.argv[1:]))' "${LOGINS[@]}")")
 new=$(mktemp); trap 'rm -f "$new"' EXIT
