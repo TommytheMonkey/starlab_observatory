@@ -169,7 +169,13 @@ def create_app(broker: Broker, api_token: str, watchdog_s: float = 5.0,
             if request.method != "GET" and request.headers.get("x-aobs-rf") != "1":
                 raise HTTPException(403, "missing X-AOBS-RF header")
             return "owner (web)"
-        raise HTTPException(401, "not signed in: run `starlab web-link` on the Starlab computer and open a link it prints")
+        # which check failed, so a refused page can say (nothing secret: the browser holds the cookie anyway)
+        why = ("this request carried no Starlab session cookie" if not aobs_rf
+               else "the session has expired" if exp_s.isdigit() and int(exp_s) <= time.time()
+               else "the session cookie is not valid on this Starlab")
+        logging.getLogger("aobs.broker").info("refused %s %s: %s", request.method, request.url.path, why)
+        raise HTTPException(401, f"not signed in ({why}): run `starlab web-link` on the Starlab computer "
+                                 "and open a link it prints")
 
     @app.exception_handler(BrokerError)
     async def broker_error(_: Request, exc: BrokerError) -> JSONResponse:

@@ -161,7 +161,13 @@ async function load() {
   try {
     const r = await fetch("/v1/bluetooth", {credentials: "same-origin", headers: {"X-AOBS-RF": "1"}});
     const d = await r.json();
-    if (r.status === 401) { $("status").innerHTML = `<div class="panel">Not signed in. ${esc(d.detail || "")}</div>`; return; }
+    if (r.status === 401) {
+      const why = (/\(([^)]+)\)/.exec(d.detail || "") || [])[1];
+      $("status").innerHTML = `<div class="panel"><h2>Not signed in</h2><p>On the computer Starlab runs on, run
+        <code>starlab web-link</code> and open the link it prints, then come back to this page.</p>
+        ${why ? `<p class="muted">Starlab says: ${esc(why)}.</p>` : ""}</div>`;
+      return;
+    }
     if (r.status === 404) { $("status").innerHTML = `<div class="panel">${esc(d.error || "BlueWatch is not installed.")}</div>`; return; }
     render(d);
   } catch (e) { $("status").innerHTML = `<div class="panel"><span class="tag bad">Error</span> ${esc(e.message)}</div>`; }

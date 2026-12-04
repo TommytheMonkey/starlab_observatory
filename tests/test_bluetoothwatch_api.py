@@ -71,3 +71,51 @@ def test_defaults():
     s = bw.settings(None)
     assert str(s["db"]) == "/var/lib/bluewatch/bluewatch.db" and s["ui_port"] == 8445
     assert s["metrics_url"] == "http://127.0.0.1:9199/metrics" and s["adapter"] == "hci0"
+
+
+# ---------------------------------------------------------------- the real Starlab app and its real sign-in
+from test_rflayout import env, http, rf  # noqa: E402,F401  (the full broker app behind uvicorn, signed links)
+
+
+def _sign_in(http) -> str:
+    _, link, _ = http("/v1/rf/link", headers={"Authorization": "Bearer t"})
+    code, _, headers = http(re.sub(r"^https?://[^/]+", "", link["url"]))
+    assert code == 303
+    return headers["set-cookie"].split(";")[0]
+
+
+def test_a_signed_in_session_gets_the_summary(http, env, tmp_path):
+    db = tmp_path / "bw" / "bluewatch.db"
+    db.parent.mkdir()
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE devices (mac TEXT PRIMARY KEY, vendor TEXT, friendly_name TEXT, device_type TEXT, ignored INTEGER,"
+                " first_seen TIMESTAMP, last_seen TIMESTAMP, watched INTEGER DEFAULT 0)")
+    con.execute("INSERT INTO devices (mac, friendly_name, first_seen, last_seen, watched) VALUES "
+                "('AA:BB:CC:00:00:01', 'kitchen tag', datetime('now','localtime'), strftime('%Y-%m-%dT%H:%M:%S','now','localtime'), 1)")
+    con.commit()
+    con.close()
+    env.cfg.raw["bluetooth"] = {"db": str(db), "metrics_url": "http://127.0.0.1:1/metrics", "adapter": "hci9"}
+    cookie = _sign_in(http)
+    # exactly what the page sends: the session cookie and X-AOBS-RF, nothing else
+    code, d, _ = http("/v1/bluetooth", headers={"Cookie": cookie, "X-AOBS-RF": "1"})
+    assert code == 200, d
+    assert d["readable"] and d["summary"]["known"] == 1 and d["summary"]["watched"][0]["name"] == "kitchen tag"
+    # the same session works on the station page's own API, i.e. one session for both
+    assert http("/v1/rf", headers={"Cookie": cookie})[0] == 200
+
+
+def test_refusals_say_why(http):
+    cookie = _sign_in(http)
+    _, d, _ = http("/v1/bluetooth")
+    assert "no Starlab session cookie" in d["detail"]
+    _, d, _ = http("/v1/bluetooth", headers={"Cookie": "aobs_rf=1000.deadbeef"})
+    assert "expired" in d["detail"]
+    _, d, _ = http("/v1/bluetooth", headers={"Cookie": "aobs_rf=99999999999.deadbeef"})
+    assert "not valid on this Starlab" in d["detail"]
+    assert http("/v1/bluetooth", headers={"Cookie": cookie})[0] in (200, 404)
+
+
+def test_sign_in_message_is_said_once():
+    page = bw.PAGE.read_text()
+    block = page.split("r.status === 401")[1].split("return;")[0]
+    assert block.count("web-link") == 1 and "d.detail}" not in block and "esc(why)" in block
