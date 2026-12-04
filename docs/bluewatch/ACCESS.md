@@ -82,11 +82,32 @@ Between 3b and 4 the HTTPS address still works, through `127.0.0.1:8751`, withou
 |---|---|---|---|
 | 5 | in `~/.config/starlab/piratewatch.toml` `control_host = "127.0.0.1"`, then `sudo ~/starlab-dev/deploy/restart-piratewatch.sh` (waits for a gap between recordings) | `ss -ltn sport = :8752` shows only 127.0.0.1; Watches › Pirate watch loads; the brain's pirate_watch status works | `control_host = "100.64.49.37"` and the same restart |
 
-**Emergency access** (Tailscale down, before or after): from a laptop on the home Wi-Fi,
-`ssh -J tommy@192.168.4.49 -L 8751:127.0.0.1:8751 tommy@192.168.4.66` (observatory's SSH takes the LAN only from
-monkeybrain, and asks for your password), then on observatory `starlab web-link` and open its "this computer only"
-link, `http://127.0.0.1:8751/rf/login/…`. Tested 2026-12-04 over the LAN (monkeybrain ↔ observatory, no Tailscale):
-link → 303 → API and pages 200 with the cookie; and in `tests/test_serve_socket.py` with the lockdown configured.
+**6. SSH: keys only** (no quiet window needed; nothing restarts)
+
+Today `~tommy/.ssh/authorized_keys` on observatory is empty: every tommy login in the last 30 days was a password,
+from tommys-mac-studio (100.116.17.105), macbook2026 (100.101.39.18) and pop-os-1 (100.114.198.87). The brain's
+account is key-only already.
+
+| | Do | Check | Roll back |
+|---|---|---|---|
+| 6a | on **each** device you use: `ssh-copy-id tommy@observatory` (passwords still work), then `ssh tommy@observatory true` once (no password asked) | the script's device check passes | delete that line from `~tommy/.ssh/authorized_keys` |
+| 6b | done 2026-12-04: tommy@monkeybrain key `~/.ssh/id_ed25519_observatory` and `Host observatory-lan` on monkeybrain; on observatory its line in `authorized_keys`, limited to `from="192.168.4.49,100.100.105.88"` | tested: `ssh observatory-lan` from monkeybrain, publickey, BatchMode | delete the line marked `(2026-12-04)` |
+| 6c | `sudo ~/starlab-bluewatch/deploy/access/ssh-keys-only.sh --dry-run`, then without | refuses unless: a key exists, the hop works with keys, every password device has used a key since, the brain is key-only. After the reload it checks sshd offers `publickey` only and the hop still works, or it rolls back at once | automatic after 10 min unless 6d; any time `sudo …/ssh-keys-only.sh --rollback` |
+| 6d | from each device, a **new** session; then `sudo …/ssh-keys-only.sh --confirm` (keep your current session open until then) | `sudo …/ssh-keys-only.sh --status` | `sudo …/ssh-keys-only.sh --rollback` |
+
+Can't lock you out: the rollback timer is armed before sshd reloads; open sessions survive a reload; the monkeybrain
+hop is tested with keys before and after; observatory's own console login and `sudo` still use your password.
+
+**Emergency access** (Tailscale down):
+- From monkeybrain (once you're on it): `ssh -L 8751:127.0.0.1:8751 observatory-lan` (key, no password).
+- From a laptop on the home Wi-Fi, two hops: `ssh -L 8751:127.0.0.1:8751 tommy@192.168.4.49`, and in that shell
+  `ssh -L 8751:127.0.0.1:8751 observatory-lan`; the laptop's `127.0.0.1:8751` then reaches Starlab. Or one
+  command, `ssh -J tommy@192.168.4.49 -L 8751:127.0.0.1:8751 tommy@192.168.4.66`, but with `-J` it is the
+  *laptop's* key that observatory checks (6a), and the connection arrives from 192.168.4.49, which the firewall
+  allows. Both need the laptop to reach monkeybrain's SSH over the LAN.
+- Then on observatory `starlab web-link` and open its "this computer only" link, `http://127.0.0.1:8751/rf/login/…`.
+  Tested 2026-12-04 over the LAN (monkeybrain <-> observatory, no Tailscale): link -> 303 -> API and pages 200 with
+  the cookie; and in `tests/test_serve_socket.py` with the lockdown configured.
 
 ## Tailnet policy: observatory and monkeybrain for Tommy's login only
 

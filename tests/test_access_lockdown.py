@@ -101,3 +101,26 @@ def test_script_refuses_an_installed_starlab_without_the_login_check_on_enrollme
     assert 'assert not hasattr(a, "SERVE_OPEN_PATHS")' in SCRIPT
     from aobs.web import access
     assert not hasattr(access, "SERVE_OPEN_PATHS") and hasattr(access, "ServeSocket")
+
+
+SSH = (ROOT / "deploy" / "access" / "ssh-keys-only.sh").read_text()
+
+
+def test_ssh_keys_only_checks_everything_before_changing_anything():
+    body = SSH[SSH.index("# ---" ):]
+    first_write = body.index('echo "$CONTENT" > "$DROPIN"')
+    for check in ("authorized_keys", "hop &&", "Accepted password for tommy", "starlab-agent", '[ $fail = 0 ] || die'):
+        assert body.index(check) < first_write, check
+    # --force waives only the device check
+    assert '[ ${#locked[@]} -gt 0 ] && [ "$FORCE" = 0 ] && fail=1' in SSH and SSH.count("FORCE") == 3
+
+
+def test_ssh_keys_only_arms_the_rollback_before_reloading_and_verifies_after():
+    i_test, i_arm = SSH.index("sshd -t ||"), SSH.index('systemd-run -q --unit "$TIMER" --on-active')
+    i_reload = SSH.index("act \"reload sshd")
+    assert i_test < i_arm < i_reload
+    after = SSH[i_reload:]
+    assert '[ "$(offered)" = publickey ]' in after and "hop &&" in after and "rollback_now" in after
+    assert "DROPIN=/etc/ssh/sshd_config.d/01-" in SSH          # read first: sshd keeps the first value
+    assert "PasswordAuthentication no" in SSH and "KbdInteractiveAuthentication no" in SSH
+    assert "systemctl restart ssh" not in SSH                    # reload only: open sessions stay
