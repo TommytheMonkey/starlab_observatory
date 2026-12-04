@@ -127,16 +127,21 @@ function render(d) {
   if (!d.readable) parts.push(`<div class="panel"><h2>Database</h2><p><span class="tag bad">Can't read</span> ${esc(d.error)}</p></div>`);
   if (s) {
     const max = Math.max(1, ...s.strip.map((x) => x.devices));
+    const r = s.rotating || {}, rot = (n) => n ? ` · +${n} rotating` : "";
     parts.push(`<div class="panel"><h2>Now</h2><div class="stats">
-      ${stat(s.now, "Here now", `heard in the last ${s.present_minutes} min`)}
-      ${stat(s.new_24h, "New in 24 h", "first heard today")}
+      ${stat(s.now, "Here now", `heard in the last ${s.present_minutes} min${rot(r.now)}`)}
+      ${stat(s.new_24h, "New in 24 h", `first heard today${rot(r.new_24h)}`)}
       ${stat(`${s.watched_present} / ${s.watched_present + s.watched_gone}`, "Watched here", s.watched_gone ? `${s.watched_gone} gone` : "")}
-      ${stat(s.known, "Known devices", "kept 30 days")}</div></div>`);
+      ${stat(s.known, "Known devices", `kept 30 days${rot(r.known)}`)}</div>
+      <p class="muted small" style="margin:8px 0 0">Devices: stable addresses, plus rotations BlueWatch has linked into one device.
+      Phones, earbuds and trackers change address about every 15 minutes; addresses BlueWatch couldn't link are
+      counted on their own as "rotating".${s.rotation_rule === "address type" ? "" : ` <span class="tag bad">older BlueWatch</span>
+      it tells rotating addresses by the locally administered bit, which misses about half of them: update with setup-bluewatch.sh.`}</p></div>`);
     parts.push(`<div class="panel"><h2>Last 24 hours</h2>
       <div class="strip" role="img" aria-label="Devices heard per hour, last 24 hours">${s.strip.map((x) =>
-        `<div style="height:${Math.round(100 * x.devices / max)}%" title="${esc(x.hour.slice(11))}:00 · ${esc(x.devices)} devices"></div>`).join("")}</div>
+        `<div style="height:${Math.round(100 * x.devices / max)}%" title="${esc(x.hour.slice(11))}:00 · ${esc(x.devices)} devices${x.rotating ? ` · +${esc(x.rotating)} rotating` : ""}"></div>`).join("")}</div>
       <div class="strip-x">${s.strip.map((x, i) => `<span>${i % 3 === 0 ? esc(x.hour.slice(11)) : ""}</span>`).join("")}</div>
-      <p class="muted small" style="margin:6px 0 0">Different devices heard each hour (local time).</p></div>`);
+      <p class="muted small" style="margin:6px 0 0">Different devices heard each hour (local time), not counting rotating addresses.</p></div>`);
     parts.push(`<div class="panel"><h2>Watched devices</h2>${s.watched.length ? `<div class="tablewrap"><table>
       <tr><th>Device</th><th>Address</th><th>Type</th><th>Last heard</th><th></th></tr>
       ${s.watched.map((w) => `<tr><td>${esc(w.name || w.vendor || "unnamed")}</td><td class="mac">${esc(w.mac)}</td>

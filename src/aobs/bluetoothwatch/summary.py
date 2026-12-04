@@ -10,6 +10,14 @@ Timestamps in the database are naive local ISO strings ("2026-12-03T06:50:12.123
 Device names and other advertised fields are chosen by whoever owns the device: they're returned as data, the
 page shows them with textContent, and nothing here interprets them.
 
+Devices are counted the way BlueWatch's own list shows them. Phones, earbuds and trackers advertise from
+resolvable private addresses that change about every 15 minutes, so one phone is a new row every 15 minutes
+(about 5,000 rows a day here). A real device is one stable address (public or static random) or one of
+BlueWatch's linked groups (rotations it tied together by IRK, name or advertisement fingerprint, or that Tommy
+merged); a rotating address it hasn't linked is counted on its own, as "rotating". Which addresses rotate is
+devices.randomized: from BlueZ's address type on fork 6221c0c+, the locally administered bit before that
+("rotation_rule").
+
 Scanner health comes from BlueWatch's Prometheus endpoint (127.0.0.1:9199): scans so far and the scan rate since
 the scanner started. The newest sighting in the database gives "last heard".
 """
@@ -80,12 +88,7 @@ def read_summary(path: pathlib.Path = DEFAULT_DB, now: datetime | None = None) -
     con = connect_ro(path)
     try:
         cols = _columns(con, "devices")
-        not_ignored = "COALESCE(ignored, 0) = 0"
-        now_count = con.execute(f"SELECT COUNT(*) FROM devices WHERE last_seen >= ? AND {not_ignored}",
-                                (present_cut,)).fetchone()[0]
-        new_24h = con.execute(f"SELECT COUNT(*) FROM devices WHERE first_seen >= ? AND {not_ignored}",
-                              (day_cut,)).fetchone()[0]
-        total = con.execute("SELECT COUNT(*) FROM devices").fetchone()[0]
+        real, rotating = _counts(con, cols, present_cut, day_cut)
         watched: list[dict[str, Any]] = []
         if "watched" in cols:
             type_col = "COALESCE(device_type, auto_type)" if "auto_type" in cols else "device_type"
@@ -95,27 +98,69 @@ def read_summary(path: pathlib.Path = DEFAULT_DB, now: datetime | None = None) -
                                 "type": r["type"], "last_seen": r["last_seen"],
                                 "present": bool(r["last_seen"] and r["last_seen"] >= present_cut)})
         last_heard = con.execute("SELECT MAX(last_seen) FROM devices").fetchone()[0]
-        strip = _presence_strip(con, now)
+        strip = _presence_strip(con, cols, now)
     finally:
         con.close()
-    return {"now": now_count, "new_24h": new_24h, "known": total, "watched": watched,
+    return {**real, "rotating": rotating,
+            "rotation_rule": "address type" if "address_kind" in cols else "locally administered bit",
+            "watched": watched,
             "watched_present": sum(w["present"] for w in watched),
             "watched_gone": sum(not w["present"] for w in watched),
             "strip": strip, "last_heard": last_heard, "present_minutes": PRESENT_MINUTES,
             "generated": _iso(now)}
 
 
-def _presence_strip(con: sqlite3.Connection, now: datetime) -> list[dict[str, Any]]:
-    """Distinct devices heard in each of the last 24 local hours, oldest first (BlueWatch's hourly_seen)."""
+def _device_key(cols: set[str], d: str = "") -> tuple[str, str]:
+    """SQL for (one key per real device, is-rotating) over devices; NULL key for an unlinked rotating address."""
+    p = f"{d}." if d else ""
+    rnd = f"COALESCE({p}randomized, 0) = 1" if "randomized" in cols else "0"
+    if "identity_id" in cols:
+        key = (f"CASE WHEN {p}identity_id IS NOT NULL THEN 'g' || {p}identity_id "
+               f"WHEN {rnd} THEN NULL ELSE 'm' || {p}mac END")
+        rot = f"({p}identity_id IS NULL AND {rnd})"
+    else:
+        key, rot = f"CASE WHEN {rnd} THEN NULL ELSE 'm' || {p}mac END", rnd
+    return key, rot
+
+
+def _counts(con: sqlite3.Connection, cols: set[str], present_cut: str, day_cut: str
+            ) -> tuple[dict[str, int], dict[str, int]]:
+    """Real devices and unlinked rotating addresses: here now, new in 24 h, known. Ignored rows don't count
+    as here or new. A linked group is here if any of its addresses is, new if its first address is."""
+    key, rot = _device_key(cols)
+    ign = "COALESCE(ignored, 0) = 1"
+    real = con.execute(f"""
+        SELECT COUNT(*), COALESCE(SUM(here), 0), COALESCE(SUM(new), 0) FROM (
+            SELECT MAX(CASE WHEN NOT {ign} AND last_seen >= :p THEN 1 ELSE 0 END) AS here,
+                   CASE WHEN MIN(first_seen) >= :d AND MAX(CASE WHEN {ign} THEN 0 ELSE 1 END) = 1
+                        THEN 1 ELSE 0 END AS new
+            FROM devices WHERE ({key}) IS NOT NULL GROUP BY ({key}))""",
+                       {"p": present_cut, "d": day_cut}).fetchone()
+    rotating = con.execute(f"""
+        SELECT COUNT(*), COALESCE(SUM(NOT {ign} AND last_seen >= :p), 0),
+               COALESCE(SUM(NOT {ign} AND first_seen >= :d), 0)
+        FROM devices WHERE {rot}""", {"p": present_cut, "d": day_cut}).fetchone()
+    return ({"known": real[0], "now": real[1], "new_24h": real[2]},
+            {"known": rotating[0], "now": rotating[1], "new_24h": rotating[2]})
+
+
+def _presence_strip(con: sqlite3.Connection, cols: set[str], now: datetime) -> list[dict[str, Any]]:
+    """Real devices (and unlinked rotating addresses) heard in each of the last 24 local hours, oldest first,
+    from BlueWatch's hourly_seen. An hour row whose device record is gone counts as a device."""
     hours = [(now - timedelta(hours=h)).strftime("%Y-%m-%dT%H") for h in range(STRIP_HOURS - 1, -1, -1)]
-    counts: dict[str, int] = {}
+    counts: dict[str, tuple[int, int]] = {}
+    key, rot = _device_key(cols, "d")
     try:
-        for hour, n in con.execute("SELECT hour, COUNT(*) FROM hourly_seen WHERE hour >= ? GROUP BY hour",
-                                   (hours[0],)):
-            counts[hour] = n
+        for hour, n, r in con.execute(f"""
+                SELECT h.hour, COUNT(DISTINCT CASE WHEN d.mac IS NULL THEN 'm' || h.mac ELSE {key} END),
+                       COALESCE(SUM(d.mac IS NOT NULL AND {rot}), 0)
+                FROM hourly_seen h LEFT JOIN devices d ON d.mac = h.mac
+                WHERE h.hour >= ? GROUP BY h.hour""", (hours[0],)):
+            counts[hour] = (n, r)
     except sqlite3.OperationalError:       # an older BlueWatch without hourly_seen
         pass
-    return [{"hour": h, "devices": counts.get(h, 0)} for h in hours]
+    return [{"hour": h, "devices": counts.get(h, (0, 0))[0], "rotating": counts.get(h, (0, 0))[1]}
+            for h in hours]
 
 
 METRIC = re.compile(r"^(bluewatch_[a-z_]+)(\{[^}]*\})?\s+([-+0-9.eE]+)$")

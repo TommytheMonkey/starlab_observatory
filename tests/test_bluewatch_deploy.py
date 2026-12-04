@@ -58,6 +58,7 @@ def test_unit_retention_defaults():
     env = dict(e.split("=", 1) for e in U["Environment"])
     assert env["BLUEWATCH_PRUNE_DAYS"] == "30" and env["BLUEWATCH_PRUNE_MIN_SIGHTINGS"] == "3"
     assert env["BLUEWATCH_SIGHTINGS_KEEP_DAYS"] == "30"
+    assert env["BLUEWATCH_FORGET_DAYS"] == "30"         # device records too (fork 6221c0c)
     assert U["EnvironmentFile"] == ["-/etc/bluewatch/bluewatch.env"]
 
 

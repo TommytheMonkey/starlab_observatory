@@ -56,10 +56,63 @@ def test_summary_counts(tmp_path):
     assert [(x["name"], x["present"]) for x in s["watched"]] == [("My watch", True), ("Car", False)]
     assert s["watched"][0]["type"] == "watch"
     assert (s["watched_present"], s["watched_gone"]) == (1, 1)
-    assert len(s["strip"]) == 24 and s["strip"][-1] == {"hour": "2026-12-03T12", "devices": 3}
+    assert len(s["strip"]) == 24 and s["strip"][-1] == {"hour": "2026-12-03T12", "devices": 3, "rotating": 0}
+    assert s["rotating"] == {"known": 0, "now": 0, "new_24h": 0}      # an older BlueWatch: no randomized column
+    assert s["rotation_rule"] == "locally administered bit"
     assert [x["devices"] for x in s["strip"]][0] == 4 and sum(x["devices"] for x in s["strip"]) == 10
     assert s["last_heard"] == iso(NOW)
     w.close()
+
+
+def make_rotating_db(path):
+    """A phone seen as 4 rotating addresses (2 linked by BlueWatch), a tag on a static address, a public
+    beacon, and two rotating addresses nobody linked, one of them ignored."""
+    con = sqlite3.connect(path)
+    con.executescript("""
+        CREATE TABLE devices (mac TEXT PRIMARY KEY, vendor TEXT, friendly_name TEXT, device_type TEXT,
+            ignored INTEGER DEFAULT 0, first_seen TIMESTAMP, last_seen TIMESTAMP, total_sightings INTEGER DEFAULT 0,
+            auto_type TEXT, watched INTEGER DEFAULT 0, group_id INTEGER, identity_id INTEGER,
+            identity_link_method TEXT, randomized INTEGER NOT NULL DEFAULT 0, address_kind TEXT);
+        CREATE TABLE hourly_seen (hour TEXT NOT NULL, mac TEXT NOT NULL, PRIMARY KEY (hour, mac)) WITHOUT ROWID;
+    """)
+    m = lambda **kw: kw
+    rows = [
+        # the phone: linked rotations, first one 3 days ago, current one heard just now
+        m(mac="4A:00:00:00:00:01", ident=7, rnd=1, kind="rpa", first=NOW - timedelta(days=3), last=NOW - timedelta(days=3)),
+        m(mac="4B:00:00:00:00:02", ident=7, rnd=1, kind="rpa", first=NOW - timedelta(minutes=20), last=NOW - timedelta(minutes=1)),
+        # the same phone's rotations BlueWatch could not link
+        m(mac="44:00:00:00:00:03", ident=None, rnd=1, kind="rpa", first=NOW - timedelta(hours=1), last=NOW - timedelta(minutes=40)),
+        m(mac="48:00:00:00:00:04", ident=None, rnd=1, kind="rpa", first=NOW - timedelta(minutes=10), last=NOW, ign=1),
+        m(mac="E6:00:00:00:00:05", ident=None, rnd=0, kind="static", first=NOW - timedelta(hours=3), last=NOW - timedelta(minutes=2)),
+        m(mac="A4:F0:0F:00:00:06", ident=None, rnd=0, kind="public", first=NOW - timedelta(days=9), last=NOW - timedelta(hours=2)),
+        m(mac="4C:00:00:00:00:07", ident=None, rnd=1, kind="rpa", first=NOW - timedelta(days=2), last=NOW - timedelta(days=2)),
+    ]
+    for r in rows:
+        con.execute("INSERT INTO devices (mac, identity_id, randomized, address_kind, first_seen, last_seen, ignored) "
+                    "VALUES (?,?,?,?,?,?,?)", (r["mac"], r["ident"], r["rnd"], r["kind"], iso(r["first"]),
+                                               iso(r["last"]), r.get("ign", 0)))
+    hour = NOW.strftime("%Y-%m-%dT%H")
+    for mac in ("4B:00:00:00:00:02", "44:00:00:00:00:03", "48:00:00:00:00:04", "E6:00:00:00:00:05", "FF:GONE"):
+        con.execute("INSERT INTO hourly_seen VALUES (?, ?)", (hour, mac))
+    prev = (NOW - timedelta(hours=1)).strftime("%Y-%m-%dT%H")
+    for mac in ("4A:00:00:00:00:01", "4B:00:00:00:00:02"):          # two linked addresses: one device
+        con.execute("INSERT INTO hourly_seen VALUES (?, ?)", (prev, mac))
+    con.commit()
+    con.close()
+
+
+def test_rotating_addresses_are_not_devices(tmp_path):
+    db = tmp_path / "bluewatch.db"
+    make_rotating_db(db)
+    s = summary.read_summary(db, now=NOW)
+    # real: the linked phone, the static tag, the public beacon
+    assert (s["known"], s["now"], s["new_24h"]) == (3, 2, 1)        # here: phone + tag; new: the tag
+    # rotating, unlinked: 03, 04 (ignored: known, but not here or new), 07
+    assert s["rotating"] == {"known": 3, "now": 0, "new_24h": 1}
+    assert s["rotation_rule"] == "address type"
+    # this hour: phone, tag, a device whose record is gone, plus the 2 unlinked rotating addresses
+    assert s["strip"][-1] == {"hour": "2026-12-03T12", "devices": 3, "rotating": 2}
+    assert s["strip"][-2] == {"hour": "2026-12-03T11", "devices": 1, "rotating": 0}
 
 
 def test_reader_never_writes(tmp_path):

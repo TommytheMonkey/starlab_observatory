@@ -101,10 +101,41 @@ clear-when-powered` first (once the adapter is powered: the management socket's 
 Monitor, handle 0; monitors only, no power cycle. btmgmt's one-line mode can't send monitor commands); the fork reports
 monitors bluetoothd didn't start (`63e94b5`), shown on the Bluetooth page and checked by setup and the check.
 
+## Rotating addresses and database growth (2026-12-04)
+
+The summary said "New in 24 h 5,777, Known 7,852" with 64 here. Most of those were rotating addresses: phones,
+earbuds and trackers use resolvable private addresses (RPAs) that change about every 15 minutes, and each one is a
+new BlueWatch record. Two things made it worse:
+
+- **BlueWatch's "randomized" test is the Wi-Fi rule** (locally administered bit). For BLE it doesn't say whether an
+  address rotates. In the 10-minute trace of the 2026-12-04 11:05 check (96 addresses: 16 public, 29 static random,
+  47 RPA, 4 non-resolvable), it missed 22 of the 47 RPAs and hid 17 of the 29 static ones, which never change. The
+  missed RPAs were counted as devices, shown in BlueWatch's list, and never linked to their previous address.
+- Fork `6221c0c` records BlueZ's address type (`devices.address_kind`: public / static / rpa / nrpa) and marks
+  only rpa/nrpa as randomized; linking and IRK resolution follow. Older rows get the kind their address proves, plus
+  one guess (top bits 01 with the bit clear: `rpa-guessed`, 22 RPAs to 4 public in that trace, and public devices
+  around are re-heard and corrected within seconds).
+
+The Bluetooth page now counts a device as one stable address or one linked group (BlueWatch's IRK, name or
+fingerprint links, or your merges) and shows unlinked rotating addresses as a separate small number.
+
+**Growth**, measured on the running BlueWatch (57 min after the 11:06 setup) and with the fork's schema and indexes:
+
+| | rate | bytes/row | before `6221c0c` | after |
+|---|---|---|---|---|
+| sightings | ~197/min, ~284,000/day | 185 | 30 days (already): ~8.5 M rows, ~1.6 GB | same |
+| device records | ~3.4 new/min, ~4,900/day | 513 | never deleted (`PRUNE_MIN_SIGHTINGS=3` only drops records seen < 3 times): +1.8 M rows, +0.9 GB a year | ~150,000 rows, ~75 MB |
+| hourly rollup | ~9,000/day | 40 | never deleted | ~270,000 rows, ~11 MB |
+
+The 30-day limit already bounded the sightings, the bulk of the file (about 1.6 GB at steady state, 765 GB free).
+It never deleted device records or the hourly rollup. Upstream's "forget devices" setting would have kept anything
+with an advertised name or an automatic link, which covers most rotating Apple and Fast Pair addresses. The summary
+reads 160,000 records in about 64 ms.
+
 ## Notes
 
 - Observatory is online over the AX211's Wi-Fi (wlp128s20f3), which shares the radio with Bluetooth. Passive scanning is light, but watch Wi-Fi throughput after install; a USB BT dongle on the Plugable hub is the fallback.
 - btmon sees the whole adapter. Opening GNOME's Bluetooth panel, or the C7 headset reconnecting, shows up as inquiry or connection in a trace, and check-bluewatch.sh reports that as a failure with time and target. Re-run the check if it coincides.
 - DNS still resolves inside the unit (systemd-resolved is on loopback). BlueWatch has nothing left that looks a name up.
 - Passive scanning is 11 AdvertisementMonitors of at most 7 patterns each. **Never more than 7 in one monitor:** bluetoothd 5.85 aborts (see [FORK.md](FORK.md#why-at-most-7-patterns-per-monitor)); the first install crashed it 6 times on 2026-12-03. If registering a monitor fails, BlueWatch drops to the 5 Flags monitors and logs it (fewer flagless beacons such as AirTags). A refusal that comes later, from the kernel, doesn't reach bleak: only bluetoothd's journal shows it (`Failed to Add Adv Patterns Monitor`), which is why the check reads it; `BLUEWATCH_PASSIVE_PATTERNS=flags` in `/etc/bluewatch/bluewatch.env` forces that. `check-bluewatch.sh` fails if bluetoothd crashed or refused a monitor during the check, and `setup-bluewatch.sh` stops and disables bluewatch if bluetoothd restarts right after it starts.
-- Retention: readings older than 30 days are deleted, except for devices you watched or put in a category yourself. BlueWatch's automatic device types never keep anything.
+- Retention: readings older than 30 days are deleted, except for devices you watched or put in a category yourself. BlueWatch's automatic device types never keep anything. Since fork `6221c0c` the same goes for device records (`BLUEWATCH_FORGET_DAYS=30`) and the hourly rollup: a record is kept past 30 days only if watched, in a category, named or annotated by you, or linked by IRK or by your own merge.
