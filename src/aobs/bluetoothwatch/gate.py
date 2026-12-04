@@ -39,6 +39,8 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
+from ..web.access import bind_private  # noqa: F401 - main() and tests use it from here
+
 LOG = logging.getLogger("aobs.bluetoothwatch.gate")
 COOKIE = "aobs_rf"
 DEFAULT_LISTEN = "unix:/run/starlab-bluewatch-gate/gate.sock"
@@ -194,23 +196,6 @@ def main(argv: list[str] | None = None) -> None:
     LOG.info("allowed tailnet logins: %s", ", ".join(logins))
     sock = bind_private(args.listen[len("unix:"):])
     uvicorn.run(app, fd=sock.fileno(), log_level="warning", proxy_headers=False, server_header=False)
-
-
-def bind_private(path: str) -> "socket.socket":
-    """A listening Unix socket only this account (and root: tailscaled) can open. uvicorn's own uds= makes it 0666."""
-    import os
-    import socket
-    if os.path.exists(path):
-        os.unlink(path)
-    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    old = os.umask(0o177)
-    try:
-        sock.bind(path)
-    finally:
-        os.umask(old)
-    os.chmod(path, 0o600)
-    sock.listen(64)
-    return sock
 
 
 if __name__ == "__main__":

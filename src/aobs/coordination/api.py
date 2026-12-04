@@ -116,14 +116,29 @@ computer Starlab runs on, or log in to it with SSH from this one, and run:</p>
 </body></html>"""
 
 
-def _install_access_check(app: FastAPI, allowed: Any) -> None:
-    """Refuse clients outside [broker] allowed_clients (default: private networks and Tailscale)."""
+def _install_access_check(app: FastAPI, allowed: Any, serve: Any = None) -> None:
+    """Refuse clients outside [broker] allowed_clients (default: private networks and Tailscale), and, on the
+    Tailscale Serve socket ([broker] serve_socket), tailnet logins outside [web] allowed_logins (web/access.py)."""
     from fastapi.responses import PlainTextResponse
 
-    from ..web.access import REFUSED
+    from ..web.access import LOGIN_HEADER, REFUSED, SERVE_OPEN_PATHS
 
     @app.middleware("http")
     async def access_check(request: Request, call_next: Any) -> Any:
+        if serve is not None and serve.via(request.scope):
+            login = request.headers.get(LOGIN_HEADER, "").strip()
+            if request.url.path not in SERVE_OPEN_PATHS and not serve.allows(login):
+                logging.getLogger("aobs.broker").warning("refused %s %s: tailnet login %r is not allowed",
+                                                         request.method, request.url.path, login or None)
+                return PlainTextResponse(serve.refusal(login), status_code=403)
+            # only Serve can open this socket: its X-Forwarded-Host is the public name the browser used, and the
+            # browser spoke HTTPS. Links Starlab builds (sign-in, downloads) must use those, not the socket's Host.
+            fwd = request.headers.get("x-forwarded-host", "").strip()
+            if fwd:
+                request.scope["headers"] = [(k, v) for k, v in request.scope["headers"] if k != b"host"] + [
+                    (b"host", fwd.encode("latin-1"))]
+            request.scope["scheme"] = "https"
+            return await call_next(request)
         ip = request.client.host if request.client else ""
         if not allowed.allows(ip):
             return PlainTextResponse(REFUSED.format(ip=ip or "unknown"), status_code=403)
@@ -142,11 +157,12 @@ def _notify_feed(s: Any, kind: str, text: str, data: dict[str, Any]) -> None:
 
 def create_app(broker: Broker, api_token: str, watchdog_s: float = 5.0,
                passes: Callable[[float], list[dict[str, Any]]] | None = None, scheduler: Any = None,
-               access: Any = None) -> FastAPI:
+               access: Any = None, serve: Any = None) -> FastAPI:
     app = FastAPI(title="aobs receiver broker", version="1")
     stop = threading.Event()
-    if access is not None:
-        _install_access_check(app, access)
+    if access is not None or serve is not None:
+        from ..web.access import AccessRules
+        _install_access_check(app, access if access is not None else AccessRules(), serve)
 
     def auth(authorization: str = Header(default="")) -> None:
         scheme, _, value = authorization.partition(" ")

@@ -312,9 +312,22 @@ def _run_broker(args: argparse.Namespace, config: Config, b: dict[str, Any], cre
     service = build_scheduler(config, engine, broker, hw) if config.section("scheduler").get("enabled") else None
     if service is not None:
         service.status.broker_state = broker.state
-    from .web.access import rules
-    app = create_app(broker, api_token, passes=passes, scheduler=service, access=rules(config))
-    uvicorn.run(app, host=args.host or b["host"], port=args.port or int(b.get("port", 8751)), log_level="warning")
+    from .web.access import LOOPBACK_HOSTS, bind_private, rules, serve_socket
+    serve = serve_socket(config)
+    app = create_app(broker, api_token, passes=passes, scheduler=service, access=rules(config), serve=serve)
+    host, port = args.host or b["host"], args.port or int(b.get("port", 8751))
+    if serve is None:
+        uvicorn.run(app, host=host, port=port, log_level="warning")
+        return 0
+    # Two ways in, one server: TCP for this computer's own processes, and the Serve socket (web/access.py).
+    if host not in LOOPBACK_HOSTS:
+        LOG.warning("[broker] serve_socket is set but host is %s: Starlab still answers other computers there "
+                    "without a tailnet login check. Set host = \"127.0.0.1\".", host)
+    ucfg = uvicorn.Config(app, host=host, port=port, log_level="warning")
+    sockets = [ucfg.bind_socket(), bind_private(serve.path)]
+    LOG.info("listening on %s:%s and the Serve socket %s (tailnet logins: %s)", host, port, serve.path,
+             ", ".join(sorted(serve.logins)))
+    uvicorn.Server(ucfg).run(sockets=sockets)
     return 0
 
 

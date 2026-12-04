@@ -7,6 +7,16 @@ behind a reverse proxy that does its own access control). CIDRs may be listed to
 
 Behind `tailscale serve` or a local reverse proxy every request arrives from 127.0.0.1, which is always
 allowed: the proxy is responsible for who reaches it.
+
+`[broker] serve_socket` (observatory, 2026-12-04) is the locked-down way in: a Unix socket, 0600 and owned by the
+broker's account, that only Tailscale Serve (tailscaled, root) can open. Serve publishes it
+(`tailscale serve --bg --https=443 unix:<path>`). Every request on it must carry Serve's Tailscale-User-Login header
+with one of `[web] allowed_logins`. Serve sets that header from the tailnet identity and drops any copy the client
+sent; tagged devices get none. It is trusted only on that socket: on a TCP port any local process could send its own
+(same rule as the Bluetooth watch's gate). With the socket in place `[broker] host` should be 127.0.0.1, which then
+serves only this computer's own processes (CLI, scripts, watches), with the session cookie or the broker token as
+before. Field-station enrollment (SERVE_OPEN_PATHS) needs no login: its one-time code is the credential, and a
+station may be a tagged device.
 """
 
 from __future__ import annotations
@@ -70,6 +80,59 @@ def rules(config: Config) -> AccessRules:
     return AccessRules(config.section("broker").get("allowed_clients"))
 
 
+LOGIN_HEADER = "tailscale-user-login"
+SERVE_OPEN_PATHS = ("/node/install.sh", "/node/enroll", "/node/enrolled")
+LOGIN_REFUSED = ("Starlab only answers {allowed} on its tailnet address. This request came from {who}. Open Starlab "
+                 "from a device signed in to Tailscale as {allowed}.")
+
+
+class ServeSocket:
+    """The Tailscale Serve socket and the tailnet logins allowed through it."""
+
+    def __init__(self, path: str, logins: list[str] | tuple[str, ...]):
+        self.path = str(path)
+        self.logins = frozenset(str(x).strip() for x in logins if str(x).strip())
+        if not self.path.startswith("/"):
+            raise ValueError(f"[broker] serve_socket must be an absolute path, not {path!r}")
+        if not self.logins:
+            raise ValueError("[broker] serve_socket is set but [web] allowed_logins is empty: nobody could use Starlab")
+
+    def via(self, scope: dict[str, Any]) -> bool:
+        """The request came in on this socket (uvicorn: server = (socket path, None))."""
+        server = scope.get("server")
+        return bool(server) and server[1] is None and str(server[0]) == self.path
+
+    def allows(self, login: str | None) -> bool:
+        return (login or "").strip() in self.logins
+
+    def refusal(self, login: str | None) -> str:
+        who = f"the tailnet login {login.strip()}" if (login or "").strip() else "a device with no tailnet login (tagged)"
+        return LOGIN_REFUSED.format(allowed=" or ".join(sorted(self.logins)), who=who)
+
+
+def serve_socket(config: Config) -> ServeSocket | None:
+    path = config.section("broker").get("serve_socket")
+    if not path:
+        return None
+    return ServeSocket(str(path), list(config.section("web").get("allowed_logins") or []))
+
+
+def bind_private(path: str) -> "socket.socket":
+    """A listening Unix socket only this account (and root: tailscaled) can open. uvicorn's own uds= makes it 0666."""
+    import os
+    if os.path.exists(path):
+        os.unlink(path)
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    old = os.umask(0o177)
+    try:
+        sock.bind(path)
+    finally:
+        os.umask(old)
+    os.chmod(path, 0o600)
+    sock.listen(2048)
+    return sock
+
+
 REFUSED = ("Starlab only answers computers on this computer's private networks (home or office network, or "
            "Tailscale). Your address, {ip}, is not one of them. To reach Starlab from anywhere, install Tailscale on "
            "both computers; see the guide 'Opening Starlab from another computer'.")
@@ -103,11 +166,13 @@ def tailscale_info() -> dict[str, Any]:
             "https_enabled": bool(st.get("CertDomains")), "serve": serve}
 
 
-def serve_proxies_to(serve: dict[str, Any], port: int) -> bool:
-    """True when a `tailscale serve` HTTPS handler forwards to this port on this computer."""
+def serve_proxies_to(serve: dict[str, Any], port: int, socket_path: str | None = None) -> bool:
+    """True when a `tailscale serve` HTTPS handler forwards to this port on this computer, or to the serve socket."""
     for host in (serve.get("Web") or {}).values():
         for h in (host.get("Handlers") or {}).values():
             target = str(h.get("Proxy") or "")
+            if socket_path and target.rstrip("/") == f"unix:{socket_path}":
+                return True
             if target.rstrip("/").endswith(f":{port}") and any(
                     x in target for x in ("127.0.0.1", "localhost", "[::1]")):
                 return True
@@ -146,7 +211,7 @@ def addresses(config: Config, interfaces: dict[str, list[str]] | None = None,
     if ts is None:
         ts = tailscale_info()
     out: list[dict[str, str]] = []
-    if ts.get("dns_name") and serve_proxies_to(ts.get("serve") or {}, port):
+    if ts.get("dns_name") and serve_proxies_to(ts.get("serve") or {}, port, b.get("serve_socket")):
         out.append({"label": "Tailscale, HTTPS (recommended)", "url": f"https://{ts['dns_name']}", "kind": "tailscale"})
     if host in LOOPBACK_HOSTS:
         out.append({"label": "this computer only", "url": f"http://127.0.0.1:{port}", "kind": "local"})
