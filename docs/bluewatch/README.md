@@ -35,6 +35,9 @@ BlueWatch is a passive Bluetooth scanner, run on observatory as a pinned, locked
 | rtl_433 on Starlab's RTL-SDRs, EEPROM serial writes | removed | `PrivateDevices=yes`, `DevicePolicy=closed` |
 | macvendors.com / maclookup.app / IEEE download / WiGLE / ntfy.sh / heartbeat / sites / mDNS | removed | `IPAddressDeny=any`, loopback only |
 | Web UI and metrics on 0.0.0.0, auth off | bind `127.0.0.1` | `IPAddressDeny=any` (nothing but loopback in either direction) |
+| Mesh transmit through the W10 (Send, Trace/Position/Telemetry; 2026-12-04, Tommy's choice) | refused without the login gate's key (`starlab_gate.py`) | only `/dev/starlab-meshnode` bound in (`DeviceAllow`), key root-only via `LoadCredential` |
+
+Bluetooth stays receive only. The one exception is the Mesh page's Meshtastic node, below: Tommy wants its send buttons.
 
 Vendor names come from `/usr/share/ieee-data` (the `ieee-data` package: MA-L, MA-M, MA-S, IAB). Refresh it with apt, never from BlueWatch.
 
@@ -131,6 +134,42 @@ The 30-day limit already bounded the sightings, the bulk of the file (about 1.6 
 It never deleted device records or the hourly rollup. Upstream's "forget devices" setting would have kept anything
 with an advertised name or an automatic link, which covers most rotating Apple and Fast Pair addresses. The summary
 reads 160,000 records in about 64 ms.
+
+## Mesh page: the W10 Meshtastic node on USB (2026-12-04)
+
+Tommy's Meshnology W10 (ESP32-S3 + SX1262), Meshtastic 2.7.15, node `!8debe7d0`, named "Starlab Mesh" / SLM1 (renamed 2026-12-04 from a name that identified Tommy's house), US LongFast
+on the default public channel, client role (relays everything, `rebroadcast_mode ALL`). On observatory it is USB
+serial `44BD8DEBE7D0` (303a:1001), found on 2026-12-04 at `/dev/serial/by-id/usb-Espressif_Systems_MESHNOLOGY_W10_...
+_44BD8DEBE7D0-if00`, hub path `pci-0000:83:00.0-usb-0:3:1.0` (the Renesas PCIe USB card, port 3, not the Plugable hub;
+the by-id name and the udev rule follow it to any port).
+
+- `udev/61-starlab-meshnode.rules`: `/dev/starlab-meshnode`, `ID_MM_DEVICE_IGNORE=1` (ModemManager never probes it),
+  dialout 0660, and `starlab-meshnode-replug.service` after a replug (restarts BlueWatch, stop -> clear monitors ->
+  start, only if the device number changed).
+- `bluewatch.service`: still `PrivateDevices=yes` and `DevicePolicy=closed`; `BindPaths=-/dev/starlab-meshnode` and
+  `DeviceAllow=/dev/starlab-meshnode rw` are the only additions, plus `SupplementaryGroups=dialout`. Network unchanged
+  (loopback only): the node is on USB. No Starlab process opens serial ports (Pirate-watch power-cycles only its own
+  SDR's Plugable port, looked up by serial).
+- `meshtastic` 2.7.11 (GPL-3.0) and its wheels are in `requirements.lock`, hash-checked against PyPI.
+- Node connection > Meshtastic = `/dev/starlab-meshnode` (setup step 8, through BlueWatch's API with the key).
+
+**What the buttons send** (Meshtastic node; each is one packet from `!8debe7d0`, and the node's own firmware also sends
+its NodeInfo every 3 h and its position every 15 min, and relays others' packets, whatever BlueWatch does):
+
+| Button | On air |
+|---|---|
+| Send | your text on the public LongFast channel (default key, readable by anyone), hop limit 3 |
+| Trace | a traceroute request to the chosen node (want-response); each relay adds itself and its SNR |
+| Position | a request for the chosen node's position; it answers with its own |
+| Telemetry | a request for the chosen node's device metrics (battery, voltage, channel use) |
+| Send advert, Who hears me | MeshCore only: nothing to send with a Meshtastic node (the page says there's no MeshCore node) |
+
+**Only through Tommy's login.** BlueWatch (fork `starlab_gate.py`) refuses POST `/api/mesh/send`, `/api/mesh/advert`,
+`/api/mesh2/ask`, `/api/mesh2/discover`, `/api/mesh/settings` and `/api/mesh/config` with 403 unless `X-Starlab-Gate`
+carries the key in `/etc/bluewatch/gate.secret` (root 0600, made by setup). Both bluewatch.service and the gate get
+it with `LoadCredential`. The gate adds it only after its own checks (allowed tailnet login, Starlab session,
+same-origin write) and strips any copy a client sent. So a local process on 127.0.0.1:8755 can't transmit or repoint
+the node, and nobody but Tommy's login through https:8445 can. check-bluewatch.sh sections 3 and 9 prove it.
 
 ## Notes
 

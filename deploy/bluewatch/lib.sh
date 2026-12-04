@@ -65,6 +65,13 @@ monitor_counts() {
     $1 == "bluewatch_passive_monitors_active" {a = $2} $1 == "bluewatch_passive_monitors_expected" {e = $2}
     END {if (e != "") printf "%d %d\n", a, e}'
 }
+# Tommy's Meshnology W10 (Meshtastic node !8debe7d0) on USB, the one device bluewatch.service may open
+MESHNODE=/dev/starlab-meshnode
+MESHNODE_ID="303a:1001 44BD8DEBE7D0"     # vid:pid serial
+MESHNODE_RULES=/etc/udev/rules.d/61-starlab-meshnode.rules
+MESHNODE_REPLUG=/usr/local/libexec/starlab-meshnode-replug
+MESHNODE_REPLUG_UNIT=/etc/systemd/system/starlab-meshnode-replug.service
+GATE_SECRET=/etc/bluewatch/gate.secret  # the login gate's transmit key (root 0600; both units get it as a credential)
 GATE_LOGINS=/etc/starlab/bluewatch-gate.toml
 GATE_SOCK=/run/starlab-bluewatch-gate/gate.sock
 DEFAULT_LOGIN=tommy@takeoffmonkey.com      # the only tailnet login allowed through the :8445 gate (Tommy, 2026-12-03)

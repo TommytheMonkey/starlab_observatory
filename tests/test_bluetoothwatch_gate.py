@@ -20,6 +20,7 @@ from aobs.bluetoothwatch import gate
 KEY = b"k" * 32
 ME = "tommy@takeoffmonkey.com"
 LOGINS = (ME,)
+SECRET = "g" * 48
 
 
 def signer(purpose, exp):
@@ -77,7 +78,7 @@ def stack():
     up = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
     threading.Thread(target=up.serve_forever, daemon=True).start()
     port = free_port()
-    app = gate.build_app(signer, LOGINS, f"http://127.0.0.1:{up.server_address[1]}")
+    app = gate.build_app(signer, LOGINS, f"http://127.0.0.1:{up.server_address[1]}", gate_secret=SECRET)
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     threading.Thread(target=server.run, daemon=True).start()
     for _ in range(100):
@@ -252,3 +253,29 @@ def test_socket_is_private(tmp_path):
         sock.close()
     sock = gate.bind_private(str(tmp_path / "gate.sock"))      # a stale socket from the last run is replaced
     sock.close()
+
+
+def test_mesh_send_through_the_gate_carries_the_transmit_key(stack):
+    h = {"Cookie": cookie(), "Content-Type": "application/json", "Origin": stack, "X-Starlab-Gate": "forged" * 8}
+    st, _, _ = call(stack, "/api/mesh/send", "POST", h, b'{"text": "hi"}')
+    assert st == 200
+    sent = {k.lower(): v for k, v in Upstream.seen[-1]["headers"].items()}
+    assert sent["x-starlab-gate"] == SECRET                     # the gate's, never the client's copy
+
+
+def test_refused_requests_never_carry_the_key_anywhere(stack):
+    h = {"Cookie": cookie(), "Content-Type": "application/json"}
+    for login, headers in (("konur@example.com", {**h, "Origin": stack}), (ME, {"Origin": stack}),
+                           (ME, {**h, "Origin": "https://evil.example"})):
+        st, hdrs, body = call(stack, "/api/mesh/send", "POST", headers, b"{}", login=login)
+        assert st in (401, 403) and SECRET.encode() not in body and SECRET not in str(dict(hdrs))
+    assert Upstream.seen == []
+
+
+def test_gate_secret_from_credentials(tmp_path, monkeypatch):
+    (tmp_path / gate.GATE_CREDENTIAL).write_text(SECRET + "\n")
+    monkeypatch.setenv("CREDENTIALS_DIRECTORY", str(tmp_path))
+    assert gate.load_gate_secret() == SECRET
+    (tmp_path / "short").write_text("abc")
+    assert gate.load_gate_secret(str(tmp_path / "short")) is None
+    assert gate.load_gate_secret(str(tmp_path / "missing")) is None

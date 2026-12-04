@@ -11,6 +11,8 @@ After=network.target bluewatch.service
 [Service]
 User=starlab
 Group=starlab
+# BlueWatch's transmit key (the same file bluewatch.service gets): added to requests that passed every check
+LoadCredential=bluewatch-gate-secret:/etc/bluewatch/gate.secret
 ExecStart=/opt/starlab/venv/bin/python -m aobs.bluetoothwatch.gate --listen unix:/run/starlab-bluewatch-gate/gate.sock --logins /etc/starlab/bluewatch-gate.toml --upstream http://127.0.0.1:8755 --config /etc/starlab/starlab.toml
 RuntimeDirectory=starlab-bluewatch-gate
 RuntimeDirectoryMode=0700

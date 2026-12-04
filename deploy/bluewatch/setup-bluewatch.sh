@@ -22,6 +22,11 @@
 #      group (read-only database access; takes effect at the next starlab.service restart, which this never does),
 #      /etc/starlab/bluewatch-gate.toml (the tailnet logins allowed through the gate), and
 #      starlab-bluewatch-gate.service (login gate on a Unix socket, published by Serve as https:8445)
+#   4b. the Meshtastic node (Tommy's W10, USB serial 44BD8DEBE7D0): udev rule 61-starlab-meshnode.rules
+#      (/dev/starlab-meshnode, ModemManager ignores it, dialout) and the replug helper; bluewatch.service binds in
+#      that one node (BindPaths/DeviceAllow). /etc/bluewatch/gate.secret (root 0600, made once in step 3): the
+#      transmit key that both bluewatch.service and the gate get, so sending works only through the gate
+#   8. Node connection > Meshtastic = /dev/starlab-meshnode (through BlueWatch's API with the key)
 #
 # --allow-login L  tailnet login allowed through the :8445 gate (repeatable; default: the logins already in
 #                  /etc/starlab/bluewatch-gate.toml, else tommy@takeoffmonkey.com)
@@ -84,6 +89,10 @@ if [ "$MODE" = remove ]; then
     run rm -f "$GATE_UNIT" "$GATE_LOGINS"
     say "also remove the Serve route: sudo tailscale serve --https=8445 off"
   fi
+  if [ -f "$MESHNODE_RULES" ] || [ -f "$MESHNODE_REPLUG_UNIT" ]; then
+    act "remove the Meshtastic node's udev rule and replug unit"
+    run rm -f "$MESHNODE_RULES" "$MESHNODE_REPLUG" "$MESHNODE_REPLUG_UNIT"; run udevadm control --reload
+  fi
   if [ -f "$GROUP_DROPIN" ]; then
     act "remove $GROUP_DROPIN (starlab.service keeps the group until its next restart)"; run rm -f "$GROUP_DROPIN"
   fi
@@ -143,9 +152,13 @@ else
       -r "$HERE/requirements.lock"
     "$VENV/bin/pip" install -q --disable-pip-version-check --no-deps --no-build-isolation "$VENV.src"
     rm -rf --one-file-system "$VENV.src"
-    "$VENV/bin/python" -I -c 'import bluewatch.daemon, bluewatch.passive' || die "the new venv does not import"
+    "$VENV/bin/python" -I -c 'import bluewatch.daemon, bluewatch.passive, meshtastic.serial_interface' || die "the new venv does not import"
     printf '%s\n' "$STAMP" > "$VENV/STARLAB-VERSION"
   fi
+fi
+if [ -s "$GATE_SECRET" ]; then ok "$GATE_SECRET (the gate's transmit key)"
+else act "create $GATE_SECRET (the gate's transmit key, root only)"
+  [ "$DRY_RUN" = 1 ] || { umask 077; head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$GATE_SECRET"; chmod 600 "$GATE_SECRET"; chown root:root "$GATE_SECRET"; }
 fi
 CUR=$(readlink /opt/bluewatch/venv 2>/dev/null || true)
 CHANGED=0
@@ -170,6 +183,24 @@ else
     monitor_api || die "bluetoothd restarted but AdvertisementMonitorManager1 is still missing"
     ok "AdvertisementMonitorManager1 available"
   fi
+fi
+
+# ---------------------------------------------------------------- 4b. the Meshtastic node (W10) on USB
+put_file "$MESHNODE_RULES" 644 root:root < "$HERE/udev/61-starlab-meshnode.rules"
+ensure_dir "$(dirname "$MESHNODE_REPLUG")" 755 root:root
+put_file "$MESHNODE_REPLUG" 755 root:root < "$HERE/meshnode_replug.sh"
+put_file "$MESHNODE_REPLUG_UNIT" 644 root:root < "$HERE/systemd/starlab-meshnode-replug.service"
+if [ "$DRY_RUN" != 1 ]; then
+  udevadm control --reload
+  for t in /sys/class/tty/ttyACM*; do
+    [ -e "$t" ] && udevadm trigger --action=change "$t" 2>/dev/null || true     # change: no replug unit runs
+  done
+  udevadm settle -t 10 || true
+  if [ -e "$MESHNODE" ]; then
+    ok "$MESHNODE -> $(readlink -f "$MESHNODE") ($(udevadm info -q property -n "$MESHNODE" | grep -c '^ID_MM_DEVICE_IGNORE=1') ModemManager-ignore flag)"
+    holders=$(fuser "$(readlink -f "$MESHNODE")" 2>/dev/null | xargs -r ps -o pid=,user=,comm= -p 2>/dev/null || true)
+    [ -z "$holders" ] || warn "something else has the node open: $holders"
+  else warn "$MESHNODE missing: is the W10 plugged in (USB serial 44BD8DEBE7D0)? BlueWatch starts without it"; fi
 fi
 
 # ---------------------------------------------------------------- 5. service
@@ -262,4 +293,16 @@ if /opt/starlab/venv/bin/python -c 'import aobs.bluetoothwatch.gate, aobs.web.bl
 else
   say "B2 skipped: production Starlab has no aobs.bluetoothwatch yet (deploy Starlab with it, then re-run this)"
 fi
+
+# ---------------------------------------------------------------- 8. Meshtastic node -> Mesh page (Node connection)
+if [ "$DRY_RUN" = 1 ]; then say "dry run: would set Node connection > Meshtastic to $MESHNODE"
+elif [ -e "$MESHNODE" ]; then
+  python3 -I "$HERE/mesh_settings.py" --gate-secret "$GATE_SECRET" --meshtastic "$MESHNODE" | sed 's/^/        /' \
+    || warn "could not set BlueWatch's Meshtastic node (is bluewatch.service up?)"
+  for _ in $(seq 30); do
+    st=$(curl -s -m 3 http://127.0.0.1:8755/api/lora-feed | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["status"].get("meshtastic",""))' 2>/dev/null || true)
+    case "$st" in off|""|*retrying*|connecting*) sleep 2 ;; *) break ;; esac
+  done
+  say "BlueWatch Mesh, Meshtastic node: ${st:-no answer}"
+else say "Meshtastic node skipped: $MESHNODE not there (plug the W10 in and re-run)"; fi
 say "done. Next: sudo $HERE/check-bluewatch.sh"

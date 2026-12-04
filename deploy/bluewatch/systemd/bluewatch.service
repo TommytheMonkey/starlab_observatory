@@ -5,7 +5,11 @@
 # The fork already never transmits, connects, looks anything up online or touches an SDR; this unit makes the
 # kernel enforce the same:
 #   no capabilities at all      BLE goes through bluetoothd over D-Bus; classic inquiry (raw HCI) is gone
-#   PrivateDevices/DevicePolicy no /dev/bus/usb, so no SDR (or any other USB device) can be opened
+#   PrivateDevices/DevicePolicy no /dev/bus/usb, so no SDR (or any other USB device) can be opened, except:
+#   BindPaths/DeviceAllow       the one Meshtastic node, Tommy's W10 (/dev/starlab-meshnode from
+#                               61-starlab-meshnode.rules), for the Mesh page; dialout for its 0660 mode
+#   LoadCredential              the login gate's transmit key: Send, Trace/Position/Telemetry and mesh settings
+#                               only with it (fork starlab_gate.py), so only through the gate, never from loopback
 #   IPAddressDeny=any           nothing but loopback, in or out: no MAC leaves the house, nothing on the
 #   IPAddressAllow=localhost    tailnet or LAN can reach 8755/9199, and Starlab still can
 #
@@ -22,6 +26,8 @@ BindsTo=bluetooth.service
 Type=simple
 User=bluewatch
 Group=bluewatch
+SupplementaryGroups=dialout
+LoadCredential=bluewatch-gate-secret:/etc/bluewatch/gate.secret
 ExecStart=/opt/bluewatch/venv/bin/bluewatch --adapter hci0 --port 8755 --metrics-port 9199
 Environment=BLUEWATCH_DATA_DIR=/var/lib/bluewatch
 Environment=BLUEWATCH_HOST=127.0.0.1
@@ -60,9 +66,11 @@ SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM
 
-# Devices
+# Devices: none but the Meshtastic node ("-": BlueWatch still starts without it; the replug unit restarts it)
 PrivateDevices=yes
 DevicePolicy=closed
+BindPaths=-/dev/starlab-meshnode
+DeviceAllow=/dev/starlab-meshnode rw
 
 # Files
 ProtectSystem=strict

@@ -6,7 +6,9 @@
 #
 #  1. sandbox      systemd properties of the unit (no capabilities, PrivateDevices, IPAddressDeny, ...)
 #  2. listeners    only 127.0.0.1:8755 and 127.0.0.1:9199; the LAN and tailnet addresses don't answer
-#  3. devices      the unit's /dev has no USB bus, serial or hidraw nodes (so no SDR)
+#  3. devices      exactly one USB device: the W10 Meshtastic node as /dev/starlab-meshnode (same device number as
+#                  on the host); no /dev/bus/usb, no other serial/hidraw node; the unit's cgroup gets EPERM opening
+#                  every other USB-backed node on the machine (SDRs, keyboard), even with dialout
 #  4. network      a process in the unit's cgroup, as user bluewatch, reaches 127.0.0.1:8755 but not
 #                  the internet, the LAN or the tailnet (the same requests outside it work)
 #  5. btmon        HCI trace for N seconds (default 600) from a fresh start of bluewatch: it must set up a
@@ -18,6 +20,8 @@
 #                  paired devices and audio sinks compared before/after
 #  8. bluetoothd   did not crash during the window, and refused none of BlueWatch's monitors (a monitor
 #                  over 7 patterns crashes bluetoothd 5.85: this caught it on 2026-12-03)
+#  9. mesh node    the W10: ModemManager ignores it, only BlueWatch has it open, the Mesh page shows it connected;
+#                  Send/Trace/settings straight to 127.0.0.1:8755 refused without the gate's key (nothing sent)
 # Results (trace, report) go to /var/tmp/bluewatch-check-<time>/, readable by tommy.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -107,12 +111,38 @@ if systemctl is-active -q starlab-bluewatch-gate.service; then      # B2 login g
 else say "login gate not installed yet (B2): skipped its checks"; fi
 
 # ---------------------------------------------------------------- 3. devices
+# Exactly one USB-backed device: Tommy's W10 (Meshtastic node) as /dev/starlab-meshnode. Nothing else is visible in
+# the unit's /dev, and its cgroup may open nothing else even where the file mode would let it.
 DEVS=$({ /usr/bin/nsenter -t "$PID" -m -- ls -R /dev 2>&1 || true; } | tr '\n' ' ')
 echo "$DEVS" > "$OUT/unit-dev.txt"
 if /usr/bin/nsenter -t "$PID" -m -- test -e /dev/bus/usb; then fail "the unit can see /dev/bus/usb"
 else pass "no /dev/bus/usb in the unit"; fi
-if grep -qE 'ttyUSB|ttyACM|hidraw|swradio' <<<"$DEVS"; then fail "USB-backed nodes visible: $DEVS"
-else pass "no ttyUSB/ttyACM/hidraw/swradio nodes in the unit"; fi
+others=$(/usr/bin/nsenter -t "$PID" -m -- sh -c 'ls -1 /dev | grep -E "^(tty(USB|ACM)|hidraw|swradio|ttyS[0-9]|serial|bus)"' 2>/dev/null | tr '\n' ' ' || true)
+[ -z "$others" ] && pass "no other USB, serial, hidraw or radio nodes in the unit" || fail "other device nodes in the unit: $others"
+host_rdev=$(stat -L -c '%t:%T' "$MESHNODE" 2>/dev/null || echo none)
+unit_rdev=$(/usr/bin/nsenter -t "$PID" -m -- stat -c '%t:%T' "$MESHNODE" 2>/dev/null || echo none)
+if [ "$host_rdev" = none ]; then fail "the W10 is not plugged in ($MESHNODE missing on the host)"
+elif [ "$unit_rdev" = "$host_rdev" ]; then pass "the unit has exactly the W10: $MESHNODE ($(readlink -f "$MESHNODE"), $unit_rdev)"
+else fail "the unit's $MESHNODE is $unit_rdev, the W10 is $host_rdev (replug: starlab-meshnode-replug.service)"; fi
+da=$(systemctl show -p DeviceAllow --value bluewatch.service | tr ' ' '\n' | grep '^/' | grep -vxE '/dev/(null|zero|full|random|urandom|tty|ptmx|pts/ptmx)' | sort -u | tr '\n' ' ')
+[ "$da" = "$MESHNODE " ] && pass "DeviceAllow: only $MESHNODE besides the pseudo devices" || fail "DeviceAllow lists: ${da:-nothing}"
+in_unit_dialout() {   # like in_unit, with dialout, so a refusal below is the cgroup's and not the file mode's
+  local cg; cg=$(systemctl show -p ControlGroup --value bluewatch.service)
+  sh -c 'cg=$0 gid=$1; shift; echo $$ > "/sys/fs/cgroup$cg/cgroup.procs" && exec setpriv --reuid=bluewatch --regid=bluewatch --groups="$gid" --no-new-privs "$@"' \
+    "$cg" "$(getent group dialout | cut -d: -f3)" "$@"
+}
+w10=$(readlink -f "$MESHNODE" 2>/dev/null || true); refused=0; opened=""
+for d in /dev/ttyACM* /dev/ttyUSB* /dev/hidraw* /dev/bus/usb/*/*; do
+  [ -e "$d" ] && [ "$d" != "$w10" ] || continue
+  r=$(in_unit_dialout /usr/bin/python3 -I -c 'import errno, os, sys
+try:
+    os.close(os.open(sys.argv[1], os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)); print("opened")
+except OSError as e:
+    print(errno.errorcode.get(e.errno, e.errno))' "$d" 2>&1 || true)
+  case "$r" in EPERM) refused=$((refused + 1)) ;; *) opened+="$d($r) " ;; esac
+done
+[ -z "$opened" ] && pass "the unit's cgroup may open no other USB device ($refused refused with EPERM)" \
+                 || fail "the unit's cgroup could open, or got no EPERM for: $opened"
 
 # ---------------------------------------------------------------- 4. network
 code=$(in_unit curl -s -o /dev/null -m 5 -w '%{http_code}' http://127.0.0.1:8755/ || true)
@@ -201,6 +231,36 @@ else fail "bluetoothd crashed during the check ($crashes journal lines, $autores
 refused=$(grep -c 'Failed to Add Adv Patterns Monitor' "$OUT/journal-bluetooth.txt" || true)
 [ "$refused" = 0 ] && pass "bluetoothd accepted every passive monitor" \
                    || fail "bluetoothd refused $refused passive monitor(s): see journal-bluetooth.txt"
+
+# ---------------------------------------------------------------- 9. Meshtastic node (W10) and the transmit lock
+if [ -e "$MESHNODE" ]; then
+  dev=$(readlink -f "$MESHNODE"); props=$(udevadm info -q property -n "$dev")
+  id="$(grep -oP '^ID_VENDOR_ID=\K.*' <<<"$props"):$(grep -oP '^ID_MODEL_ID=\K.*' <<<"$props") $(grep -oP '^ID_SERIAL_SHORT=\K.*' <<<"$props")"
+  [ "$id" = "$MESHNODE_ID" ] && pass "$MESHNODE is the W10 ($id)" || fail "$MESHNODE is $id, not the W10 ($MESHNODE_ID)"
+  grep -qx 'ID_MM_DEVICE_IGNORE=1' <<<"$props" && pass "ModemManager ignores the W10" || fail "ModemManager may probe the W10 (no ID_MM_DEVICE_IGNORE)"
+  bwcg=$(systemctl show -p ControlGroup --value bluewatch.service); strangers=""
+  for p in $(fuser "$dev" 2>/dev/null); do
+    grep -q "^0::$bwcg\$" "/proc/$p/cgroup" 2>/dev/null || strangers+="$p($(ps -o user=,comm= -p "$p" | tr -s ' ' /)) "
+  done
+  [ -z "$strangers" ] && pass "only bluewatch.service has the W10 open" || fail "other processes have the W10 open: $strangers"
+fi
+st=$(curl -s -m 5 http://127.0.0.1:8755/api/lora-feed | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["status"].get("meshtastic",""))' 2>/dev/null || true)
+case "$st" in connected*) pass "BlueWatch Mesh, Meshtastic node: $st" ;;
+              *) fail "BlueWatch Mesh, Meshtastic node: '${st:-no answer}' (setup-bluewatch.sh step 8)" ;; esac
+# Bodies BlueWatch refuses anyway (no text, unknown node and request, the invalid target "tcp:"), so nothing goes on
+# air and no setting changes even if the lock were missing.
+for route in /api/mesh/send /api/mesh2/ask /api/mesh2/discover /api/mesh/advert /api/mesh/settings /api/mesh/config; do
+  for h in "" "X-Starlab-Gate: forged-forged-forged-forged-forged-forged"; do
+    code=$(curl -s -o /dev/null -m 5 -w '%{http_code}' -X POST -H 'Content-Type: application/json' ${h:+-H "$h"} \
+           --data '{"text": "", "node": "!00000000", "what": "none", "meshtastic": "tcp:"}' "http://127.0.0.1:8755$route" || true)
+    [ "$code" = 403 ] || { fail "POST $route on 127.0.0.1:8755 ${h:+with a forged key }gave $code, not 403"; continue 2; }
+  done
+  pass "POST $route on 127.0.0.1:8755 without the gate's key: 403"
+done
+grep -q '^LoadCredential=.*bluewatch-gate-secret' <(systemctl cat starlab-bluewatch-gate.service 2>/dev/null) \
+  && pass "the gate holds the transmit key (LoadCredential)" || fail "the gate unit has no LoadCredential for the transmit key"
+[ "$(stat -c '%a %U' "$GATE_SECRET" 2>/dev/null)" = "600 root" ] && pass "$GATE_SECRET is root-only (600)" \
+  || fail "$GATE_SECRET: $(stat -c '%a %U' "$GATE_SECRET" 2>&1)"
 
 trap - ERR
 summary

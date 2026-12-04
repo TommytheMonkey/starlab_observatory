@@ -1,0 +1,8 @@
+# Starlab BlueWatch: started by udev (61-starlab-meshnode.rules) when the W10 appears; see meshnode_replug.sh.
+[Unit]
+Description=Starlab: give BlueWatch the Meshtastic node again after a replug
+After=bluewatch.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/starlab-meshnode-replug

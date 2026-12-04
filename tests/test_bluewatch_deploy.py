@@ -42,8 +42,14 @@ def test_unit_sandbox(key, value):
 def test_unit_has_no_capabilities_device_or_network_escape_hatch():
     assert "CAP_" not in UNIT
     assert "AF_BLUETOOTH" not in UNIT and "AF_NETLINK" not in UNIT
-    assert "DeviceAllow" not in UNIT and "BindPaths" not in UNIT
+    # the one device: Tommy's W10 Meshtastic node, by the udev name only (2026-12-04)
+    assert U["DeviceAllow"] == ["/dev/starlab-meshnode rw"] and U["BindPaths"] == ["-/dev/starlab-meshnode"]
+    assert U["PrivateDevices"] == ["yes"] and U["DevicePolicy"] == ["closed"]
+    assert U["SupplementaryGroups"] == ["dialout"]
+    assert "ttyACM" not in UNIT.split("[Service]")[1] and "/dev/bus/usb" not in UNIT.split("[Service]")[1]
     assert not any(k.startswith("IPAddressAllow") and v != ["localhost"] for k, v in U.items())
+    assert U["IPAddressDeny"] == ["any"]
+    assert U["LoadCredential"] == ["bluewatch-gate-secret:/etc/bluewatch/gate.secret"]
 
 
 def test_unit_listens_on_loopback_on_the_b0_ports():
@@ -73,7 +79,8 @@ def test_lock_is_fully_hashed_and_leaves_out_online_lookups():
     assert len(reqs) >= 15
     names = {n for n, _ in reqs}
     assert "bleak" in names and "aiohttp" in names
-    assert not names & {"mac-vendor-lookup", "zeroconf", "meshtastic", "meshcore", "requests"}
+    assert not names & {"mac-vendor-lookup", "zeroconf", "meshcore"}
+    assert "meshtastic" in names and "pyserial" in names     # the W10 (Node connection), 2026-12-04
     blocks = re.split(r"\n(?=[a-z])", text.split("\n\n", 1)[1].strip())
     assert all("--hash=sha256:" in b for b in blocks)
 

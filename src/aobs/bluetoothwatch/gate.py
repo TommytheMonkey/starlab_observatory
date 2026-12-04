@@ -16,7 +16,12 @@ https:8445, and it forwards to BlueWatch on 127.0.0.1:8755 only when both hold:
   can't send Starlab's X-AOBS-RF header, so this is the cross-site guard here, next to the SameSite=Strict cookie.
 - **Never forwarded:** /api/site/v1/ and /api/ears/v1/ (BlueWatch's machine-to-machine APIs) and /api/auth/
   (BlueWatch's own login; off, and its setup endpoint would let anyone set a password).
-- **Stripped before BlueWatch sees the request:** Starlab's session cookie and any Authorization header.
+- **Stripped before BlueWatch sees the request:** Starlab's session cookie, any Authorization header and any
+  X-Starlab-Gate a client sent.
+- **Transmit key:** after all the checks above, X-Starlab-Gate is set to the secret from --gate-secret (systemd
+  LoadCredential bluewatch-gate-secret, the same file BlueWatch gets). The Starlab fork refuses the mesh transmit
+  and mesh settings routes without it (bluewatch/starlab_gate.py), so a local process posting to 127.0.0.1:8755
+  can't send through the mesh node; only an allowed, signed-in login through this gate can.
 
     python -m aobs.bluetoothwatch.gate [--listen unix:/run/starlab-bluewatch-gate/gate.sock]
         [--logins /etc/starlab/bluewatch-gate.toml] [--upstream http://127.0.0.1:8755]
@@ -48,6 +53,8 @@ DEFAULT_LOGINS = "/etc/starlab/bluewatch-gate.toml"
 LOGIN_HEADER = "tailscale-user-login"
 DEFAULT_UPSTREAM = "http://127.0.0.1:8755"
 BLOCKED_PREFIXES = ("/api/site/v1/", "/api/ears/v1/", "/api/auth/")
+GATE_HEADER = "x-starlab-gate"
+GATE_CREDENTIAL = "bluewatch-gate-secret"
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer",
        "transfer-encoding", "upgrade", "host", "content-length"}
@@ -102,7 +109,7 @@ def strip_cookie(header: str) -> str:
 
 def build_app(signer: Callable[[str, int], str], allowed_logins: tuple[str, ...] | list[str],
               upstream: str = DEFAULT_UPSTREAM, origin: str | None = None,
-              connect: Callable[..., Any] | None = None) -> Starlette:
+              connect: Callable[..., Any] | None = None, gate_secret: str | None = None) -> Starlette:
     allowed = frozenset(x.strip() for x in allowed_logins if x.strip())
     if not allowed:
         raise ValueError("allowed_logins is empty")
@@ -128,12 +135,15 @@ def build_app(signer: Callable[[str, int], str], allowed_logins: tuple[str, ...]
             return JSONResponse({"error": "cross-origin write refused"}, status_code=403, headers=EXTRA_HEADERS)
 
         headers = {k: v for k, v in request.headers.items()
-                   if k.lower() not in HOP and k.lower() != "authorization" and not k.lower().startswith("tailscale-")}
+                   if k.lower() not in HOP and k.lower() not in ("authorization", GATE_HEADER)
+                   and not k.lower().startswith("tailscale-")}
         if "cookie" in headers:
             headers["cookie"] = strip_cookie(headers["cookie"])
             if not headers["cookie"]:
                 del headers["cookie"]
         headers["X-Forwarded-For"] = request.client.host if request.client else ""
+        if gate_secret:
+            headers["X-Starlab-Gate"] = gate_secret
         body = await request.body()
         target = path + (f"?{request.url.query}" if request.url.query else "")
 
@@ -169,6 +179,17 @@ def build_app(signer: Callable[[str, int], str], allowed_logins: tuple[str, ...]
     return Starlette(routes=[Route("/{path:path}", gate, methods=methods)])
 
 
+def load_gate_secret(path: str | None = None) -> str | None:
+    import os
+    if not path and os.environ.get("CREDENTIALS_DIRECTORY"):
+        path = os.path.join(os.environ["CREDENTIALS_DIRECTORY"], GATE_CREDENTIAL)
+    try:
+        s = open(path, encoding="ascii").read().strip() if path else ""
+    except (OSError, UnicodeDecodeError):
+        return None
+    return s if len(s) >= 32 and s.isprintable() else None
+
+
 def config_signer(config: Any) -> Callable[[str, int], str]:
     from ..web.auth import sign
     return lambda purpose, exp: sign(config, purpose, exp)
@@ -181,6 +202,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--upstream", default=DEFAULT_UPSTREAM)
     ap.add_argument("--config")
     ap.add_argument("--origin", help="the only Origin accepted for writes (default: the address the browser used)")
+    ap.add_argument("--gate-secret", help="file with BlueWatch's transmit key (default: the systemd credential "
+                                          f"{GATE_CREDENTIAL}, if any)")
     args = ap.parse_args(argv)
     if not args.listen.startswith("unix:/"):
         ap.error("the gate listens on a Unix socket only (unix:/path): on a TCP port any local process could forge "
@@ -192,7 +215,10 @@ def main(argv: list[str] | None = None) -> None:
     import uvicorn
     from ..config import load_config
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
-    app = build_app(config_signer(load_config(args.config)), logins, args.upstream, args.origin)
+    secret = load_gate_secret(args.gate_secret)
+    if not secret:
+        LOG.warning("no BlueWatch transmit key: sending through the mesh node stays locked")
+    app = build_app(config_signer(load_config(args.config)), logins, args.upstream, args.origin, gate_secret=secret)
     LOG.info("allowed tailnet logins: %s", ", ".join(logins))
     sock = bind_private(args.listen[len("unix:"):])
     uvicorn.run(app, fd=sock.fileno(), log_level="warning", proxy_headers=False, server_header=False)

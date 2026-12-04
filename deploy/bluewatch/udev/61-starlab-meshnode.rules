@@ -1,0 +1,11 @@
+# Starlab BlueWatch: Tommy's Meshnology W10 (ESP32-S3, Meshtastic node !8debe7d0, USB serial 44BD8DEBE7D0) for
+# BlueWatch's Mesh page. Installed by deploy/bluewatch/setup-bluewatch.sh as /etc/udev/rules.d/61-starlab-meshnode.rules.
+#   /dev/starlab-meshnode  the one name bluewatch.service binds in (BindPaths/DeviceAllow); nothing else may open it
+#   ID_MM_DEVICE_IGNORE    ModemManager never probes it with AT commands
+#   dialout 0660           as before; bluewatch gets dialout as a supplementary group
+#   SYSTEMD_WANTS          after a replug, starlab-meshnode-replug.service restarts BlueWatch if the node's device
+#                          number changed (its sandbox holds the old one)
+ACTION=="remove", GOTO="starlab_meshnode_end"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="303a", ATTR{idProduct}=="1001", ATTR{serial}=="44BD8DEBE7D0", ENV{ID_MM_DEVICE_IGNORE}="1"
+SUBSYSTEM=="tty", KERNEL=="ttyACM*", ATTRS{idVendor}=="303a", ATTRS{idProduct}=="1001", ATTRS{serial}=="44BD8DEBE7D0", ENV{ID_MM_DEVICE_IGNORE}="1", SYMLINK+="starlab-meshnode", GROUP="dialout", MODE="0660", TAG+="systemd", ENV{SYSTEMD_WANTS}+="starlab-meshnode-replug.service"
+LABEL="starlab_meshnode_end"
