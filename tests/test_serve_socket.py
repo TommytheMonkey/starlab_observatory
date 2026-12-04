@@ -68,6 +68,7 @@ def both(env, rf):  # noqa: F811
         conn.close()
         return r.status, (json.loads(raw) if r.getheader("content-type", "").startswith("application/json") else raw)
 
+    call.port = port  # type: ignore[attr-defined]
     yield call, path
     server.should_exit = True
     time.sleep(0.2)
@@ -97,11 +98,14 @@ def test_links_built_behind_serve_use_its_public_name_and_https(both):
     assert code == 200 and body["url"].startswith("https://observatory.example.ts.net/rf/login/")
 
 
-def test_station_enrollment_needs_no_login(both):
+def test_station_enrollment_needs_the_tailnet_login_but_not_the_sign_in(both):
     call, _ = both
-    assert call("serve", "/node/install.sh")[0] == 200
-    assert call("serve", "/node/enroll?code=nope")[0] == 400               # the code is the check
-    assert call("serve", "/node/other")[0] == 403                          # only those paths
+    for path in ("/node/install.sh", "/node/enroll?code=nope"):
+        assert call("serve", path)[0] == 403                                       # no login: refused
+        assert call("serve", path, {"Tailscale-User-Login": "konur@example.com"})[0] == 403
+    who = {"Tailscale-User-Login": TOMMY}                                          # no cookie, no token:
+    assert call("serve", "/node/install.sh", who)[0] == 200                        # the Starlab sign-in is skipped
+    assert call("serve", "/node/enroll?code=nope", who)[0] == 400                  # and the one-time code is the check
 
 
 def test_on_tcp_the_login_header_counts_for_nothing(both):
@@ -109,6 +113,23 @@ def test_on_tcp_the_login_header_counts_for_nothing(both):
     code, body = call("tcp", "/v1/rf", {"Tailscale-User-Login": TOMMY})
     assert code == 401                                                    # still needs the cookie or the token
     assert call("tcp", "/v1/rf", {"Authorization": "Bearer t"})[0] == 200  # this computer's own processes
+
+
+def test_emergency_sign_in_through_an_ssh_tunnel_to_loopback(both):
+    """Tailscale down: ssh -L 8751:127.0.0.1:8751 observatory, then a link from
+    `starlab web-link --base-url http://127.0.0.1:8751` (here: the same signed link, from /v1/rf/link)."""
+    call, _ = both
+    code, body = call("tcp", "/v1/rf/link", {"Authorization": "Bearer t"})
+    link = body["url"]
+    assert code == 200 and link.startswith(f"http://127.0.0.1:{call.port}/rf/login/")
+    conn = http.client.HTTPConnection("127.0.0.1", call.port, timeout=10)
+    conn.request("GET", link.split(f":{call.port}", 1)[1])
+    r = conn.getresponse()
+    r.read()
+    cookie = r.getheader("set-cookie").split(";", 1)[0]
+    assert r.status == 303 and cookie.startswith("aobs_rf=")
+    assert call("tcp", "/v1/rf", {"Cookie": cookie})[0] == 200              # signed in, no tailnet login needed
+    assert call("serve", "/v1/rf", {"Cookie": cookie})[0] == 403            # the cookie alone never passes the socket
 
 
 def test_only_this_account_can_open_the_socket(both):

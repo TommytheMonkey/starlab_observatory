@@ -15,8 +15,9 @@ with one of `[web] allowed_logins`. Serve sets that header from the tailnet iden
 sent; tagged devices get none. It is trusted only on that socket: on a TCP port any local process could send its own
 (same rule as the Bluetooth watch's gate). With the socket in place `[broker] host` should be 127.0.0.1, which then
 serves only this computer's own processes (CLI, scripts, watches), with the session cookie or the broker token as
-before. Field-station enrollment (SERVE_OPEN_PATHS) needs no login: its one-time code is the credential, and a
-station may be a tagged device.
+before. No path is exempt: field-station enrollment (/node/install.sh, /node/enroll, /node/enrolled) skips only the
+Starlab sign-in (its one-time code is the credential), not the tailnet login, so a station enrolls from one of
+Tommy's own devices (not a tagged one).
 """
 
 from __future__ import annotations
@@ -81,7 +82,6 @@ def rules(config: Config) -> AccessRules:
 
 
 LOGIN_HEADER = "tailscale-user-login"
-SERVE_OPEN_PATHS = ("/node/install.sh", "/node/enroll", "/node/enrolled")
 LOGIN_REFUSED = ("Starlab only answers {allowed} on its tailnet address. This request came from {who}. Open Starlab "
                  "from a device signed in to Tailscale as {allowed}.")
 

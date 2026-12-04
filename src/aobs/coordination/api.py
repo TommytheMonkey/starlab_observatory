@@ -121,13 +121,13 @@ def _install_access_check(app: FastAPI, allowed: Any, serve: Any = None) -> None
     Tailscale Serve socket ([broker] serve_socket), tailnet logins outside [web] allowed_logins (web/access.py)."""
     from fastapi.responses import PlainTextResponse
 
-    from ..web.access import LOGIN_HEADER, REFUSED, SERVE_OPEN_PATHS
+    from ..web.access import LOGIN_HEADER, REFUSED
 
     @app.middleware("http")
     async def access_check(request: Request, call_next: Any) -> Any:
         if serve is not None and serve.via(request.scope):
             login = request.headers.get(LOGIN_HEADER, "").strip()
-            if request.url.path not in SERVE_OPEN_PATHS and not serve.allows(login):
+            if not serve.allows(login):
                 logging.getLogger("aobs.broker").warning("refused %s %s: tailnet login %r is not allowed",
                                                          request.method, request.url.path, login or None)
                 return PlainTextResponse(serve.refusal(login), status_code=403)

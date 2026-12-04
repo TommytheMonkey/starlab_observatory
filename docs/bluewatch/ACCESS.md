@@ -25,9 +25,9 @@ Serve already works from monkeybrain with the broker token (200, 0.2 s, checked 
 - `[broker] serve_socket = "/run/starlab/serve.sock"` (0600, starlab; `/run/starlab` 0700): Serve's only way in,
   `tailscale serve --bg --https=443 unix:/run/starlab/serve.sock`. Every request on it needs Serve's
   `Tailscale-User-Login` in `[web] allowed_logins` (`tommy@takeoffmonkey.com`), and then the usual sign-in. Other
-  logins and tagged devices get 403 with the reason, logged as `aobs.broker refused ...`. Exception:
-  `/node/install.sh`, `/node/enroll`, `/node/enrolled`, field-station enrollment, whose one-time code is the
-  credential (a station may be a tagged device).
+  logins and tagged devices get 403 with the reason, logged as `aobs.broker refused ...`. No path is exempt:
+  field-station enrollment (`/node/install.sh`, `/node/enroll`, `/node/enrolled`) needs the tailnet login too and
+  skips only the Starlab sign-in (its one-time code is the credential).
 - Links Starlab builds behind Serve (sign-in, downloads, station install command) use Serve's `X-Forwarded-Host` and
   https.
 - Upgrades keep it: `install.sh --upgrade` keeps whatever `host` the config has.
@@ -42,39 +42,58 @@ Serve already works from monkeybrain with the broker token (200, 0.2 s, checked 
 | Old LAN/tailnet-IP bookmarks and sessions (`http://observatory:8751`, `http://192.168.4.66:8751`) | no answer | use `https://observatory.tail3eac32.ts.net` (its session cookie stays valid) |
 | Monkeybrain over the LAN when Tailscale is down | no Starlab API (SSH over the LAN still works) | none; `ssh -L 8751:127.0.0.1:8751 observatory` gives a local way in. The ufw rule for monkeybrain → 8751 becomes dead (harmless; drop it some day) |
 | Docker containers | no 8751 (none run today) | a container that needs Starlab would need host networking |
-| Field stations | enrollment works through Serve, tagged or not; after that Starlab polls the station (outbound), unchanged | none |
+| Field stations | enrollment works through Serve from a station that is one of Tommy's devices; a tagged station gets 403. After that Starlab polls the station (outbound), unchanged | enroll stations logged in as Tommy, not tagged |
 | Other tailnet users (konur@, staff@, …) | 403 at Starlab even with a sign-in link or cookie | intended |
 | BlueWatch gate (:8445) | unchanged (already this design) | none |
 | Pirate watch control on `100.64.49.37:8752` | still open to the tailnet until step 6 | step 6 |
 
-## Steps (Tommy; quiet window for the Starlab restart)
+## Steps 2-5 in one quiet window (Tommy)
 
-0. Deploy Starlab `feature/bluewatch` (it has `serve_socket`): `sudo ~/starlab-bluewatch/deploy/upgrade-from-head.sh --ref feature/bluewatch`.
-1. **Brain to HTTPS** (before step 2). Installs brain `6448327`, which also carries the pushed-but-not-installed
-   `a1be516` and `03ed853` (live is `68765d5`):
-   - observatory: `~/starlab-brain/deploy/brain/push-to-monkeybrain.sh` (copies it as `~/starlab-brain-src/<version>/`).
-   - monkeybrain: `sed -i.bak-lockdown 's#^BROKER_URL=.*#BROKER_URL=https://observatory.tail3eac32.ts.net#' ~/.config/observatory/broker.env`
-   - monkeybrain: `sudo ~/starlab-brain-src/<version>/deploy/brain/setup-monkeybrain.sh` (copies the URL into the
-     brain's `broker.env`; the new code restarts link, heartbeat and alerts), then
-     `sudo ~/starlab-brain-src/<version>/deploy/brain/setup-brain.sh` (restarts brain-api). Watch
-     `journalctl -fu starlab-heartbeat` for a round or two.
-2. `sudo ~/starlab-bluewatch/deploy/access/lockdown-starlab.sh --dry-run`, then without `--dry-run`. Before restarting
-   it watches 8751 for 70 s and stops if any other computer still uses it directly. After the restart it checks
-   8751 is loopback-only, the socket is 0600, and that a request without the right login is refused while Tommy's
-   gets through. It rolls back by itself if any of that fails.
-3. `sudo tailscale serve --bg --https=443 unix:/run/starlab/serve.sock`
-4. `sudo ~/starlab-bluewatch/deploy/access/lockdown-starlab.sh --check` (Serve target, and a request through Serve from
-   observatory, a tommy@ device: 401 = through to sign-in).
-5. Sign in again only if needed: the HTTPS session cookie is unchanged.
-6. Pirate watch: in `~/.config/starlab/piratewatch.toml` set `control_host = "127.0.0.1"`, then
-   `~/starlab-bluewatch/deploy/restart-piratewatch.sh` in a quiet window. Starlab's proxy already uses 127.0.0.1.
-7. Tailnet policy below (admin console).
+Step 1 (Starlab `feature/bluewatch` + setup-bluewatch) comes first and separately. Brain version below = the
+directory `push-to-monkeybrain.sh` prints (`~/starlab-brain-src/<version>`). Each step: do, check, and the way back.
 
-Rollback: `sudo tailscale serve --bg --https=443 http://127.0.0.1:8751`, then
-`sudo ~/starlab-bluewatch/deploy/access/lockdown-starlab.sh --rollback` (restores the config backed up in
-`/var/lib/starlab-lockdown/`, removes the drop-in, restarts Starlab). The brain keeps working on HTTPS either way.
+**2. Brain to HTTPS** (no Starlab restart; the brain keeps working on the old address until 2c)
+
+| | Do | Check | Roll back |
+|---|---|---|---|
+| 2a | observatory: `~/starlab-brain/deploy/brain/push-to-monkeybrain.sh` | prints the version directory | nothing (a copy) |
+| 2b | monkeybrain: `sed -i.bak-lockdown 's#^BROKER_URL=.*#BROKER_URL=https://observatory.tail3eac32.ts.net#' ~/.config/observatory/broker.env` | `grep BROKER_URL ~/.config/observatory/broker.env` | `mv ~/.config/observatory/broker.env.bak-lockdown ~/.config/observatory/broker.env` |
+| 2c | monkeybrain: `sudo ~/starlab-brain-src/<version>/deploy/brain/setup-monkeybrain.sh`, then `sudo ~/starlab-brain-src/<version>/deploy/brain/setup-brain.sh` | `journalctl -u starlab-heartbeat -n 5`: broker ok on the https address; chat opens | 2b's `mv`, then the same two commands again (the new code works with the old URL; don't rerun the old release's `setup-brain.sh`: it writes `listen` twice, which a1be516 fixed) |
+
+**3. Starlab lockdown** (restarts Starlab; refuses while something records within 15 min)
+
+| | Do | Check | Roll back |
+|---|---|---|---|
+| 3a | `sudo ~/starlab-bluewatch/deploy/access/lockdown-starlab.sh --dry-run` | the config diff: host, serve_socket, allowed_logins | nothing changed |
+| 3b | `sudo ~/starlab-bluewatch/deploy/access/lockdown-starlab.sh` | ends with "locked down on its side"; it stops first if anything else still uses 8751 directly (the brain after 2c shouldn't) | rolls back by itself if its checks fail; otherwise `sudo ~/starlab-bluewatch/deploy/access/lockdown-starlab.sh --rollback` |
+
+Between 3b and 4 the HTTPS address still works, through `127.0.0.1:8751`, without the login check.
+
+**4. Serve to the socket**
+
+| | Do | Check | Roll back |
+|---|---|---|---|
+| 4a | `sudo tailscale serve --bg --https=443 unix:/run/starlab/serve.sock` | | `sudo tailscale serve --bg --https=443 http://127.0.0.1:8751` (works: Starlab still listens there) |
+| 4b | `sudo ~/starlab-bluewatch/deploy/access/lockdown-starlab.sh --check` | "LOCKED DOWN"; reload Starlab in the browser (same session); the heartbeat stays ok | 4a's roll back, then 3b's |
+
+**5. Pirate watch control off the tailnet**
+
+| | Do | Check | Roll back |
+|---|---|---|---|
+| 5 | in `~/.config/starlab/piratewatch.toml` `control_host = "127.0.0.1"`, then `sudo ~/starlab-dev/deploy/restart-piratewatch.sh` (waits for a gap between recordings) | `ss -ltn sport = :8752` shows only 127.0.0.1; Watches › Pirate watch loads; the brain's pirate_watch status works | `control_host = "100.64.49.37"` and the same restart |
+
+**Emergency access** (Tailscale down, before or after): from a laptop on the home Wi-Fi,
+`ssh -J tommy@192.168.4.49 -L 8751:127.0.0.1:8751 tommy@192.168.4.66` (observatory's SSH takes the LAN only from
+monkeybrain, and asks for your password), then on observatory `starlab web-link` and open its "this computer only"
+link, `http://127.0.0.1:8751/rf/login/…`. Tested 2026-12-04 over the LAN (monkeybrain ↔ observatory, no Tailscale):
+link → 303 → API and pages 200 with the cookie; and in `tests/test_serve_socket.py` with the lockdown configured.
 
 ## Tailnet policy: observatory and monkeybrain for Tommy's login only
+
+**Skipped (Tommy, 2026-12-04): shared tailnet.** Starlab, the gate and the brain refuse other logins themselves.
+What stays reachable for other tailnet users without the policy: observatory's SSH (22; it takes passwords) and
+monkeybrain's LiteLLM and ntfy routes. The pirate watch's 8752 closes in step 5. For the personal tailnet, see
+`~/starlab-brain/docs/brain/TAILNET-MOVE.md`. The snippet stays here for later.
 
 Starlab and the gate already refuse other logins. The policy also closes SSH, the pirate watch until step 6, and
 monkeybrain. A policy can only allow, not "everything except", so any rule that lets members reach `*` has to become
