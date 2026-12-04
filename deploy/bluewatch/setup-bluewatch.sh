@@ -14,7 +14,7 @@
 #      only when Starlab's schedule is quiet for 15 min (or with --force-bt-restart), and the paired devices
 #      and desktop audio sinks are compared before and after
 #   5. bluewatch.service (see systemd/bluewatch.service for the sandbox), bound to bluetooth.service, enabled
-#      and (re)started; bluetooth.service drop-in starlab-bluewatch-monitors.conf + clear-adv-monitors.sh, which
+#      and (re)started; bluetooth.service drop-in starlab-bluewatch-monitors.conf + adv_monitors.py, which
 #      clear the advertisement monitors an earlier bluetoothd left in the kernel (they fill the controller and
 #      it refuses BlueWatch's). BlueWatch is (re)started as stop -> clear -> start: no bluetooth restart
 #   6. checks: listening on 127.0.0.1:8755/9199 only, passive scan started, every passive monitor running
@@ -87,8 +87,8 @@ if [ "$MODE" = remove ]; then
   if [ -f "$GROUP_DROPIN" ]; then
     act "remove $GROUP_DROPIN (starlab.service keeps the group until its next restart)"; run rm -f "$GROUP_DROPIN"
   fi
-  if [ -f "$MONITORS_DROPIN" ] || [ -f "$CLEAR_BIN" ]; then
-    act "remove $MONITORS_DROPIN and $CLEAR_BIN"; run rm -f "$MONITORS_DROPIN" "$CLEAR_BIN"
+  if [ -f "$MONITORS_DROPIN" ] || [ -f "$MONITORS_TOOL" ]; then
+    act "remove $MONITORS_DROPIN and $MONITORS_TOOL"; run rm -f "$MONITORS_DROPIN" "$MONITORS_TOOL"
   fi
   if [ -f "$DROPIN" ]; then
     act "remove $DROPIN"; run rm -f "$DROPIN"; run systemctl daemon-reload
@@ -176,8 +176,8 @@ fi
 before=$(sha256sum "$UNIT" 2>/dev/null || true)
 put_file "$UNIT" 644 root:root < "$HERE/systemd/bluewatch.service"
 [ "$before" = "$(sha256sum "$UNIT" 2>/dev/null || true)" ] || CHANGED=1
-ensure_dir "$(dirname "$CLEAR_BIN")" 755 root:root
-put_file "$CLEAR_BIN" 755 root:root < "$HERE/clear-adv-monitors.sh"
+ensure_dir "$(dirname "$MONITORS_TOOL")" 755 root:root
+put_file "$MONITORS_TOOL" 755 root:root < "$HERE/adv_monitors.py"
 put_file "$MONITORS_DROPIN" 644 root:root < "$HERE/systemd/bluetooth-clear-monitors.conf"
 run systemctl daemon-reload
 if systemctl is-enabled -q bluewatch.service 2>/dev/null && [ -L "$WANTS_LINK" ]; then ok "bluewatch.service enabled (with bluetooth.service)"
@@ -189,7 +189,7 @@ if [ "$CHANGED" = 1 ] || ! systemctl is-active -q bluewatch.service || [ -z "$co
   [ -n "$counts" ] && [ "${counts% *}" != "${counts#* }" ] && say "passive monitors running: ${counts% *} of ${counts#* }"
   act "restart bluewatch.service as stop -> clear leftover advertisement monitors -> start"
   run systemctl stop bluewatch.service
-  if [ "$DRY_RUN" != 1 ]; then "$CLEAR_BIN" --wait 5 | sed 's/^/            /'; fi
+  if [ "$DRY_RUN" != 1 ]; then "$MONITORS_TOOL" clear-when-powered --wait 5 | sed 's/^/            /'; fi
   run systemctl start bluewatch.service
 else ok "bluewatch.service running the current version, ${counts% *} of ${counts#* } passive monitors running"; fi
 if [ "$DRY_RUN" = 1 ]; then
@@ -227,7 +227,7 @@ for _ in $(seq 20); do counts=$(monitor_counts); [ -n "$counts" ] && [ "${counts
 if [ -n "$counts" ] && [ "${counts% *}" = "${counts#* }" ]; then ok "passive monitors: all ${counts#* } running"
 elif [ -n "$counts" ]; then
   warn "passive monitors: only ${counts% *} of ${counts#* } running. Devices that match only the others are missed.
-            journalctl -u bluetooth -n 40 (\"Failed to Add Adv Patterns Monitor\"); sudo btmgmt --index 0 monitor.features"
+            journalctl -u bluetooth -n 40 (\"Failed to Add Adv Patterns Monitor\"); sudo $MONITORS_TOOL features"
 else warn "BlueWatch's metrics don't report passive monitors (127.0.0.1:9199): is the fork older than 63e94b5?"; fi
 
 # ---------------------------------------------------------------- 7. Starlab access (B2)

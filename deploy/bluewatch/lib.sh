@@ -57,7 +57,7 @@ UPCOMING=/usr/local/bin/starlab-upcoming
 GATE_UNIT=/etc/systemd/system/starlab-bluewatch-gate.service
 GROUP_DROPIN=/etc/systemd/system/starlab.service.d/bluewatch-group.conf
 MONITORS_DROPIN=/etc/systemd/system/bluetooth.service.d/starlab-bluewatch-monitors.conf
-CLEAR_BIN=/usr/local/libexec/starlab-bluewatch-clear-monitors
+MONITORS_TOOL=/usr/local/libexec/starlab-bluewatch-adv-monitors
 WANTS_LINK=/etc/systemd/system/bluetooth.service.wants/bluewatch.service
 # "active expected" passive monitor counts from BlueWatch's metrics (empty if it doesn't answer)
 monitor_counts() {

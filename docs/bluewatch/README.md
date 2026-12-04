@@ -96,8 +96,9 @@ monitors, owned by nobody, and loads them into the controller again at power-on.
   are running since: everything except `flags1` (Flags 0x06, 0x02, 0x1A, 0x1E, 0x18, 0x1B, 0x04).
 
 Fix: `bluewatch.service` is `BindsTo=bluetooth.service` (and wanted by it), so it restarts with every bluetoothd
-start or crash; a `bluetooth.service` drop-in (`starlab-bluewatch-monitors.conf`) runs `clear-adv-monitors.sh`
-first (`btmgmt monitor.remove 0` once the adapter is powered: monitors only, no power cycle); the fork reports
+start or crash; a `bluetooth.service` drop-in (`starlab-bluewatch-monitors.conf`) runs `adv_monitors.py
+clear-when-powered` first (once the adapter is powered: the management socket's Remove Adv
+Monitor, handle 0; monitors only, no power cycle. btmgmt's one-line mode can't send monitor commands); the fork reports
 monitors bluetoothd didn't start (`63e94b5`), shown on the Bluetooth page and checked by setup and the check.
 
 ## Notes

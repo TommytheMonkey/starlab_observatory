@@ -198,48 +198,24 @@ def test_bluewatch_lives_and_dies_with_bluetoothd():
 
 def test_bluetoothd_start_clears_leftover_monitors_and_never_fails_the_start():
     drop = directives((D / "systemd" / "bluetooth-clear-monitors.conf").read_text())
-    assert drop == {"ExecStartPost": ["-/usr/local/libexec/starlab-bluewatch-clear-monitors"]}
-    script = (D / "clear-adv-monitors.sh").read_text()
-    body = "\n".join(l for l in script.splitlines() if not l.lstrip().startswith("#"))
-    assert "btmgmt --timeout 5 --index 0 monitor.remove 0" in body            # handle 0: every monitor
-    assert "Adapter1 Powered" in body                                          # only once the adapter is up
-    # only removes monitors: never powers, resets or rfkills the controller
-    assert not re.search(r"\b(power|reset|rfkill|hciconfig|bluetoothctl)\b", body.replace("Powered", ""))
-    assert body.rstrip().endswith("exit 0") and "set -e" not in body
-    assert os.access(D / "clear-adv-monitors.sh", os.X_OK)
-
-
-def test_clear_script_waits_for_power_then_removes(tmp_path):
-    bin_ = tmp_path / "bin"
-    bin_.mkdir()
-    log = tmp_path / "calls"
-    (bin_ / "busctl").write_text(f"#!/bin/sh\nn=$(cat {tmp_path}/n 2>/dev/null || echo 0); echo $((n+1)) > {tmp_path}/n\n"
-                                 f"[ $n -ge 2 ] && echo 'b true' || echo 'b false'\n")
-    (bin_ / "btmgmt").write_text(f"#!/bin/sh\necho \"$@\" >> {log}\necho 'Advertisement monitor with handle: 0x0000 removed'\n")
-    (bin_ / "sleep").write_text("#!/bin/sh\n")
-    for f in bin_.iterdir():
-        f.chmod(0o755)
-    r = subprocess.run(["sh", str(D / "clear-adv-monitors.sh"), "--wait", "3"], capture_output=True, text=True,
-                       env={"PATH": f"{bin_}:/usr/bin:/bin"}, timeout=30)
-    assert r.returncode == 0 and log.read_text() == "--timeout 5 --index 0 monitor.remove 0\n"
-    assert "cleared advertisement monitors" in r.stdout and "rc=0" in r.stdout
-    (bin_ / "busctl").write_text("#!/bin/sh\necho 'b false'\n")
-    log.unlink()
-    r = subprocess.run(["sh", str(D / "clear-adv-monitors.sh"), "--wait", "1"], capture_output=True, text=True,
-                       env={"PATH": f"{bin_}:/usr/bin:/bin"}, timeout=30)
-    assert r.returncode == 0 and "not powered" in r.stdout and not log.exists()
+    assert drop == {"ExecStartPost": ["-/usr/local/libexec/starlab-bluewatch-adv-monitors clear-when-powered --wait 20"]}
+    assert os.access(D / "adv_monitors.py", os.X_OK)
+    assert (D / "adv_monitors.py").read_text().startswith("#!/usr/bin/python3 -I\n")
+    # one process, no children: bluetooth.service has LimitNPROC=1
+    src = (D / "adv_monitors.py").read_text()
+    assert not re.search(r"\b(subprocess|os\.system|os\.fork|Popen|os\.exec)", src)
 
 
 def test_setup_installs_the_cleanup_and_restarts_bluewatch_through_it():
     setup = (D / "setup-bluewatch.sh").read_text()
-    assert 'put_file "$CLEAR_BIN" 755 root:root < "$HERE/clear-adv-monitors.sh"' in setup
+    assert 'put_file "$MONITORS_TOOL" 755 root:root < "$HERE/adv_monitors.py"' in setup
     assert 'put_file "$MONITORS_DROPIN" 644 root:root < "$HERE/systemd/bluetooth-clear-monitors.conf"' in setup
     i_stop, i_clear, i_start = (setup.index(x) for x in ('run systemctl stop bluewatch.service',
-                                                         '"$CLEAR_BIN" --wait 5', 'run systemctl start bluewatch.service'))
+                                                         '"$MONITORS_TOOL" clear-when-powered --wait 5', 'run systemctl start bluewatch.service'))
     assert i_stop < i_clear < i_start
     assert "systemctl restart bluewatch.service" not in setup        # a plain restart wouldn't clear leftovers
     assert '[ -L "$WANTS_LINK" ]' in setup                            # re-enable to get the bluetooth.service link
-    assert 'rm -f "$MONITORS_DROPIN" "$CLEAR_BIN"' in setup            # --remove takes them away
+    assert 'rm -f "$MONITORS_DROPIN" "$MONITORS_TOOL"' in setup            # --remove takes them away
     assert "passive monitors: all" in setup and "only ${counts% *} of ${counts#* } running" in setup
 
 
