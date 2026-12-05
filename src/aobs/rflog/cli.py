@@ -34,6 +34,8 @@ def main(argv: list[str] | None = None) -> int:
     o.add_argument("owner", choices=["rflog", "piratewatch", "none"])
     a = sub.add_parser("antenna")
     a.add_argument("port", type=int, choices=[1, 2])
+    g = sub.add_parser("gain", help='"auto" or tuner gain in dB (0-49.6)')
+    g.add_argument("gain")
     args = ap.parse_args(argv)
     s = load(args.config)
     if args.cmd == "run":
@@ -44,6 +46,8 @@ def main(argv: list[str] | None = None) -> int:
         out = _api(s, "GET", "/v1/rflog")
     elif args.cmd == "owner":
         out = _api(s, "POST", "/v1/rflog/owner", {"owner": args.owner})
+    elif args.cmd == "gain":
+        out = _api(s, "POST", "/v1/rflog/gain", {"gain": args.gain})
     else:
         out = _api(s, "POST", "/v1/rflog/antenna", {"port": args.port})
     print(json.dumps(out, indent=2))

@@ -11,6 +11,24 @@ DEFAULT_CONFIG = "~/.config/starlab/rflog.toml"
 # US: TPMS and many fobs on 315, sensors/weather/doorbells on 433.92, US meters and some sensors near 915.
 # 433.92 is listed twice so it gets half the time (it carries most of what rtl_433 decodes); see docs/rflog.md.
 US_PLAN = ["433.92M", "315M", "433.92M", "915M"]
+# R820T/R828D (RTL-SDR Blog V3) tuner gains in dB; rtl_433 -g snaps any other value to the nearest of these.
+TUNER_GAINS = [0.0, 0.9, 1.4, 2.7, 3.7, 7.7, 8.7, 12.5, 14.4, 15.7, 16.6, 19.7, 20.7, 22.9, 25.4, 28.0, 29.7, 32.8,
+               33.8, 36.4, 37.2, 38.6, 40.2, 42.1, 43.4, 43.9, 44.5, 48.0, 49.6]
+
+
+def parse_gain(v: Any) -> str:
+    """"auto" (the tuner's AGC: no -g) or a tuner gain in dB, 0-49.6, returned as rtl_433 takes it ("28.0")."""
+    if isinstance(v, str) and v.strip().lower() == "auto":
+        return "auto"
+    if isinstance(v, bool):
+        raise ValueError("gain must be \"auto\" or a number of dB, 0-49.6")
+    try:
+        g = float(v)
+    except (TypeError, ValueError):
+        raise ValueError("gain must be \"auto\" or a number of dB, 0-49.6") from None
+    if not 0 <= g <= 49.6:
+        raise ValueError("gain must be \"auto\" or a number of dB, 0-49.6")
+    return f"{g:.1f}"
 
 
 @dataclasses.dataclass
@@ -20,6 +38,7 @@ class Settings:
     frequencies: list[str] = dataclasses.field(default_factory=lambda: list(US_PLAN))
     hop_s: int = 15                         # rtl_433 -H: seconds on each frequency before retuning
     sample_rate: str = "1000k"
+    gain: str = "auto"                      # rtl_433 -g: "auto" (AGC) or dB; the starting value, the page changes it
     noise_interval_s: int = 5               # rtl_433 -M noise:N, BlueWatch's band monitor reads these lines
     data_dir: str = "/data/archive/rf-log"
     feed_port: int = 5051                   # 127.0.0.1 only: BlueWatch's BLUEWATCH_RTL433_FEED
@@ -45,6 +64,7 @@ class Settings:
         for f in self.frequencies:
             if not isinstance(f, str) or not f[:-1].replace(".", "", 1).isdigit() or f[-1] not in "MkG":
                 raise ValueError(f"frequency {f!r}: write it like 433.92M")
+        self.gain = parse_gain(self.gain)
         if not 5 <= int(self.hop_s) <= 600:
             raise ValueError("hop_s must be 5-600")
         for p in (self.feed_port, self.control_port):

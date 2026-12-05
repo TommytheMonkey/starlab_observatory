@@ -5,6 +5,7 @@ plus X-AOBS-RF on writes); the watch's own endpoint (127.0.0.1:8757) takes the b
   GET  /v1/rflog
   POST /v1/rflog/owner    {"owner": "rflog" | "piratewatch" | "none"}
   POST /v1/rflog/antenna  {"port": 1 | 2}
+  POST /v1/rflog/gain     {"gain": "auto" | dB}
 
 [rflog] url in the Starlab config overrides where the watch listens (default http://127.0.0.1:8757).
 """
@@ -78,3 +79,11 @@ def register(app: FastAPI, ui_auth: Callable[..., str], api_token: str, url: Cal
             return JSONResponse({"error": "port must be 1 or 2"}, status_code=400)
         LOG.info("RF log antenna -> ANTSW-01 port %s by %s", port, who)
         return forward("POST", "antenna", {"port": port})
+
+    @app.post("/v1/rflog/gain")
+    def rflog_gain(body: dict[str, Any], who: str = Depends(ui_auth)) -> Response:
+        gain = body.get("gain")
+        if not isinstance(gain, (str, int, float)) or isinstance(gain, bool):
+            return JSONResponse({"error": "gain must be \"auto\" or a number of dB"}, status_code=400)
+        LOG.info("RF log gain -> %s by %s", str(gain)[:16], who)
+        return forward("POST", "gain", {"gain": gain})

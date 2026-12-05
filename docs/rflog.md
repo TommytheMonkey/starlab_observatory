@@ -43,6 +43,16 @@ ANTSW-01 port 2 (discone, via the LaNA) is the default and the only antenna that
 Port 1 (M2 Eggbeater) is a 135-150 MHz antenna: the picker allows it but says so. The port is part of the lease, so
 the broker selects it and keeps it selected (and puts back the previous port when the lease ends).
 
+## Gain
+
+rtl_433 runs on the tuner's AGC (`auto`, no `-g`) unless a gain is set. With an LNA in front of R09 (discone ->
+FM bandstop -> LNA), AGC sits too high: the noise floor reads well above normal and strong bursts clip. Pick a
+fixed gain in the R09 card's Gain picker (R820T steps 0-49.6 dB), `python -m aobs.rflog gain 20.7`, or
+`POST /v1/rflog/gain {"gain": "20.7"}`. rtl_433 reads `-g` only at start, so a change restarts it under the same
+lease (about 2 s off the air). The setting lives in control.json and survives restarts; `gain` in rflog.toml is
+only the value before anything is picked. Aim: the noise floor (rtl_433's `Auto Level ... estimated noise`) a few
+dB above where it sits with nothing connected, and strong local senders not near 0 dBFS.
+
 ## Frequencies and hop timing (US)
 
 `433.92M, 315M, 433.92M, 915M`, 15 s each (`-H 15`), sample rate 1000k (each stop hears +-500 kHz):
@@ -71,7 +81,7 @@ at 912.6M would do better; left as is because you asked for 915.
     sudo deploy/bluewatch/setup-bluewatch.sh        # BlueWatch with the feed (fork 0e3a7e3)
     sudo deploy/rflog/setup-rflog.sh                # the watch, then R09 -> RF log, pirate watch off
 
-`python -m aobs.rflog status | owner rflog|piratewatch|none | antenna 1|2` (as tommy) does what the page does.
+`python -m aobs.rflog status | owner rflog|piratewatch|none | antenna 1|2 | gain auto|dB` (as tommy) does what the page does.
 `sudo deploy/rflog/setup-rflog.sh --give-back` hands R09 back to the pirate watch; `--remove` also removes the unit.
 
 ## The R09 dongle-swap test

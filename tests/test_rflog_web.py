@@ -60,6 +60,16 @@ def test_antenna_through_the_web(stack):
     assert daemon.read_control(s)["antenna_port"] == 1
 
 
+def test_gain_through_the_web(stack):
+    call, s, pirate, url = stack
+    assert call("/v1/rflog/gain", "POST", {"gain": "20.7"}, COOKIE)[0] == 403
+    code, d, _ = call("/v1/rflog/gain", "POST", {"gain": "20.7"}, WRITE)
+    assert code == 200 and d["status"]["gain"] == "20.7"
+    assert call("/v1/rflog/gain", "POST", {"gain": True}, WRITE)[0] == 400
+    assert call("/v1/rflog/gain", "POST", {"gain": [1]}, WRITE)[0] == 400
+    assert daemon.read_control(s)["gain"] == "20.7"
+
+
 def test_watch_down_is_a_clear_503(stack):
     call, s, pirate, url = stack
     url["value"] = "http://127.0.0.1:9"

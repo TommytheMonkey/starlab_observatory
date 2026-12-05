@@ -195,6 +195,34 @@ def test_antenna_change_while_running_goes_through_the_lease(s):
     assert ("POST", "/v1/lease/L1/port", {"port": 1}) in broker.calls and w.keeper.port == 1
 
 
+def test_gain_auto_leaves_g_out_and_a_number_passes_it():
+    assert "-g" not in daemon.rtl433_argv(config.Settings())
+    argv = daemon.rtl433_argv(config.Settings(), "20.7")
+    assert argv[argv.index("-g") + 1] == "20.7"
+
+
+def test_gain_change_while_running_restarts_rtl433_under_the_same_lease(s):
+    daemon.write_control(s, owner="rflog")
+    w, broker, events = make(s, procs=[FakeProc(), FakeProc()])
+    w.step()
+    first = w.proc
+    assert w.gain == "auto" and "auto gain" in w.detail
+    daemon.write_control(s, gain="20.7")
+    w.step()
+    assert first.terminated and w.proc is not first and w.gain == "20.7"
+    assert [c[1] for c in broker.calls].count("/v1/lease") == 1 and w.keeper.token == "L1"
+    assert w.state == "running" and "gain 20.7 dB" in w.detail and w.status()["gain_running"] == "20.7"
+    n = len([e for e in events if e[0] == "popen"])
+    w.step()                                     # same gain: nothing restarted
+    assert len([e for e in events if e[0] == "popen"]) == n
+    assert events[-1][1][events[-1][1].index("-g") + 1] == "20.7"
+
+
+def test_bad_gain_in_control_file_falls_back_to_the_config(s):
+    daemon.write_control(s, gain="loud")
+    assert daemon.read_control(s)["gain"] == "auto"
+
+
 # ------------------------------------------------------------ handover
 def test_set_owner_rflog_releases_the_pirate_watch_until_resumed_first(s):
     p = FakePirate()
@@ -291,10 +319,16 @@ def test_control_api(s):
         code, out = _call(srv.port, "POST", "/v1/rflog/antenna", {"port": 1})
         assert code == 200 and "discone" in out["warning"] and out["status"]["antenna_port"] == 1
         assert _call(srv.port, "POST", "/v1/rflog/antenna", {"port": 3})[0] == 400
+        code, out = _call(srv.port, "POST", "/v1/rflog/gain", {"gain": 28})
+        assert code == 200 and out["status"]["gain"] == "28.0" and "auto" in out["gains"]
+        assert daemon.read_control(s)["gain"] == "28.0"
+        assert _call(srv.port, "POST", "/v1/rflog/gain", {"gain": 60})[0] == 400
+        assert _call(srv.port, "POST", "/v1/rflog/gain", {"gain": "max"})[0] == 400
         assert _call(srv.port, "POST", "/v1/rflog/owner", {"owner": "sdrpp"})[0] == 400
         code, out = _call(srv.port, "POST", "/v1/rflog/owner", {"owner": "piratewatch"})
         assert code == 200 and p.log == ["release", "resume"] and "pirate watch's" in out["who_has"]
         assert _call(srv.port, "POST", "/v1/rflog/antenna", {"port": 2})[0] == 409
+        assert _call(srv.port, "POST", "/v1/rflog/gain", {"gain": "auto"})[0] == 409
     finally:
         srv.stop()
 
@@ -310,4 +344,9 @@ def test_config_refuses_unknown_keys_and_bad_values(tmp_path):
     p.write_text('[rflog]\nfrequencies = ["433.92"]\n')
     with pytest.raises(ValueError, match="433.92M"):
         config.load(str(p))
+    p.write_text('[rflog]\ngain = "high"\n')
+    with pytest.raises(ValueError, match="gain"):
+        config.load(str(p))
+    p.write_text("[rflog]\ngain = 20.7\n")
+    assert config.load(str(p)).gain == "20.7"
     assert config.load(str(tmp_path / "missing.toml")).receiver == "OBS-R09"

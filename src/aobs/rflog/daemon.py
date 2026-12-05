@@ -30,7 +30,7 @@ import urllib.request
 from typing import Any, Callable
 
 from ..piratewatch.lease import BrokerClient, LeaseError, LeaseKeeper, read_token
-from .config import Settings
+from .config import Settings, parse_gain
 
 LOG = logging.getLogger("aobs.rflog")
 UTC = dt.timezone.utc
@@ -43,11 +43,15 @@ def iso(t: dt.datetime) -> str:
     return t.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
-def rtl433_argv(s: Settings) -> list[str]:
+def rtl433_argv(s: Settings, gain: str | None = None) -> list[str]:
     """rtl_433 by serial (-d :OBS-R09), the output flags BlueWatch's parser expects: JSON decodes with level, plus
-    rtl_433's own log lines (retunes, noise floor) for its band monitor. Receive only: rtl_433 has no transmit."""
+    rtl_433's own log lines (retunes, noise floor) for its band monitor. Receive only: rtl_433 has no transmit.
+    gain "auto" leaves -g out (the tuner's AGC); otherwise -g <dB>."""
+    gain = s.gain if gain is None else gain
     argv = [s.rtl_433, "-d", f":{s.receiver}", "-F", "json", "-F", "log", "-v", "-M", "level",
             "-M", f"noise:{int(s.noise_interval_s)}", "-s", s.sample_rate]
+    if gain != "auto":
+        argv += ["-g", gain]
     for f in s.frequencies:
         argv += ["-f", f]
     if len(s.frequencies) > 1:
@@ -65,6 +69,10 @@ def read_control(s: Settings) -> dict[str, Any]:
         ctl["owner"] = "none"
     if ctl.get("antenna_port") not in ANTENNAS:
         ctl["antenna_port"] = s.antenna_port
+    try:
+        ctl["gain"] = parse_gain(ctl.get("gain", s.gain))
+    except ValueError:
+        ctl["gain"] = s.gain
     return ctl
 
 
@@ -202,6 +210,7 @@ class Watch:
         self.bias_forced = bias_forced or _default_bias_forced
         self.holders = holders or _default_holders
         self.proc: subprocess.Popen | None = None
+        self.gain: str | None = None                # the gain rtl_433 was started with
         self.state, self.detail = "starting", ""
         self.retry_at = 0.0
         self.started_at = iso(clock())
@@ -223,7 +232,8 @@ class Watch:
         ctl = read_control(self.s)
         return {"at": iso(self.clock()), "pid": os.getpid(), "started_at": self.started_at,
                 "state": self.state, "detail": self.detail, "receiver": self.s.receiver, "owner": ctl["owner"],
-                "antenna_port": ctl["antenna_port"], "antenna": ANTENNAS[ctl["antenna_port"]],
+                "antenna_port": ctl["antenna_port"], "antenna": ANTENNAS[ctl["antenna_port"]], "gain": ctl["gain"],
+                "gain_running": self.gain if self.running() else None,
                 "plan": list(self.s.frequencies), "hop_s": self.s.hop_s,
                 "lease_held": self.keeper.held,
                 "lease_expires": iso(self.keeper.expires_at) if self.keeper.held and self.keeper.expires_at else None,
@@ -255,12 +265,13 @@ class Watch:
             if self.feed:
                 self.feed.send(line)
 
-    def start_radio(self) -> None:
+    def start_radio(self, gain: str | None = None) -> None:
         if self.bias_forced(self.s.receiver):
             raise RuntimeError(f"{self.s.receiver}'s EEPROM forces the bias tee on; not starting "
                                f"(clear it with rtl_eeprom -b 0, then replug)")
         self.bias_off(self.s.receiver)
-        argv = rtl433_argv(self.s)
+        self.gain = self.s.gain if gain is None else gain
+        argv = rtl433_argv(self.s, self.gain)
         LOG.info("starting %s", " ".join(argv))
         self.proc = self.popen(argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
                                start_new_session=True)
@@ -299,7 +310,9 @@ class Watch:
                                    self.s.retry_lease_s)
             if ctl["antenna_port"] != self.keeper.port:
                 self.select_antenna(ctl["antenna_port"])
-            self.set_state("running", f"rtl_433 on {', '.join(self.s.frequencies)} ({ANTENNAS[self.keeper.port]})")
+            if ctl["gain"] != self.gain:
+                return self.change_gain(ctl["gain"])
+            self.set_state("running", self.running_detail())
             return
         if self.proc is not None or self.keeper.token:          # rtl_433 ended on its own
             code = self.proc.returncode if self.proc is not None else None
@@ -319,14 +332,31 @@ class Watch:
         if self.keeper.lost.is_set():
             return self.let_go("waiting", self.keeper.lost_reason, self.s.retry_lease_s)
         try:
-            self.start_radio()
+            self.start_radio(ctl["gain"])
         except Exception as exc:                                  # noqa: BLE001
             return self.let_go("blocked" if "bias tee" in str(exc) else "error", str(exc), self.s.retry_lease_s)
         self.sleep(2)
         if not self.running():
             return self.let_go("error", f"rtl_433 exited at start (exit {self.proc and self.proc.returncode}); "
                                         f"is {self.s.receiver} on USB?", self.s.retry_lease_s)
-        self.set_state("running", f"rtl_433 on {', '.join(self.s.frequencies)} ({ANTENNAS[self.keeper.port]})")
+        self.set_state("running", self.running_detail())
+
+    def running_detail(self) -> str:
+        gain = "auto gain" if self.gain == "auto" else f"gain {self.gain} dB"
+        return f"rtl_433 on {', '.join(self.s.frequencies)} ({ANTENNAS[self.keeper.port]}, {gain})"
+
+    def change_gain(self, gain: str) -> None:
+        """rtl_433 takes the gain only at start: restart it under the same lease (about 2 s off the air)."""
+        LOG.info("gain %s -> %s: restarting rtl_433", self.gain, gain)
+        self.stop_radio()
+        try:
+            self.start_radio(gain)
+        except Exception as exc:                                  # noqa: BLE001
+            return self.let_go("error", str(exc), self.s.retry_lease_s)
+        self.sleep(2)
+        if not self.running():
+            return self.let_go("error", f"rtl_433 exited at start with gain {gain}", self.s.retry_lease_s)
+        self.set_state("running", self.running_detail())
 
     def select_antenna(self, port: int) -> None:
         if not self.keeper.token:

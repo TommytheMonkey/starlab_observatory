@@ -7,6 +7,9 @@ antenna_port = 2                    # ANTSW-01 port 2 = discone (via LaNA): the 
 # US plan: 433.92 twice so it gets half the time; 315 and 915 a quarter each. Full cycle = 4 x hop_s.
 frequencies = ["433.92M", "315M", "433.92M", "915M"]
 hop_s = 15
+# gain = "auto"                     # R09 tuner gain: "auto" (AGC) or dB 0-49.6. Only the starting value: the page's
+                                    # Gain picker (or `python -m aobs.rflog gain N`) changes it and it is kept in
+                                    # <data_dir>/control.json. Set it by hand with an LNA ahead of R09.
 data_dir = "/data/archive/rf-log"
 feed_port = 5051                    # 127.0.0.1: BlueWatch reads here (BLUEWATCH_RTL433_FEED)
 control_port = 8757                 # 127.0.0.1: /v1/rflog, broker token

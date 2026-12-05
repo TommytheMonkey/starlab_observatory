@@ -4,6 +4,8 @@
   POST /v1/rflog/owner   {"owner": "rflog" | "piratewatch" | "none"}   the handover (daemon.set_owner)
   POST /v1/rflog/antenna {"port": 1 | 2}                               ANTSW-01 for the RF log (only the discone,
                                                                         port 2, covers 315/433/915 MHz)
+  POST /v1/rflog/gain    {"gain": "auto" | dB}                         R09's tuner gain for the RF log (rtl_433 -g;
+                                                                        restarts rtl_433 under the same lease)
 """
 from __future__ import annotations
 
@@ -14,7 +16,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-from .config import Settings
+from .config import TUNER_GAINS, Settings, parse_gain
 from .daemon import ANTENNAS, Pirate, Watch, pirate_summary, read_control, set_owner, write_control
 
 LOG = logging.getLogger("aobs.rflog.control")
@@ -33,7 +35,8 @@ def snapshot(s: Settings, watch: Watch, pirate: Pirate) -> dict[str, Any]:
     st = watch.status()
     p = pirate_summary(pirate.status())
     return {"status": st, "owner": st["owner"], "pirate": p, "who_has": who_has(s, st["owner"], p),
-            "antennas": {str(k): v for k, v in ANTENNAS.items()}, "coverage_note": COVERAGE_NOTE}
+            "antennas": {str(k): v for k, v in ANTENNAS.items()}, "coverage_note": COVERAGE_NOTE,
+            "gains": ["auto"] + [f"{g:.1f}" for g in TUNER_GAINS]}
 
 
 def make_handler(s: Settings, token: str, watch: Watch, pirate: Pirate) -> type[BaseHTTPRequestHandler]:
@@ -95,6 +98,16 @@ def make_handler(s: Settings, token: str, watch: Watch, pirate: Pirate) -> type[
                     out["status"]["antenna_port"], out["status"]["antenna"] = port, ANTENNAS[port]
                     if port != 2:
                         out["warning"] = COVERAGE_NOTE
+                    return self._send(200, out)
+                if self.path == "/v1/rflog/gain":
+                    gain = parse_gain(self._body().get("gain"))
+                    if read_control(s)["owner"] == "piratewatch":
+                        return self._send(409, {"detail": "the pirate watch has the receiver and uses its own gain "
+                                                          "setting (piratewatch.toml)"})
+                    write_control(s, gain=gain)
+                    LOG.info("gain -> %s", gain)
+                    out = snapshot(s, watch, pirate)
+                    out["status"]["gain"] = gain
                     return self._send(200, out)
             except ValueError as exc:
                 return self._send(400, {"detail": str(exc)})
