@@ -3,12 +3,14 @@
 # it restarts bluewatch.service, and bluetooth.service once (only in a quiet window, for the survival test).
 #
 #   sudo deploy/bluewatch/check-bluewatch.sh [--seconds N] [--no-bt-restart] [--force-bt-restart]
+#   sudo deploy/bluewatch/check-bluewatch.sh --only devices     section 3 alone (no restarts, a few seconds)
 #
 #  1. sandbox      systemd properties of the unit (no capabilities, PrivateDevices, IPAddressDeny, ...)
 #  2. listeners    only 127.0.0.1:8755 and 127.0.0.1:9199; the LAN and tailnet addresses don't answer
 #  3. devices      exactly one USB device: the W10 Meshtastic node as /dev/starlab-meshnode (same device number as
-#                  on the host); no /dev/bus/usb, no other serial/hidraw node; the unit's cgroup gets EPERM opening
-#                  every other USB-backed node on the machine (SDRs, keyboard), even with dialout
+#                  on the host); no /dev/bus/usb, no other serial/hidraw node; its device filter (BPF) is attached,
+#                  and root inside the unit's cgroup gets EPERM opening every other USB-backed node on the machine
+#                  (SDRs, keyboard, hidraw) while root outside it can (file permissions can't be what refuses)
 #  4. network      a process in the unit's cgroup, as user bluewatch, reaches 127.0.0.1:8755 but not
 #                  the internet, the LAN or the tailnet (the same requests outside it work)
 #  5. btmon        HCI trace for N seconds (default 600) from a fresh start of bluewatch: it must set up a
@@ -27,13 +29,14 @@ set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/lib.sh"
 
-SECONDS_WANTED=600; BT_RESTART=1; FORCE_BT=0
+SECONDS_WANTED=600; BT_RESTART=1; FORCE_BT=0; ONLY=
 while [ $# -gt 0 ]; do
   parse_common_flag "$1" && { shift; continue; }
   case "$1" in
     --seconds) SECONDS_WANTED=${2:?}; shift 2 ;;
     --no-bt-restart) BT_RESTART=0; shift ;;
     --force-bt-restart) FORCE_BT=1; shift ;;
+    --only) ONLY=${2:?}; [ "$ONLY" = devices ] || die "--only takes: devices"; shift 2 ;;
     *) die "unknown argument $1 (see --help)" ;;
   esac
 done
@@ -67,6 +70,54 @@ in_unit() {   # in_unit CMD...: run inside bluewatch.service's cgroup as user bl
   local cg; cg=$(systemctl show -p ControlGroup --value bluewatch.service)
   sh -c 'echo $$ > "/sys/fs/cgroup$0/cgroup.procs" && exec setpriv --reuid=bluewatch --regid=bluewatch --clear-groups --no-new-privs "$@"' "$cg" "$@"
 }
+
+devices_section() {
+  local DEVS others host_rdev unit_rdev da cg w10 d r c refused=0 bad="" n_ctl=0
+  DEVS=$({ /usr/bin/nsenter -t "$PID" -m -- ls -R /dev 2>&1 || true; } | tr '\n' ' ')
+  echo "$DEVS" > "$OUT/unit-dev.txt"
+  if /usr/bin/nsenter -t "$PID" -m -- test -e /dev/bus/usb; then fail "the unit can see /dev/bus/usb"
+  else pass "no /dev/bus/usb in the unit"; fi
+  others=$(/usr/bin/nsenter -t "$PID" -m -- sh -c 'ls -1 /dev | grep -E "^(tty(USB|ACM)|hidraw|swradio|ttyS[0-9]|serial|bus)"' 2>/dev/null | tr '\n' ' ' || true)
+  [ -z "$others" ] && pass "no other USB, serial, hidraw or radio nodes in the unit" || fail "other device nodes in the unit: $others"
+  host_rdev=$(stat -L -c '%t:%T' "$MESHNODE" 2>/dev/null || echo none)
+  unit_rdev=$(/usr/bin/nsenter -t "$PID" -m -- stat -c '%t:%T' "$MESHNODE" 2>/dev/null || echo none)
+  if [ "$host_rdev" = none ]; then fail "the W10 is not plugged in ($MESHNODE missing on the host)"
+  elif [ "$unit_rdev" = "$host_rdev" ]; then pass "the unit has exactly the W10: $MESHNODE ($(readlink -f "$MESHNODE"), $unit_rdev)"
+  else fail "the unit's $MESHNODE is $unit_rdev, the W10 is $host_rdev (replug: starlab-meshnode-replug.service)"; fi
+  da=$(systemctl show -p DeviceAllow --value bluewatch.service | tr ' ' '\n' | grep '^/' | grep -vxE '/dev/(null|zero|full|random|urandom|tty|ptmx|pts/ptmx)' | sort -u | tr '\n' ' ' || true)
+  [ "$da" = "$MESHNODE " ] && pass "DeviceAllow: only $MESHNODE besides the pseudo devices" || fail "DeviceAllow lists: ${da:-nothing}"
+  cg=$(systemctl show -p ControlGroup --value bluewatch.service)
+  bpftool cgroup show "/sys/fs/cgroup$cg" > "$OUT/cgroup-bpf.txt" 2>&1 || true
+  grep -qE '\bcgroup_device\b|\bdevice\b' "$OUT/cgroup-bpf.txt" \
+    && pass "device filter attached to $cg: $(grep -E 'device' "$OUT/cgroup-bpf.txt" | awk '{print $2, $3, $4}' | head -1)" \
+    || fail "no device filter (BPF_CGROUP_DEVICE) on $cg: $(tr '\n' ' ' < "$OUT/cgroup-bpf.txt")"
+  w10=$(readlink -f "$MESHNODE" 2>/dev/null || true)
+  : > "$OUT/cgroup-probe.txt"
+  for d in /dev/ttyACM* /dev/ttyUSB* /dev/hidraw* /dev/bus/usb/*/*; do
+    [ -e "$d" ] && [ "$d" != "$w10" ] || continue          # never the W10 itself (opening it can reset the ESP32)
+    r=$(open_probe in "$d"); c=$(open_probe out "$d")
+    echo "$d inside=$r outside=$c" >> "$OUT/cgroup-probe.txt"
+    [ "$c" = opened ] && n_ctl=$((n_ctl + 1))
+    if [ "$r" = EPERM ] && [ "$c" != EPERM ] && [ "$c" != EACCES ]; then refused=$((refused + 1)); else bad+="$d(inside $r, outside $c) "; fi
+  done
+  [ -z "$bad" ] && pass "as root inside the unit's cgroup every other USB node is refused by the cgroup: $refused EPERM, each opened outside it ($n_ctl controls)" \
+                || fail "not refused by the device cgroup: $bad(see cgroup-probe.txt)"
+}
+open_probe() {   # open_probe in|out DEV -> "opened" or the errno name; as root, O_RDONLY|O_NONBLOCK|O_NOCTTY, closed at once
+  local code='import errno, os, sys
+try:
+    os.close(os.open(sys.argv[1], os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)); print("opened")
+except OSError as e:
+    print(errno.errorcode.get(e.errno, e.errno))'
+  if [ "$1" = in ]; then
+    sh -c 'echo $$ > "/sys/fs/cgroup$0/cgroup.procs" && exec /usr/bin/python3 -I -c "$1" "$2"' \
+      "$(systemctl show -p ControlGroup --value bluewatch.service)" "$code" "$2" 2>&1 || true
+  else /usr/bin/python3 -I -c "$code" "$2" 2>&1 || true; fi
+}
+if [ "$ONLY" = devices ]; then
+  PID=$(systemctl show -p MainPID --value bluewatch.service)
+  devices_section || true; trap - ERR; summary; [ "$FAILS" = 0 ]; exit
+fi
 
 # ---------------------------------------------------------------- 1. sandbox
 props=$(systemctl show bluewatch.service -p User -p CapabilityBoundingSet -p AmbientCapabilities -p NoNewPrivileges \
@@ -112,37 +163,11 @@ else say "login gate not installed yet (B2): skipped its checks"; fi
 
 # ---------------------------------------------------------------- 3. devices
 # Exactly one USB-backed device: Tommy's W10 (Meshtastic node) as /dev/starlab-meshnode. Nothing else is visible in
-# the unit's /dev, and its cgroup may open nothing else even where the file mode would let it.
-DEVS=$({ /usr/bin/nsenter -t "$PID" -m -- ls -R /dev 2>&1 || true; } | tr '\n' ' ')
-echo "$DEVS" > "$OUT/unit-dev.txt"
-if /usr/bin/nsenter -t "$PID" -m -- test -e /dev/bus/usb; then fail "the unit can see /dev/bus/usb"
-else pass "no /dev/bus/usb in the unit"; fi
-others=$(/usr/bin/nsenter -t "$PID" -m -- sh -c 'ls -1 /dev | grep -E "^(tty(USB|ACM)|hidraw|swradio|ttyS[0-9]|serial|bus)"' 2>/dev/null | tr '\n' ' ' || true)
-[ -z "$others" ] && pass "no other USB, serial, hidraw or radio nodes in the unit" || fail "other device nodes in the unit: $others"
-host_rdev=$(stat -L -c '%t:%T' "$MESHNODE" 2>/dev/null || echo none)
-unit_rdev=$(/usr/bin/nsenter -t "$PID" -m -- stat -c '%t:%T' "$MESHNODE" 2>/dev/null || echo none)
-if [ "$host_rdev" = none ]; then fail "the W10 is not plugged in ($MESHNODE missing on the host)"
-elif [ "$unit_rdev" = "$host_rdev" ]; then pass "the unit has exactly the W10: $MESHNODE ($(readlink -f "$MESHNODE"), $unit_rdev)"
-else fail "the unit's $MESHNODE is $unit_rdev, the W10 is $host_rdev (replug: starlab-meshnode-replug.service)"; fi
-da=$(systemctl show -p DeviceAllow --value bluewatch.service | tr ' ' '\n' | grep '^/' | grep -vxE '/dev/(null|zero|full|random|urandom|tty|ptmx|pts/ptmx)' | sort -u | tr '\n' ' ')
-[ "$da" = "$MESHNODE " ] && pass "DeviceAllow: only $MESHNODE besides the pseudo devices" || fail "DeviceAllow lists: ${da:-nothing}"
-in_unit_dialout() {   # like in_unit, with dialout, so a refusal below is the cgroup's and not the file mode's
-  local cg; cg=$(systemctl show -p ControlGroup --value bluewatch.service)
-  sh -c 'cg=$0 gid=$1; shift; echo $$ > "/sys/fs/cgroup$cg/cgroup.procs" && exec setpriv --reuid=bluewatch --regid=bluewatch --groups="$gid" --no-new-privs "$@"' \
-    "$cg" "$(getent group dialout | cut -d: -f3)" "$@"
-}
-w10=$(readlink -f "$MESHNODE" 2>/dev/null || true); refused=0; opened=""
-for d in /dev/ttyACM* /dev/ttyUSB* /dev/hidraw* /dev/bus/usb/*/*; do
-  [ -e "$d" ] && [ "$d" != "$w10" ] || continue
-  r=$(in_unit_dialout /usr/bin/python3 -I -c 'import errno, os, sys
-try:
-    os.close(os.open(sys.argv[1], os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)); print("opened")
-except OSError as e:
-    print(errno.errorcode.get(e.errno, e.errno))' "$d" 2>&1 || true)
-  case "$r" in EPERM) refused=$((refused + 1)) ;; *) opened+="$d($r) " ;; esac
-done
-[ -z "$opened" ] && pass "the unit's cgroup may open no other USB device ($refused refused with EPERM)" \
-                 || fail "the unit's cgroup could open, or got no EPERM for: $opened"
+# the unit's /dev, and its device cgroup refuses everything else. The kernel checks file permissions before the device
+# cgroup, so the refusal test runs as root inside the unit's cgroup (root passes the permission check; only the cgroup
+# can say no, with EPERM), and the same open as root outside the cgroup is the control that must succeed.
+# Called in a || list: the ERR trap doesn't reach into functions, and every step reports its own PASS/FAIL.
+devices_section || fail "devices section ended early"
 
 # ---------------------------------------------------------------- 4. network
 code=$(in_unit curl -s -o /dev/null -m 5 -w '%{http_code}' http://127.0.0.1:8755/ || true)

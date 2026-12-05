@@ -7,6 +7,11 @@
 # --ref deploys that commit instead of ~/starlab-dev's HEAD (any branch of the same repository, e.g.
 # --ref feature/bluewatch). It must contain what is installed now. ~/starlab-dev's files are never touched.
 #
+# --leave INSTALLED  deploy --ref although it doesn't contain the installed commit, which must be exactly INSTALLED
+#   (typed out, so it is never accidental). Lists what is left behind, and refuses if those commits changed anything
+#   under src/ other than adding files that nothing else imports, or touched the database (no way back for data).
+#   2026-12-04: production had the LoRa hub's 2cb054e (one unused module, aobs/lorahub.py) from the other branch.
+#
 # Refuses to start while a scheduled capture runs, while the pirate watch is recording, or when a booked recording's
 # reservation starts within GUARD_MIN minutes (default 20). Waits up to MAX_WAIT_MIN (default 30) for a quiet moment.
 # Never installs uncommitted edits. The pirate watch runs from ~/starlab-dev/.venv and is not restarted.
@@ -20,10 +25,11 @@ MAX_WAIT_MIN=${MAX_WAIT_MIN:-30}
 GUARD_MIN=${GUARD_MIN:-20}
 say() { printf '%s  %s\n' "$(date '+%H:%M:%S')" "$*"; }
 die() { say "STOPPED: $*"; exit 1; }
-REF=HEAD
+REF=HEAD LEAVE=
 while [ $# -gt 0 ]; do
   case "$1" in
     --ref) REF=${2:?--ref needs a branch or commit}; shift 2 ;;
+    --leave) LEAVE=${2:?--leave needs the installed commit}; shift 2 ;;
     *) die "unknown argument $1 (usage: upgrade-from-head.sh [--ref BRANCH-OR-COMMIT])" ;;
   esac
 done
@@ -33,8 +39,27 @@ TOKEN_FILE=$(/opt/starlab/venv/bin/python3 -c 'from aobs.config import load_conf
 installed=$(sed -E 's/^.*\+([0-9a-f]+).*$/\1/' /opt/starlab/VERSION)
 head=$(git -C "$DEV" rev-parse --short --verify "$REF^{commit}") || die "$REF is not a commit in $DEV"
 [ "$installed" != "$head" ] || die "Starlab $installed is already installed; nothing to do"
-git -C "$DEV" merge-base --is-ancestor "$installed" "$head" 2>/dev/null \
-  || die "installed $installed is not an ancestor of HEAD $head; refusing"
+if ! git -C "$DEV" merge-base --is-ancestor "$installed" "$head" 2>/dev/null; then
+  [ -n "$LEAVE" ] || die "installed $installed is not an ancestor of HEAD $head; refusing (see --leave)"
+  [ "$(git -C "$DEV" rev-parse --short --verify "$LEAVE^{commit}" 2>/dev/null)" = "$installed" ] \
+    || die "--leave $LEAVE is not the installed commit $installed; refusing"
+  base=$(git -C "$DEV" merge-base "$installed" "$head")
+  say "leaving behind what $installed has and $head doesn't:"
+  git -C "$DEV" log --oneline "$head..$installed" | sed 's/^/      /'
+  left=$(git -C "$DEV" diff --name-status "$base" "$installed" -- src)
+  echo "$left" | sed 's/^/      /'
+  # only new modules may be left behind, nothing that changes code still installed or the database
+  echo "$left" | grep -qvE '^A[[:space:]]src/' && [ -n "$left" ] \
+    && die "the left-behind commits change existing code under src/; merge instead"
+  for f in $(echo "$left" | awk '{print $2}'); do
+    m=$(basename "$f" .py)
+    git -C "$DEV" grep -qE "(import|from) .*\b$m\b" "$installed" -- src ':!'"$f" \
+      && die "$f is imported elsewhere in $installed; merge instead"
+    grep -qiE 'CREATE TABLE|ALTER TABLE|migrat' <(git -C "$DEV" show "$installed:$f") \
+      && die "$f touches the database; merge instead"
+  done
+  say "nothing left behind is imported or touches the database"
+fi
 say "will upgrade $installed -> $head:"
 git -C "$DEV" log --oneline "$installed..$head" | sed 's/^/      /'
 

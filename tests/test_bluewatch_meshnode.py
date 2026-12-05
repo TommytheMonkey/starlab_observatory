@@ -59,12 +59,19 @@ def test_both_units_get_the_same_key_as_a_credential():
 
 
 def test_check_expects_exactly_the_w10_and_probes_every_other_usb_node():
-    sec3 = CHECK[CHECK.index("# ---------------------------------------------------------------- 3. devices"):
-                 CHECK.index("# ---------------------------------------------------------------- 4. network")]
+    sec3 = CHECK[CHECK.index("devices_section() {"):CHECK.index("# ---------------------------------------------------------------- 1. sandbox")]
     assert "/dev/ttyACM* /dev/ttyUSB* /dev/hidraw* /dev/bus/usb/*/*" in sec3
-    assert 'EPERM) refused=' in sec3 and '--groups="$gid"' in sec3       # cgroup refusal, not the file mode
+    # root inside the cgroup (file permissions can't refuse root), control outside it must open
+    assert 'r=$(open_probe in "$d"); c=$(open_probe out "$d")' in sec3
+    assert '[ "$r" = EPERM ] && [ "$c" != EPERM ] && [ "$c" != EACCES ]' in sec3
+    assert "setpriv" not in sec3 and "--groups" not in sec3
+    assert 'bpftool cgroup show "/sys/fs/cgroup$cg"' in sec3
     assert '[ "$d" != "$w10" ]' in sec3                                  # never opens the W10 itself (ESP32 reset)
     assert '"$unit_rdev" = "$host_rdev"' in sec3 and 'DeviceAllow' in sec3
+    assert "O_NONBLOCK" in sec3 and "O_NOCTTY" in sec3 and "O_RDWR" not in sec3 and "O_WRONLY" not in sec3
+    # --only devices runs this section alone, before anything else
+    assert CHECK.index('if [ "$ONLY" = devices ]; then') < CHECK.index("# ---------------------------------------------------------------- 1. sandbox")
+    assert CHECK.index("# ---------------------------------------------------------------- 3. devices") < CHECK.rindex("devices_section")
 
 
 def test_check_transmit_probes_cover_every_route_and_are_harmless():
