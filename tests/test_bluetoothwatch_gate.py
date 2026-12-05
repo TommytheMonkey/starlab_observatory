@@ -279,3 +279,15 @@ def test_gate_secret_from_credentials(tmp_path, monkeypatch):
     (tmp_path / "short").write_text("abc")
     assert gate.load_gate_secret(str(tmp_path / "short")) is None
     assert gate.load_gate_secret(str(tmp_path / "missing")) is None
+
+
+def test_only_the_mesh_page_sends_a_referer_and_only_its_origin(stack):
+    # OSM's tile usage policy needs a Referer on tile requests from the Mesh page's map (403 without one)
+    _, hdrs, _ = call(stack, "/mesh", headers={"Cookie": cookie()})
+    assert hdrs["Referrer-Policy"] == "strict-origin-when-cross-origin"
+    assert hdrs["Content-Security-Policy"] == "frame-ancestors 'none'" and hdrs["X-Content-Type-Options"] == "nosniff"
+    for path in ("/", "/mesh2", "/mesh/x", "/api/mesh/nodes", "/meshy"):
+        assert call(stack, path, headers={"Cookie": cookie()})[1]["Referrer-Policy"] == "no-referrer", path
+    assert call(stack, "/mesh", headers={"Accept": "text/html"})[1]["Referrer-Policy"] == "no-referrer"   # sign-in page
+    st, hdrs, _ = call(stack, "/mesh?node=1", headers={"Cookie": cookie()})   # the query doesn't change the page
+    assert st == 200 and hdrs["Referrer-Policy"] == "strict-origin-when-cross-origin"

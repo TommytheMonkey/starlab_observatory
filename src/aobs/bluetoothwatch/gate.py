@@ -60,6 +60,18 @@ HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", 
        "transfer-encoding", "upgrade", "host", "content-length"}
 EXTRA_HEADERS = {"Content-Security-Policy": "frame-ancestors 'none'", "X-Content-Type-Options": "nosniff",
                  "Referrer-Policy": "no-referrer"}
+# The Mesh page's map loads tiles from tile.openstreetmap.org, whose tile usage policy requires a Referer: with
+# no-referrer they come back 403 "Access blocked". This sends only the origin (https://host:8445/, never the path or
+# query) on cross-origin requests from that one page; every other response stays no-referrer.
+PAGE_REFERRER = {"/mesh": "strict-origin-when-cross-origin"}
+
+
+def extra_headers(path: str) -> dict[str, str]:
+    if path in PAGE_REFERRER:
+        return {**EXTRA_HEADERS, "Referrer-Policy": PAGE_REFERRER[path]}
+    return EXTRA_HEADERS
+
+
 SIGN_IN_PAGE = """<!doctype html><meta charset=utf-8><title>Bluetooth watch: sign in</title>
 <body style="font:16px system-ui;max-width:36em;margin:4em auto;padding:0 1em">
 <h1>Sign in to Starlab first</h1>
@@ -159,7 +171,7 @@ def build_app(signer: Callable[[str, int], str], allowed_logins: tuple[str, ...]
             return JSONResponse({"error": DOWN.format(url=upstream), "watch_down": True}, status_code=503,
                                 headers=EXTRA_HEADERS)
         out = [(k, v) for k, v in resp.getheaders() if k.lower() not in HOP]
-        out += [(k, v) for k, v in EXTRA_HEADERS.items() if k.lower() not in {h.lower() for h, _ in out}]
+        out += [(k, v) for k, v in extra_headers(path).items() if k.lower() not in {h.lower() for h, _ in out}]
 
         def chunks() -> Iterator[bytes]:
             try:
