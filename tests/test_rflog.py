@@ -323,6 +323,7 @@ def test_control_api(s):
         assert code == 200 and out["status"]["gain"] == "28.0" and "auto" in out["gains"]
         assert daemon.read_control(s)["gain"] == "28.0"
         assert _call(srv.port, "POST", "/v1/rflog/gain", {"gain": 60})[0] == 400
+        assert _call(srv.port, "POST", "/v1/rflog/gain", {"gain": 0})[0] == 400      # rtl_433: -g 0 = auto
         assert _call(srv.port, "POST", "/v1/rflog/gain", {"gain": "max"})[0] == 400
         assert _call(srv.port, "POST", "/v1/rflog/owner", {"owner": "sdrpp"})[0] == 400
         code, out = _call(srv.port, "POST", "/v1/rflog/owner", {"owner": "piratewatch"})

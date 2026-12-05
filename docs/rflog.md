@@ -47,7 +47,7 @@ the broker selects it and keeps it selected (and puts back the previous port whe
 
 rtl_433 runs on the tuner's AGC (`auto`, no `-g`) unless a gain is set. With an LNA in front of R09 (discone ->
 FM bandstop -> LNA), AGC sits too high: the noise floor reads well above normal and strong bursts clip. Pick a
-fixed gain in the R09 card's Gain picker (R820T steps 0-49.6 dB), `python -m aobs.rflog gain 20.7`, or
+fixed gain in the R09 card's Gain picker (R820T steps 0.9-49.6 dB), `python -m aobs.rflog gain 20.7`, or
 `POST /v1/rflog/gain {"gain": "20.7"}`. rtl_433 reads `-g` only at start, so a change restarts it under the same
 lease (about 2 s off the air). The setting lives in control.json and survives restarts; `gain` in rflog.toml is
 only the value before anything is picked. Aim: the noise floor (rtl_433's `Auto Level ... estimated noise`) a few

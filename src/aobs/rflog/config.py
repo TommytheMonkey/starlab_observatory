@@ -12,12 +12,13 @@ DEFAULT_CONFIG = "~/.config/starlab/rflog.toml"
 # 433.92 is listed twice so it gets half the time (it carries most of what rtl_433 decodes); see docs/rflog.md.
 US_PLAN = ["433.92M", "315M", "433.92M", "915M"]
 # R820T/R828D (RTL-SDR Blog V3) tuner gains in dB; rtl_433 -g snaps any other value to the nearest of these.
-TUNER_GAINS = [0.0, 0.9, 1.4, 2.7, 3.7, 7.7, 8.7, 12.5, 14.4, 15.7, 16.6, 19.7, 20.7, 22.9, 25.4, 28.0, 29.7, 32.8,
+# 0.0 is left out: rtl_433 reads -g 0 as auto.
+TUNER_GAINS = [0.9, 1.4, 2.7, 3.7, 7.7, 8.7, 12.5, 14.4, 15.7, 16.6, 19.7, 20.7, 22.9, 25.4, 28.0, 29.7, 32.8,
                33.8, 36.4, 37.2, 38.6, 40.2, 42.1, 43.4, 43.9, 44.5, 48.0, 49.6]
 
 
 def parse_gain(v: Any) -> str:
-    """"auto" (the tuner's AGC: no -g) or a tuner gain in dB, 0-49.6, returned as rtl_433 takes it ("28.0")."""
+    """"auto" (the tuner's AGC: no -g) or a tuner gain in dB, over 0 to 49.6 (rtl_433 reads -g 0 as auto), returned as rtl_433 takes it ("28.0")."""
     if isinstance(v, str) and v.strip().lower() == "auto":
         return "auto"
     if isinstance(v, bool):
@@ -26,8 +27,8 @@ def parse_gain(v: Any) -> str:
         g = float(v)
     except (TypeError, ValueError):
         raise ValueError("gain must be \"auto\" or a number of dB, 0-49.6") from None
-    if not 0 <= g <= 49.6:
-        raise ValueError("gain must be \"auto\" or a number of dB, 0-49.6")
+    if not 0 < g <= 49.6:
+        raise ValueError("gain must be \"auto\" or a number of dB above 0, up to 49.6 (rtl_433 reads 0 as auto)")
     return f"{g:.1f}"
 
 
