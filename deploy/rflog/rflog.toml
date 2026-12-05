@@ -1,0 +1,12 @@
+# RF log watch (aobs.rflog): rtl_433 on a Starlab receiver for BlueWatch's RF log. Copied to
+# ~/.config/starlab/rflog.toml by deploy/rflog/setup-rflog.sh (never overwritten). Every key is optional.
+[rflog]
+receiver = "OBS-R09"                # RTL-SDR Blog V3 behind ANTSW-01
+antenna_port = 2                    # ANTSW-01 port 2 = discone (via LaNA): the only antenna for 315/433/915 MHz
+                                    # (port 1 = M2 Eggbeater, 135-150 MHz). The web page can change it.
+# US plan: 433.92 twice so it gets half the time; 315 and 915 a quarter each. Full cycle = 4 x hop_s.
+frequencies = ["433.92M", "315M", "433.92M", "915M"]
+hop_s = 15
+data_dir = "/data/archive/rf-log"
+feed_port = 5051                    # 127.0.0.1: BlueWatch reads here (BLUEWATCH_RTL433_FEED)
+control_port = 8757                 # 127.0.0.1: /v1/rflog, broker token

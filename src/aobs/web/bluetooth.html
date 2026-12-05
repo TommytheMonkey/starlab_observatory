@@ -103,7 +103,11 @@ td.mac { font-family: ui-monospace, monospace; font-size: 12px; overflow-wrap: a
   <a class="btn small" id="full" href="#" target="_blank" rel="noopener noreferrer">Open BlueWatch</a>
   <span class="muted small" id="updated"></span>
 </header>
-<div id="app"><div class="wrap" id="status"><div class="panel muted">Loading…</div></div></div>
+<div id="app"><div class="wrap" id="status"><div class="panel muted">Loading…</div></div>
+<div class="wrap"><div class="panel"><h2>Sub-GHz RF log · OBS-R09</h2><div id="rflog"></div>
+  <p class="muted note">rtl_433 runs in Starlab on OBS-R09 and BlueWatch reads its decodes (tyre sensors, weather
+  stations, remotes, meters) into its RF log. BlueWatch itself has no access to any radio.</p></div></div></div>
+<script src="/ui/rflog.js"></script>
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
@@ -182,6 +186,7 @@ async function load() {
 }
 load();
 setInterval(() => { if (!document.hidden) load(); }, 30000);
+if (window.StarlabRflog) StarlabRflog.mount($("rflog"));        // once: it polls on its own
 </script>
 <script src="/ui/shell.js"></script>
 <script>

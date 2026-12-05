@@ -38,7 +38,10 @@ Environment=BLUEWATCH_SIGHTINGS_KEEP_DAYS=30
 Environment=BLUEWATCH_FORGET_DAYS=30
 Environment=BLUEWATCH_PASSIVE_PATTERNS=broad
 Environment=BLUEWATCH_MDNS=0
-Environment=BLUEWATCH_RTL433=0
+Environment=BLUEWATCH_RTL433=1
+# rtl_433 decodes from Starlab's RF log watch (aobs.rflog, OBS-R09) on loopback; BlueWatch never runs rtl_433 or
+# opens a radio itself (fork 0e3a7e3). Without the watch it just retries every 30 s.
+Environment=BLUEWATCH_RTL433_FEED=tcp:127.0.0.1:5051
 Environment=BLUEWATCH_IEEE_DIR=/usr/share/ieee-data
 # Local overrides (retention, pattern set). Optional.
 EnvironmentFile=-/etc/bluewatch/bluewatch.env

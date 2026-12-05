@@ -1153,6 +1153,9 @@ def create_app(broker: Broker, api_token: str, watchdog_s: float = 5.0,
                               PAGE_HEADERS)
     from ..web import bluetoothwatch_api                  # the Bluetooth watch: BlueWatch's database, read-only
     bluetoothwatch_api.register(app, ui_auth, lambda: scheduler.s.config if scheduler else None, PAGE_HEADERS)
+    from ..web import rflog_proxy                         # the RF log watch (rtl_433 on OBS-R09 for BlueWatch)
+    rflog_proxy.register(app, ui_auth, api_token,
+                         lambda: rflog_proxy.watch_url(scheduler.s.config if scheduler else None))
 
     # ---- Recording archive (brief 8): library, outcomes, decoding, files, storage and retention, profiles
     @app.get("/v1/archive/recordings")
