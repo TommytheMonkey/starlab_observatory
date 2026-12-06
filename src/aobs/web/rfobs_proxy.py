@@ -4,7 +4,7 @@ endpoint (127.0.0.1:8760) takes the broker token, added here; only the paths bel
 
   GET  /watches/rf, /watches/rf/<tab>, /watches/rf/device/<id>     the page
   GET  /v1/rfobs/{overview,devices,devices/<id>,devices/<id>/telemetry,packets,export,spectrum,analytics,
-                  protocols,protocols/<model>,discoveries,receivers}
+                  climate,protocols,protocols/<model>,discoveries,receivers}
   POST /v1/rfobs/devices/<id>, /v1/rfobs/devices/<id>/forget, /v1/rfobs/discoveries, /v1/rfobs/purge
 
 GET /v1/rfobs answers 404 until the observatory is installed (no unit file), so the sidebar shows it only then.
@@ -32,7 +32,7 @@ UNIT = pathlib.Path("/etc/systemd/system/starlab-rf-observatory.service")
 DOWN = ("The RF observatory is not answering at {url}. It may be stopped (systemctl status starlab-rf-observatory) "
         "or restarting.")
 GET_PATHS = re.compile(r"(overview|devices|devices/\d{1,12}|devices/\d{1,12}/telemetry|packets|export|spectrum|"
-                       r"analytics|protocols|protocols/[A-Za-z0-9_.+\-]{1,80}|discoveries|receivers)")
+                       r"analytics|climate|protocols|protocols/[A-Za-z0-9_.+\-]{1,80}|discoveries|receivers)")
 POST_PATHS = re.compile(r"(devices/\d{1,12}|devices/\d{1,12}/forget|discoveries|purge)")
 
 

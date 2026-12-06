@@ -9,7 +9,7 @@ import signal
 import threading
 from typing import Any
 
-from . import discovery
+from . import climate, discovery
 from .config import Settings
 from .control import ControlServer
 from .ingest import FeedReader
@@ -21,7 +21,14 @@ UTC = dt.timezone.utc
 
 def housekeeping(st: Store, now: dt.datetime) -> dict[str, Any]:
     made = discovery.check(st, now)
+    try:
+        rolled = climate.roll_up(st, now)                  # before the prune: it reads the day's packets
+        if rolled:
+            LOG.info("long-term record: rolled up %s", ", ".join(rolled))
+    except Exception:  # noqa: BLE001 - the record can catch up next time; retention must still run
+        LOG.exception("long-term roll-up failed")
     pruned = st.prune(now)
+    pruned["climate"] = climate.prune(st, now)
     size = st.size()
     if size["bytes"] > st.s.max_db_mb * 1e6:                 # over budget: third-party packets go first
         keep = now - dt.timedelta(hours=6)

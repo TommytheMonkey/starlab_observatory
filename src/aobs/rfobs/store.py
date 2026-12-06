@@ -33,11 +33,11 @@ import statistics
 import threading
 from typing import Any, Iterable
 
-from . import normalize, registry
+from . import climate, normalize, registry
 from .config import Settings
 
 UTC = dt.timezone.utc
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS devices (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -106,7 +106,17 @@ CREATE TABLE IF NOT EXISTS receivers (
   last_decode TEXT, last_line_at TEXT, packets INTEGER NOT NULL DEFAULT 0, errors INTEGER NOT NULL DEFAULT 0,
   last_error TEXT, tuned_mhz REAL, noise_db REAL, watch_state TEXT, watch_detail TEXT, lease_held INTEGER
 );
-"""
+CREATE TABLE IF NOT EXISTS day_seen (day TEXT NOT NULL, band TEXT NOT NULL, category TEXT NOT NULL, model TEXT NOT NULL,
+  device_id INTEGER NOT NULL, owned INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, band, category, model, device_id));
+""" + climate.SCHEMA
+# Columns added after version 1 (ALTER TABLE ADD COLUMN: existing rows keep NULL).
+MIGRATE_COLUMNS: dict[str, list[tuple[str, str]]] = {
+    "receivers": [("status_at", "TEXT"), ("rtl433_pid", "INTEGER"), ("rtl433_cpu_pct", "REAL"),
+                  ("last_level_at", "TEXT"), ("last_tuned_at", "TEXT"), ("usb_errors", "INTEGER NOT NULL DEFAULT 0"),
+                  ("last_usb_error", "TEXT"), ("last_usb_error_at", "TEXT"), ("lease_expires", "TEXT"),
+                  ("lines", "INTEGER NOT NULL DEFAULT 0")],
+    "noise": [("gain", "TEXT")],
+}
 OWNERSHIP = ("", "owned", "authorized")
 # Meter readings that say when a home is in use: kept only for meters marked owned/authorized.
 REDACT_UTILITY = frozenset({"consumption", "consumption_data", "LastConsumptionCount", "DifferentialConsumptionIntervals",
@@ -178,6 +188,13 @@ class Store:
         if version > SCHEMA_VERSION:
             raise RuntimeError(f"database schema {version} is newer than this code ({SCHEMA_VERSION})")
         # version 0 -> 1: the tables above (CREATE IF NOT EXISTS). Later steps go here, one per version.
+        # 1 -> 2: receiver health columns, the noise floor's gain, day_seen and the climate tables (in SCHEMA).
+        if version < 2:
+            for table, cols in MIGRATE_COLUMNS.items():
+                have = {r[1] for r in self.db.execute(f"PRAGMA table_info({table})")}
+                for col, decl in cols:
+                    if col not in have:
+                        self.db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
         if version < SCHEMA_VERSION:
             self.db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
             self.db.commit()
@@ -276,6 +293,9 @@ class Store:
                 self.db.execute("INSERT INTO hour_devices (hour, band, devices, new_devices) VALUES (?,?,1,?) "
                                 "ON CONFLICT DO UPDATE SET devices=devices+1, new_devices=new_devices+excluded.new_devices",
                                 (hk, band, 1 if new_device else 0))
+            # for the long-term record's distinct-device counts (climate.py); cleared once the day is rolled up
+            self.db.execute("INSERT OR IGNORE INTO day_seen (day, band, category, model, device_id, owned) "
+                            "VALUES (?,?,?,?,?,?)", (hk[:10], band, category, obs.model, dev["id"], 1 if owned else 0))
             if rs is not None:
                 self.db.execute("INSERT INTO rssi_hist (hour, receiver, bucket, n) VALUES (?,?,?,1) "
                                 "ON CONFLICT DO UPDATE SET n=n+1", (hk, receiver, int(rs // 2 * 2)))
@@ -295,25 +315,37 @@ class Store:
         return {"device": fresh, "before": dev, "packet_id": pid, "repeat": repeat, "new_device": new_device,
                 "new_protocol": new_protocol, "firsts": firsts, "collision": collision, "obs": obs, "band": band}
 
-    def add_noise(self, receiver: str, freq_mhz: float, level_db: float, at: dt.datetime) -> None:
+    def add_noise(self, receiver: str, freq_mhz: float, level_db: float, at: dt.datetime,
+                  gain: str | None = None) -> None:
+        """One noise-floor estimate. `gain` is the tuner gain it was measured at ("auto" or dB): baselines only
+        compare like with like (health.py)."""
         with self.lock, self.db:
             self.db.execute(
-                "INSERT INTO noise (t, receiver, freq_mhz, level_sum, n, level_min, level_max) VALUES (?,?,?,?,1,?,?) "
+                "INSERT INTO noise (t, receiver, freq_mhz, level_sum, n, level_min, level_max, gain)"
+                " VALUES (?,?,?,?,1,?,?,?) "
                 "ON CONFLICT DO UPDATE SET level_sum=level_sum+excluded.level_sum, n=n+1,"
-                " level_min=MIN(level_min, excluded.level_min), level_max=MAX(level_max, excluded.level_max)",
-                (five_min(at), receiver, round(freq_mhz, 3), level_db, level_db, level_db))
+                " level_min=MIN(level_min, excluded.level_min), level_max=MAX(level_max, excluded.level_max),"
+                " gain=excluded.gain",
+                (five_min(at), receiver, round(freq_mhz, 3), level_db, level_db, level_db, gain))
             self.db.execute("UPDATE receivers SET noise_db=?, tuned_mhz=? WHERE name=?", (level_db, freq_mhz, receiver))
 
     def receiver_update(self, name: str, **fields: Any) -> None:
         cols = [k for k in fields if k in ("target", "model", "hostname", "antenna", "sample_rate", "gain", "plan",
                                            "hop_s", "decoder", "connected", "connected_at", "disconnected_at",
                                            "last_line_at", "last_error", "tuned_mhz", "watch_state", "watch_detail",
-                                           "lease_held")]
+                                           "lease_held", "status_at", "rtl433_pid", "rtl433_cpu_pct", "last_level_at",
+                                           "last_tuned_at", "lease_expires", "lines")]
         with self.lock, self.db:
             self.db.execute("INSERT OR IGNORE INTO receivers (name) VALUES (?)", (name,))
             if cols:
                 self.db.execute(f"UPDATE receivers SET {', '.join(c + '=?' for c in cols)} WHERE name=?",
                                 [fields[c] for c in cols] + [name])
+
+    def receiver_usb_error(self, name: str, line: str, at: dt.datetime) -> None:
+        with self.lock, self.db:
+            self.db.execute("INSERT OR IGNORE INTO receivers (name) VALUES (?)", (name,))
+            self.db.execute("UPDATE receivers SET usb_errors=usb_errors+1, last_usb_error=?, last_usb_error_at=? "
+                            "WHERE name=?", (line[:300], iso(at), name))
 
     def receiver_error(self, name: str, error: str) -> None:
         with self.lock, self.db:
@@ -396,6 +428,7 @@ class Store:
                  "discoveries": self.db.execute("DELETE FROM discoveries WHERE device_id=?", (device_id,)).rowcount,
                  "devices": self.db.execute("DELETE FROM devices WHERE id=?", (device_id,)).rowcount}
             self.db.execute("DELETE FROM hour_seen WHERE device_id=?", (device_id,))
+            self.db.execute("DELETE FROM day_seen WHERE device_id=?", (device_id,))
         return n
 
     def purge_packets(self, before: dt.datetime | None = None, owned: bool | None = None) -> int:
@@ -432,6 +465,7 @@ class Store:
                 marks = ",".join("?" * len(ids))
                 self.db.execute(f"DELETE FROM packets WHERE device_id IN ({marks})", ids)
                 self.db.execute(f"DELETE FROM discoveries WHERE device_id IN ({marks})", ids)
+                self.db.execute(f"DELETE FROM day_seen WHERE device_id IN ({marks})", ids)
                 self.db.execute(f"DELETE FROM devices WHERE id IN ({marks})", ids)
             out["devices_forgotten"] = len(gone)
             # ephemeral protocols' "new device" discoveries carry no device_id: none are made (discovery.py)

@@ -281,6 +281,7 @@ def test_feed_down_and_quiet_receiver(st):
     st.receiver_update("OBS-R09", connected=1, connected_at=store.iso(at(12)), watch_state="running")
     discovery.check(st, at(13))
     assert st.one("SELECT resolved_at FROM discoveries WHERE kind='feed_down'")["resolved_at"]
+    st.receiver_update("OBS-R09", last_level_at=store.iso(at(12 + 60 * 7)), last_line_at=store.iso(at(12 + 60 * 7)))
     assert discovery.check(st, at(12 + 60 * 7))                                  # 7 h connected, nothing decoded
     assert st.one("SELECT kind FROM discoveries WHERE kind='quiet'")
     st.receiver_update("OBS-R09", watch_state="off")                            # the watch is off: not a fault

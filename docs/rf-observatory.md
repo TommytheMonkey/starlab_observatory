@@ -1,5 +1,8 @@
 # RF observatory: BlueWatch's RF log as a device inventory (2026-12-06)
 
+See also docs/r09-investigation-2026-12-06.md (why R09 decodes so little) and docs/rf-coverage-plan.md (more
+bands, more receivers).
+
 The RF log watch (`aobs.rflog`, docs/rflog.md) runs rtl_433 on OBS-R09 and serves its output on 127.0.0.1:5051.
 BlueWatch reads that feed into its chronological RF log. The RF observatory (`aobs.rfobs`) is a second reader of the
 same feed. It turns the decodes into a persistent device inventory with classification, a protocol library,
@@ -131,6 +134,64 @@ Bands are configurable (`[[rfobs.bands]]`); the defaults are 315, 345, 390, 433,
 - **Real-time.** The page polls: the Live tab every 3 s for new packets after the last id, and the other tabs every
   15-30 s. There is no push channel, matching Starlab's other pages.
 
+## Receiver health (`health.py`)
+
+A running process is not a healthy receiver. The Receiver health tab checks each link on its own:
+
+| Check | OK when | Source |
+|---|---|---|
+| Service | the RF log watch is running rtl_433 and its status.json is under `status_stale_s` (120 s) old | status.json `state`, `at` |
+| SDR | rtl_433 is running and no USB error was seen in the last 10 min | status.json `rtl433_pid`; librtlsdr/libusb lines in the feed |
+| Receiver lease | the watch holds the broker lease and it hasn't expired | status.json `lease_held`, `lease_expires` |
+| Samples | rtl_433's "Auto Level" lines arrive (under `samples_stale_s`, 90 s) | feed |
+| Hopping | a "Tuned to" line at least every 3 hops (or 60 s) | feed |
+| Decoder | rtl_433 uses at least `decoder_min_cpu_pct` (0.2 %) CPU | /proc/PID/stat |
+| Decodes | silence is shorter than `quiet_factor` (5) expected gaps at this receiver's own 7-day rate, overall and per band | hourly table, noise buckets as receiving time |
+| Noise floor | within `noise_rise_db`/`noise_fall_db` (6 dB) of its 7-day median at the same frequency **and gain**; under `noise_overload_db` (-12 dBFS) | noise table |
+| Ingestion | the observatory's feed connection delivers lines | feed |
+
+- **Quiet bands.** The decode baseline is the receiver's own rate, so R09's few meters a day don't alarm. A band
+  is watched on its own only if it usually decodes `band_min_per_day` (4) a day. Without 24 h of receiving
+  history the fixed `quiet_alert_h` (6 h) applies.
+- **Gain.** Each noise reading is stored with the tuner gain it was taken at, and the baseline uses only readings
+  at the current gain. A gain change starts a new baseline (3 h of readings, `noise_min_buckets`), so it never
+  raises an alarm.
+- **Alerts.** A check at warn or bad opens one discovery and resolves it when the check is OK again. Kinds:
+  `quiet`, `noise_floor`, `samples_stalled`, `decoder_stalled`, `usb_error`, `not_hopping`, `lease_lost`,
+  `watch_error`, `feed_stalled`. Nothing is checked or alerted while the watch is off (an idle or unplugged
+  receiver is normal).
+- **USB errors.** The RF log now sends rtl_433's stderr into the feed as well, which is where librtlsdr prints
+  them. BlueWatch ignores non-JSON lines.
+
+## Long-term record (`climate.py`)
+
+Daily statistics with no device identities. They are kept for years (`climate_days = 0`, the default, means
+forever), independently of the inventory, packet retention, purges and "Forget".
+
+- **`climate_activity`.** Day × band × category × protocol × modulation: packets, transmissions, distinct
+  devices, mean and peak level.
+- **`climate_diversity`.** Protocols and categories per band per day.
+- **`climate_hourly`.** Band-level hour series.
+- **`climate_noise`.** The daily noise floor per frequency and gain: mean, p10/p50/p90, min/max.
+- **`climate_receiver`.** Per day: minutes receiving, decodes, protocols, median SNR, and the 5th-percentile
+  decoded level (a sensitivity trend).
+- **`protocols`.** The catalog of every protocol ever heard, with first and last time heard (protocol-level,
+  never pruned).
+
+How third-party activity stays out:
+- **No identifiers.** No id, key, channel or reading is copied.
+- **Rare protocols.** A protocol heard from fewer than `climate_k` (3) third-party devices in a day is folded
+  into "(rare)" in its band and category, and its device count is left empty. One neighbour's car or meter can't
+  be followed day by day.
+- **Hourly series.** Vehicles, remotes and security sensors (`climate_hourly_exclude`) are left out of it.
+- **Roll-up timing.** A day is rolled up once, after it ends (UTC), before that night's retention prune. The
+  per-day device ids it counts (`day_seen`) are then deleted.
+- **Days before schema 2** have no distinct-device counts, so they are recorded entirely as "(rare)".
+
+The Spectrum tab's **Long-term record** panel charts it: transmissions per band, protocol diversity, daily noise
+floor, weakest decoded level, median SNR, hours receiving, modulation and category, hour of day, by month.
+API: `GET /v1/rfobs/climate?range=`.
+
 ## Retention and size
 
 All settings live in `~/.config/starlab/rfobs.toml` (example: deploy/rflog/rfobs.toml).
@@ -141,6 +202,7 @@ All settings live in `~/.config/starlab/rfobs.toml` (example: deploy/rflog/rfobs
 | Packets of yours / authorized | `packets_days_owned` (365) |
 | Telemetry | `telemetry_days` (365) |
 | Hourly aggregates | `hourly_days` (400) |
+| Long-term record (no identities) | `climate_days` (0 = forever) |
 | Handled discoveries | 180 days |
 | Third-party vehicles | `ephemeral_hours` (24) |
 
@@ -149,6 +211,9 @@ All settings live in `~/.config/starlab/rfobs.toml` (example: deploy/rflog/rfobs
   about 24 MB of RAM. The unit caps memory at 384 MB and CPU at 50 %.
 - **Schema.** Versioned with `PRAGMA user_version` (store.py `SCHEMA_VERSION`, one step per version). The store
   refuses a newer database.
+  - 1 → 2 only adds tables, and nullable or defaulted columns (`ALTER TABLE ADD COLUMN`). It changes no existing
+    rows, so schema-1 code can still read the file.
+  - It was tested on this morning's real schema-1 scratch database: 40 packets and 12 noise rows kept.
 
 ## Install
 

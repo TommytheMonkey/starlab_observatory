@@ -373,11 +373,11 @@ VIEWS.overview = async (gen) => {
                                       api(`/v1/rfobs/analytics?${qs({...rangeQ("hist", "7d")})}`)]);
     if (gen !== S.gen) return;
     const d = o.devices, rx = o.receivers || [];
-    const down = rx.filter((r) => r.health === "down"), quiet = rx.filter((r) => r.health === "quiet");
+    const down = rx.filter((r) => r.health === "down"), sick = rx.filter((r) => r.health === "warn" || r.health === "bad");
     const maxS = Math.max(1, ...o.strip.map((x) => x.packets));
     $("view").innerHTML = `
     ${down.length ? `<div class="banner warn"><b>Receiver feed down:</b> ${esc(down.map((r) => r.name).join(", "))}. See <a data-go href="${BASE}/receivers">Receiver health</a>.</div>` : ""}
-    ${quiet.length ? `<div class="banner warn"><b>No decodes for an hour:</b> ${esc(quiet.map((r) => r.name).join(", "))}. Check the noise floor under <a data-go href="${BASE}/receivers">Receiver health</a>.</div>` : ""}
+    ${sick.map((r) => `<div class="banner warn"><b>${esc(r.name)}:</b> ${esc(r.problems.join(", "))} need attention. See <a data-go href="${BASE}/receivers">Receiver health</a>.</div>`).join("")}
     <div class="panel"><h2>Now</h2><div class="stats">
       ${stat(d.total, "Unique devices", d.yours ? `${d.yours} yours / authorized` : "all ever kept")}
       ${stat(d.active_1h, "Active, last hour")}
@@ -677,7 +677,8 @@ VIEWS.live = async (gen) => {
 
 // ---- spectrum (packet-derived) + measured noise
 VIEWS.spectrum = async (gen) => {
-  const sp = await api(`/v1/rfobs/spectrum?${qs({...rangeQ("spec", "24h"), tz: tzMinutes(), receiver: S.specRx || ""})}`);
+  const [sp, cl] = await Promise.all([api(`/v1/rfobs/spectrum?${qs({...rangeQ("spec", "24h"), tz: tzMinutes(), receiver: S.specRx || ""})}`),
+                                      api(`/v1/rfobs/climate?${qs({...rangeQ("clim", "all"), receiver: S.specRx || ""})}`)]);
   if (gen !== S.gen) return;
   const band = S.specBand || (sp.by_band.find((b) => b.band) || {}).band || (sp.bands[0] || {}).name;
   const bcfg = sp.bands.find((b) => b.name === band);
@@ -717,10 +718,39 @@ VIEWS.spectrum = async (gen) => {
   <div class="panel"><h2>Measured noise floor</h2>
     ${lineChart(noiseF.map((k) => ({name: `${k} MHz`, points: sp.noise.filter((x) => `${x.receiver} ${x.freq_mhz}` === k).map((x) => [new Date(x.t + ":00Z").getTime(), x.level])})), {unit: "dB", label: "noise floor", gap: 3600e3})}
     <p class="note">The one real RF measurement here: rtl_433's own noise estimate at each tuned frequency (5-minute averages). A sudden rise
-    across bands usually means an overloaded front end or local interference, not more devices.</p></div>`;
+    across bands usually means an overloaded front end or local interference, not more devices.</p></div>
+  ${climatePanel(cl)}`;
   document.querySelectorAll("[data-band]").forEach((b) => b.onclick = () => { S.specBand = b.dataset.band; route(true); });
   $("specrx").onchange = (e) => { S.specRx = e.target.value; route(true); };
 };
+
+// the long-term record: daily statistics with no device identities, kept for years (climate.py)
+function climatePanel(cl) {
+  const D = (d) => new Date(d + "T12:00:00Z").getTime();
+  const series = (rows, key, val, name) => [...new Set(rows.map((r) => r[key]))].map((k) => ({name: name(k), points: rows.filter((r) => r[key] === k).map((r) => [D(r.day), r[val]]).filter((p) => p[1] != null)}));
+  const nk = (r) => `${r.receiver} ${r.freq_mhz} MHz${r.gain ? " @" + r.gain : ""}`;
+  const noise = [...new Set(cl.noise.map(nk))].map((k) => ({name: k, points: cl.noise.filter((r) => nk(r) === k).map((r) => [D(r.day), r.p50])}));
+  const span = cl.span || {};
+  const months = [...new Set(cl.by_month.map((r) => r.month))], mb = [...new Set(cl.by_month.map((r) => r.band))];
+  return `<div class="panel"><h2>Long-term record <span class="spacer"></span>${rangeBar("clim", "all", () => route(true))}</h2>
+    <p class="muted small" style="margin-top:0">${span.days ? `${esc(span.days)} days recorded, ${esc(span.first)} to ${esc(span.last)}.` : "Nothing yet: each day is added after it ends (UTC)."}
+      Counts and levels only: no device identities. A protocol heard from fewer than ${esc(cl.k)} other people's devices in a day is kept as “(rare)”, and
+      ${esc(cl.hourly_excludes.join(", "))} are left out of the hour-by-hour series. Kept independently of the inventory and packet retention.</p>
+    <div class="cols">
+      <div><h3>Transmissions per day by band</h3>${lineChart(series(cl.by_band, "band", "transmissions", (b) => b || "outside the bands"), {label: "transmissions per day", y0: 0})}</div>
+      <div><h3>Protocol diversity (protocols heard per day)</h3>${lineChart([{name: "protocols", points: cl.diversity.map((r) => [D(r.day), r.protocols])}], {label: "protocols per day", y0: 0})}</div>
+      <div><h3>Noise floor, daily median</h3>${lineChart(noise, {unit: "dB", label: "daily noise floor"})}</div>
+      <div><h3>Receiver sensitivity: weakest decoded level (5th percentile)</h3>${lineChart(series(cl.receivers, "receiver", "rssi_p05", (r) => r), {unit: "dBFS", label: "weakest decodes"})}
+        <p class="note">Lower is better: the faintest transmissions the receiver still decoded that day.</p></div>
+      <div><h3>Median SNR of decodes</h3>${lineChart(series(cl.receivers, "receiver", "snr_p50", (r) => r), {unit: "dB", label: "median SNR"})}</div>
+      <div><h3>Hours receiving per day</h3>${lineChart(cl.receivers.map((r) => r.receiver).filter((v, i, a) => a.indexOf(v) === i).map((rx) => ({name: rx, points: cl.receivers.filter((r) => r.receiver === rx).map((r) => [D(r.day), r.sample_minutes / 60])})), {unit: "h", label: "hours receiving", y0: 0})}</div>
+      <div><h3>Modulation</h3>${hbars(cl.by_modulation.map((r) => ({label: r.modulation || "(rare, not split)", value: r.transmissions})))}</div>
+      <div><h3>Category</h3>${hbars(cl.by_category.map((r) => ({label: r.category, value: r.transmissions})))}</div>
+      <div><h3>Hour of day (UTC, all days)</h3>${columns(Array.from({length: 24}, (_, h) => ({label: String(h), value: cl.hour_of_day_utc.filter((r) => r.h === h).reduce((a, r) => a + r.transmissions, 0)})), {every: 3, label: "transmissions by UTC hour"})}</div>
+    </div>
+    <h3>By month (seasonal)</h3>${months.length ? `<table><tr><th>Month</th>${mb.map((b) => `<th class="num">${esc(b || "other")}</th>`).join("")}</tr>${months.map((m) => `<tr><td>${esc(m)}</td>${mb.map((b) => { const r = cl.by_month.find((x) => x.month === m && x.band === b); return `<td class="num">${r ? esc(fmtN(r.transmissions)) : "–"}</td>`; }).join("")}</tr>`).join("")}</table>` : `<p class="note">No months yet.</p>`}
+    <h3>Protocols ever heard</h3><p class="small">${cl.protocols_ever.map((p) => `${esc(p.model)} <span class="muted">(${esc((p.first_seen || "").slice(0, 10))})</span>`).join(" · ") || "–"}</p></div>`;
+}
 
 // ---- telemetry (your and authorized devices)
 VIEWS.telemetry = async (gen) => {
@@ -825,7 +855,10 @@ VIEWS.discoveries = async (gen) => {
   if (gen !== S.gen) return;
   const KINDS = [["new_protocol", "New protocol"], ["new_device", "New device"], ["new_band", "New band"], ["new_frequency", "New frequency"],
                  ["new_modulation", "New modulation"], ["unusual", "Unusual transmission"], ["silent", "Monitored device silent"],
-                 ["battery_low", "Low battery"], ["feed_down", "Receiver feed down"], ["quiet", "Receiver quiet"]];
+                 ["battery_low", "Low battery"], ["feed_down", "Receiver feed down"], ["quiet", "Receiver: no decodes"],
+                 ["noise_floor", "Receiver: noise floor"], ["samples_stalled", "Receiver: no samples"], ["decoder_stalled", "Receiver: decoder stalled"],
+                 ["usb_error", "Receiver: USB error"], ["not_hopping", "Receiver: not hopping"], ["lease_lost", "Receiver: lease"],
+                 ["watch_error", "Receiver: RF log watch"], ["feed_stalled", "Receiver: feed stalled"]];
   $("view").innerHTML = `<div class="panel"><h2>Discoveries <span class="spacer"></span><button class="btn small" id="ackall">Acknowledge all new</button></h2>
     <div class="filters"><label>Show<select data-xf="state"><option value="">New and acknowledged</option><option value="new" ${f.state === "new" ? "selected" : ""}>New</option>
       <option value="dismissed" ${f.state === "dismissed" ? "selected" : ""}>Dismissed</option><option value="all" ${f.state === "all" ? "selected" : ""}>Everything</option></select></label>
@@ -846,7 +879,15 @@ VIEWS.receivers = async (gen) => {
   const draw = async () => {
     const d = await api("/v1/rfobs/receivers");
     if (gen !== S.gen) return;
-    const H = {ok: ["decoding", "ok"], quiet: ["no decodes for an hour", "warn"], idle: ["watch not running rtl_433", ""], down: ["feed down", "bad"]};
+    const H = {ok: ["healthy", "ok"], warn: ["needs attention", "warn"], bad: ["fault", "bad"], idle: ["watch not running rtl_433", ""], down: ["feed down", "bad"]};
+    const CS = {ok: ["ok", "ok"], warn: ["warning", "warn"], bad: ["fault", "bad"], off: ["off", ""], unknown: ["–", ""]};
+    const checklist = (r) => `<table class="checks"><tr><th>Check</th><th>State</th><th>Detail</th></tr>${(r.checks || []).map((c) => `<tr><td>${esc(c.label)}</td>
+      <td><span class="tag ${CS[c.state][1]}">${esc(CS[c.state][0])}</span></td><td class="small">${esc(c.detail)}</td></tr>`).join("")}</table>`;
+    const noiseTable = (r) => { const n = ((r.checks || []).find((c) => c.key === "noise") || {}).freqs || []; return n.length ? `<table><tr><th class="num">MHz</th><th class="num">Now</th><th class="num">Baseline</th><th class="num">Change</th><th>Gain</th><th></th></tr>
+      ${n.map((x) => `<tr><td class="num">${esc(x.freq_mhz)}</td><td class="num">${esc(x.level)} dB</td><td class="num">${x.baseline != null ? esc(x.baseline) + " dB" : `<span class="muted">building (${esc(x.buckets)}/36)</span>`}</td>
+        <td class="num">${x.delta != null ? esc((x.delta > 0 ? "+" : "") + x.delta) + " dB" : "–"}</td><td>${esc(x.gain || "–")}</td><td><span class="tag ${CS[x.state][1]}">${esc(CS[x.state][0])}</span></td></tr>`).join("")}</table>` : ""; };
+    const bandTable = (r) => { const d = (r.checks || []).find((c) => c.key === "decodes") || {}; const b = d.bands || []; return b.length ? `<table><tr><th>Band</th><th class="num">Usual rate</th><th class="num">Silent for</th><th class="num">Warn after</th><th></th></tr>
+      ${b.map((x) => `<tr><td>${esc(x.band)}</td><td class="num">${esc(x.per_hour.toFixed(2))}/h</td><td class="num">${esc(dur(x.silent_s))}</td><td class="num">${esc(x.limit_h)} h</td><td><span class="tag ${CS[x.state][1]}">${esc(CS[x.state][0])}</span></td></tr>`).join("")}</table>` : `<p class="note">No band decodes often enough (4 a day) to be watched on its own; the receiver's overall rate is.</p>`; };
     const st = d.store || {}, ret = d.retention || {};
     $("view").innerHTML = `${d.receivers.map((r) => `<div class="panel"><h2>${esc(r.name)} <span class="tag ${H[r.health][1]}">${esc(H[r.health][0])}</span></h2>
       <div class="cols"><dl class="kv">
@@ -860,6 +901,10 @@ VIEWS.receivers = async (gen) => {
         <dt>Total</dt><dd>${esc(fmtN(r.packets))} packets</dd><dt>Ingestion errors</dt><dd>${esc(r.errors)}${r.last_error ? ` · <span class="small">${esc(r.last_error)}</span>` : ""}</dd>
         <dt>Noise floor now</dt><dd>${r.noise_db != null ? `${esc(r.noise_db)} dB` : "–"}</dd>
         <dt>Last hour by frequency</dt><dd>${(r.noise_by_freq || []).map((n) => `${esc(n.freq_mhz)} MHz ${esc(n.level.toFixed(1))} dB`).join(" · ") || "–"}</dd></dl></div>
+      <h3 style="margin-top:10px">Health, link by link</h3>${checklist(r)}
+      <div class="cols"><div><h3>Noise floor against its own baseline</h3>${noiseTable(r) || `<p class="note">No readings yet.</p>`}</div><div><h3>Decodes by band</h3>${bandTable(r)}</div></div>
+      <p class="note">A running process is not a healthy receiver: each link is checked on its own. Rates and noise are compared with this receiver's own last
+      ${esc(d.health_settings ? d.health_settings.baseline_days : 7)} days, and noise only at the same frequency and gain, so a naturally quiet band or a gain change isn't a fault.</p>
       ${r.name === "OBS-R09" ? `<h3 style="margin-top:10px">OBS-R09 controls</h3><div id="rflog"></div>` : ""}</div>`).join("") || `<div class="panel empty">No receiver feeds yet.</div>`}
     <div class="panel"><h2>Storage and retention</h2><dl class="kv"><dt>Database</dt><dd>${esc(((st.bytes || 0) / 1e6).toFixed(1))} MB · ${esc(fmtN(st.devices))} devices · ${esc(fmtN(st.packets))} packets · ${esc(fmtN(st.telemetry))} readings · ${esc(fmtN(st.hourly))} hourly rows</dd></dl>
       <p class="note">Kept: packets of other people's devices ${esc(ret.packets_days_other)} days; your and authorized devices' packets ${esc(ret.packets_days_owned)} days and readings

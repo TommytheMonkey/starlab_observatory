@@ -67,7 +67,7 @@ def test_proxy_needs_the_sign_in_and_forwards(stack):
     assert call("/v1/rfobs/overview")[0] == 401
     for path in ("overview", "devices?category=thermo", "devices/1", "devices/1/telemetry", "packets?limit=3",
                  "spectrum?range=24h&tz=60", "analytics?range=7d", "protocols?all=1", "protocols/SCMplus",
-                 "discoveries?state=all", "receivers"):
+                 "discoveries?state=all", "receivers", "climate?range=all", "climate?range=30d&receiver=OBS-R09"):
         code, d, h = call(f"/v1/rfobs/{path}", headers=COOKIE)
         assert code == 200, (path, d)
         assert h["cache-control"] == "no-store"
@@ -142,6 +142,8 @@ def test_page_draws_safely_and_says_what_is_measured():
         assert f'["{tab}", ' in page, tab
     assert "Decoded packet activity, not a spectrum measurement." in page and "Measured noise floor" in page
     assert "is not a measure of distance" in page and "A level is not a distance" in page
+    assert "Long-term record" in page and "/v1/rfobs/climate" in page and "Health, link by link" in page
+    assert "A running process is not a healthy receiver" in page
     assert '"X-AOBS-RF": "1"' in page and "<iframe" not in page
     assert "eval(" not in page and "new Function" not in page and "alert(" not in page and "confirm(" not in page
     # text that comes from radio decodes or the user never goes into the page unescaped

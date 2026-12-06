@@ -25,7 +25,7 @@ import datetime as dt
 import logging
 from typing import Any
 
-from . import registry
+from . import health, registry
 from .store import Store, authorized, iso, parse
 
 LOG = logging.getLogger("aobs.rfobs.discovery")
@@ -138,16 +138,31 @@ def check(store: Store, at: dt.datetime) -> list[int]:
                 made.append(i)
         elif rx["connected"] and store.is_open(key):
             store.resolve(key, at)
-        qkey = f"quiet:{rx['name']}"
-        since = parse(rx.get("last_decode")) or parse(rx.get("connected_at"))
-        running = rx.get("watch_state") in (None, "running")
-        if rx["connected"] and running and since and (at - since).total_seconds() > s.quiet_alert_h * 3600:
-            i = store.discover("quiet", "warning", "receiver", f"No decodes from {rx['name']}",
-                               f"Connected and running, but nothing decoded since {iso(since)}: antenna, gain or "
-                               f"an overloaded front end (see the noise floor under Receiver health).", qkey, at,
-                               subject=rx["name"])
+        if rx["connected"]:
+            made += health_discoveries(store, rx, at)
+    return made
+
+
+# A health check that goes warn/bad opens one discovery; it resolves when the check is ok again (and can recur).
+# "decodes" keeps the kind "quiet" it always had. "off" and "unknown" never alert: a watch that is off, or a baseline
+# still being built, is not a fault (unplugged or idle receivers are normal here).
+HEALTH_KINDS = {"service": "watch_error", "sdr": "usb_error", "lease": "lease_lost", "samples": "samples_stalled",
+                "hopping": "not_hopping", "decoder": "decoder_stalled", "decodes": "quiet", "noise": "noise_floor",
+                "pipeline": "feed_stalled"}
+HEALTH_TITLES = {"service": "RF log watch in trouble", "sdr": "USB error", "lease": "Running without a lease",
+                 "samples": "No samples", "hopping": "Not hopping", "decoder": "Decoder stalled",
+                 "decodes": "No decodes", "noise": "Noise floor changed", "pipeline": "Feed stalled"}
+
+
+def health_discoveries(store: Store, rx: dict[str, Any], at: dt.datetime) -> list[int]:
+    made = []
+    for c in health.checks(store, rx, at):
+        key = f"{'quiet' if c['key'] == 'decodes' else 'health:' + c['key']}:{rx['name']}"
+        if c["state"] in ("warn", "bad"):
+            i = store.discover(HEALTH_KINDS[c["key"]], "critical" if c["state"] == "bad" else "warning", "receiver",
+                               f"{HEALTH_TITLES[c['key']]}: {rx['name']}", c["detail"], key, at, subject=rx["name"])
             if i:
                 made.append(i)
-        elif store.is_open(qkey) and rx.get("last_decode") and (at - parse(rx["last_decode"])).total_seconds() < 600:
-            store.resolve(qkey, at)
+        elif c["state"] == "ok" and store.is_open(key):
+            store.resolve(key, at)
     return made

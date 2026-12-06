@@ -9,6 +9,7 @@ aobs.web.rfobs_proxy with the usual sign-in; nothing else listens.
   GET  /v1/rfobs/export            the packet filters + format=json|csv (owned / authorized devices only)
   GET  /v1/rfobs/spectrum          ?range|from/to receiver tz
   GET  /v1/rfobs/analytics         ?range|from/to
+  GET  /v1/rfobs/climate           ?range|from/to receiver   the long-term record (no device identities)
   GET  /v1/rfobs/protocols         ?all=1
   GET  /v1/rfobs/protocols/<model>
   GET  /v1/rfobs/discoveries       ?state=new|ack|dismissed|all kind severity category before limit
@@ -97,6 +98,8 @@ def make_handler(st: Store, token: str, clock: Callable[[], dt.datetime]) -> typ
                     return self._send(200, views.spectrum(st, q, now))
                 if path == "/v1/rfobs/analytics":
                     return self._send(200, views.analytics(st, q, now))
+                if path == "/v1/rfobs/climate":
+                    return self._send(200, views.climate_view(st, q, now))
                 if path == "/v1/rfobs/protocols":
                     return self._send(200, views.protocols(st, q))
                 if m := re.fullmatch(r"/v1/rfobs/protocols/([^/]{1,80})", path):

@@ -12,7 +12,7 @@ import io
 import json
 from typing import Any
 
-from . import normalize, registry
+from . import climate, health, normalize, registry
 from .store import Store, device_view, hour_key, iso, parse
 
 UTC = dt.timezone.utc
@@ -393,6 +393,14 @@ def protocol(st: Store, model: str) -> dict[str, Any]:
     return {**d, **(r or {}), "devices": devs, "observed": r is not None}
 
 
+# ------------------------------------------------------------------ the long-term record
+def climate_view(st: Store, q: dict[str, list[str]], now: dt.datetime) -> dict[str, Any]:
+    frm, to, r = range_of(q, now, "30d")
+    rx = _one(q, "receiver")
+    return {"range": r, "from": iso(frm), "to": iso(to),
+            **climate.view(st, None if r == "all" else frm, to, rx or None)}
+
+
 # ------------------------------------------------------------------ discoveries and receivers
 def discoveries(st: Store, q: dict[str, list[str]]) -> dict[str, Any]:
     where, args = ["1=1"], []
@@ -428,17 +436,18 @@ def receivers(st: Store, now: dt.datetime) -> dict[str, Any]:
         r["noise_by_freq"] = st.q("SELECT freq_mhz, SUM(level_sum)/SUM(n) AS level FROM noise WHERE receiver=? AND t>=? "
                                   "GROUP BY freq_mhz ORDER BY freq_mhz",
                                   (r["name"], (now - dt.timedelta(hours=1)).strftime('%Y-%m-%dT%H:%M')))
-        if not r["connected"]:
-            r["health"] = "down"
-        elif r.get("watch_state") not in (None, "running"):
-            r["health"] = "idle"
-        else:
-            last = parse(r.get("last_decode"))
-            r["health"] = "ok" if last and (now - last).total_seconds() < 3600 else "quiet"
+        if not r.get("last_decode"):
+            r["last_decode"] = (st.one("SELECT MAX(at) AS t FROM packets WHERE receiver=?", (r["name"],)) or {}).get("t")
+        r["checks"] = health.checks(st, r, now)
+        r["health"] = health.summary(r["checks"], r)
+        r["problems"] = [c["label"] for c in r["checks"] if c["state"] in ("warn", "bad")]
         out.append(r)
     ret = {k: getattr(st.s, k) for k in ("packets_days_other", "packets_days_owned", "telemetry_days", "hourly_days",
                                          "ephemeral_hours", "forget_days_other", "discoveries_days")}
-    return {"receivers": out, "store": st.size(), "retention": ret}
+    hs = {k: getattr(st.s, k) for k in ("baseline_days", "quiet_factor", "noise_rise_db", "noise_fall_db",
+                                        "noise_overload_db", "samples_stale_s", "status_stale_s")}
+    ret["climate_days"] = st.s.climate_days
+    return {"receivers": out, "store": st.size(), "retention": ret, "health_settings": hs}
 
 
 def unit_convert(field: str, value: float, units: str) -> tuple[float, str]:

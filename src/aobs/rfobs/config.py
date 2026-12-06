@@ -61,6 +61,26 @@ class Settings:
     feed_down_alert_s: float = 600.0         # a feed down this long -> one "receiver" discovery
     quiet_alert_h: float = 6.0               # a connected feed with no decode for this long -> one discovery
     max_db_mb: float = 2048.0                # packets of third-party devices are pruned harder above this
+    # receiver health (health.py): every check is per receiver and compares it with its own history
+    status_stale_s: float = 120.0            # the RF log watch's status.json older than this -> the watch is hung
+    samples_stale_s: float = 90.0            # no "Auto Level" line for this long -> no samples reaching rtl_433
+    decoder_min_cpu_pct: float = 0.2         # rtl_433 using less CPU than this while running -> decoder stalled
+    baseline_days: float = 7.0               # history the decode-rate and noise baselines are taken from
+    baseline_min_hours: float = 24.0         # less receiving time than this -> no baseline yet (quiet_alert_h)
+    quiet_factor: float = 5.0                # silent for this many expected gaps (1 / usual rate) -> warning
+    quiet_min_h: float = 1.0
+    quiet_max_h: float = 48.0
+    band_min_per_day: float = 4.0            # bands decoding less than this per day aren't watched on their own
+    noise_window_min: float = 15.0           # "now" for the noise floor: the mean of this many minutes
+    noise_rise_db: float = 6.0               # above the baseline median by this -> warning (twice -> critical)
+    noise_fall_db: float = 6.0               # below it by this -> warning (antenna, cable or LNA power)
+    noise_overload_db: float = -12.0         # a floor above this (dBFS) is near overload whatever the baseline
+    noise_min_buckets: int = 36              # 5-minute readings (3 h) needed at that frequency and gain
+    # the long-term record (climate.py): no device identities; kept independently of the inventory
+    climate_days: float = 0.0                # 0 = forever
+    climate_k: int = 3                       # a protocol heard from fewer third-party devices in a day is "(rare)"
+    climate_hourly_exclude: list[str] = dataclasses.field(
+        default_factory=lambda: ["automotive", "remote", "security"])
 
     def path(self, name: str) -> pathlib.Path:
         return pathlib.Path(self.data_dir).expanduser() / name
@@ -91,6 +111,10 @@ class Settings:
                   "ephemeral_hours", "forget_days_other"):
             if float(getattr(self, k)) <= 0:
                 raise ValueError(f"{k} must be above 0")
+        if float(self.climate_days) < 0 or int(self.climate_k) < 1:
+            raise ValueError("climate_days must be 0 (forever) or more, climate_k 1 or more")
+        if self.quiet_factor <= 0 or self.noise_rise_db <= 0 or self.noise_fall_db <= 0:
+            raise ValueError("quiet_factor, noise_rise_db and noise_fall_db must be above 0")
         return self
 
 

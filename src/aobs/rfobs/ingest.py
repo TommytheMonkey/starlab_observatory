@@ -18,6 +18,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import logging
+import os
 import pathlib
 import re
 import socket
@@ -32,7 +33,14 @@ LOG = logging.getLogger("aobs.rfobs.ingest")
 UTC = dt.timezone.utc
 TUNED = re.compile(r"Tuned to (\d+(?:\.\d+)?)\s*MHz")
 NOISE = re.compile(r"estimated noise (-?\d+(?:\.\d+)?) dB")
+LEVEL = b"Auto Level:"
+# librtlsdr / libusb trouble, as rtl_433 and librtlsdr print it (the RF log sends rtl_433's stderr to the feed too)
+USB_ERROR = re.compile(r"cb transfer status|async read (?:failed|stalled)|rtlsdr_read_async|LIBUSB_ERROR|"
+                       r"usb_claim_interface|usb_open error|Failed to open rtlsdr|No supported devices|"
+                       r"rtlsdr_demod_write_reg failed|r82xx_write: i2c wr failed|device lost", re.I)
+WRITE_EVERY_S = 10.0
 MAX_LINE = 65536
+CLK_TCK = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
 
 
 class FeedReader:
@@ -50,6 +58,9 @@ class FeedReader:
         self.store.receiver_update(self.name, target=t, model=feed.get("receiver_model"),
                                    hostname=socket.gethostname(), connected=0)
         self.lines = 0
+        self.proc_root = pathlib.Path(feed.get("proc_root") or "/proc")
+        self._cpu: tuple[int, float, float] | None = None       # (pid, cpu seconds, monotonic time)
+        self._written: dict[str, float] = {}
 
     def start(self) -> None:
         self.thread.start()
@@ -71,15 +82,41 @@ class FeedReader:
             st = json.loads(pathlib.Path(path).read_text())
         except (OSError, ValueError):
             return
-        self.status = st if isinstance(st, dict) else {}
+        self.status = st = st if isinstance(st, dict) else {}
         plan = st.get("plan")
+        pid = st.get("rtl433_pid") if isinstance(st.get("rtl433_pid"), int) else None
         self.store.receiver_update(
             self.name, antenna=_s(st.get("antenna")), gain=_s(st.get("gain_running") or st.get("gain")),
             hop_s=st.get("hop_s") if isinstance(st.get("hop_s"), (int, float)) else None,
             sample_rate=_s(st.get("sample_rate") or self.feed.get("sample_rate"), 16),
             plan=json.dumps(plan) if isinstance(plan, list) else None,
             watch_state=_s(st.get("state")), watch_detail=_s(st.get("detail"), 200),
-            lease_held=1 if st.get("lease_held") else 0)
+            lease_held=1 if st.get("lease_held") else 0, status_at=_s(st.get("at"), 40),
+            lease_expires=_s(st.get("lease_expires"), 40), rtl433_pid=pid, rtl433_cpu_pct=self.cpu_pct(pid))
+
+    def cpu_pct(self, pid: int | None) -> float | None:
+        """rtl_433's CPU use since the last status read (from /proc/PID/stat), or None (unknown)."""
+        if not pid:
+            self._cpu = None
+            return None
+        try:
+            fields = (self.proc_root / str(pid) / "stat").read_text().rsplit(")", 1)[1].split()
+            cpu = (int(fields[11]) + int(fields[12])) / CLK_TCK
+        except (OSError, IndexError, ValueError):
+            self._cpu = None
+            return None
+        now, prev = time.monotonic(), self._cpu
+        self._cpu = (pid, cpu, now)
+        if not prev or prev[0] != pid or now - prev[2] < 1:
+            return None
+        return round(100.0 * (cpu - prev[1]) / (now - prev[2]), 2)
+
+    def mark(self, column: str, now: dt.datetime, force: bool = False) -> None:
+        """Write a "last seen" time at most every WRITE_EVERY_S (the feed can carry many lines a second)."""
+        t = time.monotonic()
+        if force or t - self._written.get(column, -1e9) >= WRITE_EVERY_S:
+            self._written[column] = t
+            self.store.receiver_update(self.name, **{column: iso(now)}, lines=self.lines)
 
     def session(self) -> None:
         sock = self.connect(self.addr, timeout=10)
@@ -127,8 +164,7 @@ class FeedReader:
     def handle(self, line: bytes) -> None:
         now = self.clock()
         self.lines += 1
-        if self.lines % 50 == 1:
-            self.store.receiver_update(self.name, last_line_at=iso(now))
+        self.mark("last_line_at", now)
         text = line.strip()
         if text.startswith(b"{"):
             data = _json(text)
@@ -149,11 +185,17 @@ class FeedReader:
         m = TUNED.search(s)
         if m:
             self.tuned = float(m.group(1))
-            self.store.receiver_update(self.name, tuned_mhz=self.tuned)
+            self.store.receiver_update(self.name, tuned_mhz=self.tuned, last_tuned_at=iso(now))
             return
+        if text.startswith(LEVEL):
+            self.mark("last_level_at", now)
         m = NOISE.search(s)
         if m and self.tuned is not None:
-            self.store.add_noise(self.name, self.tuned, float(m.group(1)), now)
+            self.store.add_noise(self.name, self.tuned, float(m.group(1)), now,
+                                 gain=_s(self.status.get("gain_running") or self.status.get("gain"), 16))
+            return
+        if USB_ERROR.search(s):
+            self.store.receiver_usb_error(self.name, _s(s, 300) or "", now)
 
     def stop(self) -> None:
         self.stopping.set()

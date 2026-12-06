@@ -45,3 +45,11 @@ hi = 870.0
 name = "915 MHz"
 lo = 902.0
 hi = 928.0
+
+# Receiver health (docs/rf-observatory.md "Receiver health"); these are the defaults.
+# noise_rise_db = 6.0            # above the 7-day median at the same frequency and gain -> warning
+# noise_overload_db = -12.0
+# quiet_factor = 5.0             # silent for 5 expected gaps at the receiver's own rate -> warning
+# Long-term record, no device identities (docs/rf-observatory.md "Long-term record").
+# climate_days = 0               # 0 = forever
+# climate_k = 3                  # protocols from fewer third-party devices a day are kept as "(rare)"
