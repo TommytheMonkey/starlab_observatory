@@ -234,7 +234,7 @@ class Watch:
                 "state": self.state, "detail": self.detail, "receiver": self.s.receiver, "owner": ctl["owner"],
                 "antenna_port": ctl["antenna_port"], "antenna": ANTENNAS[ctl["antenna_port"]], "gain": ctl["gain"],
                 "gain_running": self.gain if self.running() else None,
-                "plan": list(self.s.frequencies), "hop_s": self.s.hop_s,
+                "plan": list(self.s.frequencies), "hop_s": self.s.hop_s, "sample_rate": self.s.sample_rate,
                 "lease_held": self.keeper.held,
                 "lease_expires": iso(self.keeper.expires_at) if self.keeper.held and self.keeper.expires_at else None,
                 "decodes": self.decodes, "last_decode_at": self.last_decode_at,

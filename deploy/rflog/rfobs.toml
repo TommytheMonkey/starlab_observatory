@@ -1,0 +1,47 @@
+# RF observatory (aobs.rfobs): the RF log's decodes as a device inventory, analytics and discoveries. Copied to
+# ~/.config/starlab/rfobs.toml by deploy/rflog/setup-rfobs.sh (never overwritten). Every key is optional.
+[rfobs]
+data_dir = "/data/archive/rf-log"   # observatory.sqlite3 lives here, next to the RF log watch's files
+control_port = 8760                 # 127.0.0.1 only: /v1/rfobs, broker token (Starlab's page forwards to it)
+
+# Retention. Devices you mark as yours or authorized keep their packets and telemetry; everything else is short-lived.
+packets_days_other = 2              # raw packets of other people's devices (live view and inspector only)
+packets_days_owned = 365            # raw packets of your / authorized devices
+telemetry_days = 365                # charted readings (your / authorized devices only)
+hourly_days = 400                   # anonymous hourly aggregates (no identities): long-range analytics
+discoveries_days = 180              # acknowledged / dismissed discoveries
+ephemeral_hours = 24                # third-party vehicles (TPMS, key fobs) forgotten this long after last heard
+forget_days_other = 90              # other third-party devices not heard this long are removed (unless named, noted, marked)
+max_db_mb = 2048                    # over this, third-party packets older than 6 h are removed first
+
+# One feed per receiver (each an aobs.rflog-style rtl_433 feed on loopback).
+[[rfobs.feeds]]
+target = "tcp:127.0.0.1:5051"
+status_file = "/data/archive/rf-log/status.json"
+receiver_model = "RTL-SDR Blog V3"
+
+# Monitoring bands: packet activity is grouped by these (edit freely; a band no receiver is tuned to stays empty).
+[[rfobs.bands]]
+name = "315 MHz"
+lo = 310.0
+hi = 320.0
+[[rfobs.bands]]
+name = "345 MHz"
+lo = 340.0
+hi = 350.0
+[[rfobs.bands]]
+name = "390 MHz"
+lo = 385.0
+hi = 395.0
+[[rfobs.bands]]
+name = "433 MHz"
+lo = 433.05
+hi = 434.79
+[[rfobs.bands]]
+name = "868 MHz"
+lo = 863.0
+hi = 870.0
+[[rfobs.bands]]
+name = "915 MHz"
+lo = 902.0
+hi = 928.0

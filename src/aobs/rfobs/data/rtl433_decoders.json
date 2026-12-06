@@ -1,0 +1,1425 @@
+{
+"source": "rtl_433 -R help, rtl_433 version 25.12 (2025-12-12), as installed on observatory 2026-12-06",
+"decoders": [
+{
+"n": 1,
+"default": true,
+"name": "Silvercrest Remote Control"
+},
+{
+"n": 2,
+"default": true,
+"name": "Rubicson, TFA 30.3197 or InFactory PT-310 Temperature Sensor"
+},
+{
+"n": 3,
+"default": true,
+"name": "Prologue, FreeTec NC-7104, NC-7159-675 temperature sensor"
+},
+{
+"n": 4,
+"default": true,
+"name": "Waveman Switch Transmitter"
+},
+{
+"n": 6,
+"default": false,
+"name": "ELV EM 1000"
+},
+{
+"n": 7,
+"default": false,
+"name": "ELV WS 2000"
+},
+{
+"n": 8,
+"default": true,
+"name": "LaCrosse TX Temperature / Humidity Sensor"
+},
+{
+"n": 10,
+"default": true,
+"name": "Acurite 896 Rain Gauge"
+},
+{
+"n": 11,
+"default": true,
+"name": "Acurite 609TXC Temperature and Humidity Sensor"
+},
+{
+"n": 12,
+"default": true,
+"name": "Oregon Scientific Weather Sensor"
+},
+{
+"n": 13,
+"default": false,
+"name": "Mebus 433"
+},
+{
+"n": 14,
+"default": false,
+"name": "Intertechno 433"
+},
+{
+"n": 15,
+"default": true,
+"name": "KlikAanKlikUit Wireless Switch"
+},
+{
+"n": 16,
+"default": true,
+"name": "AlectoV1 Weather Sensor (Alecto WS3500 WS4500 Ventus W155/W044 Oregon)"
+},
+{
+"n": 17,
+"default": true,
+"name": "Cardin S466-TX2"
+},
+{
+"n": 18,
+"default": true,
+"name": "Fine Offset Electronics, WH2, WH5, Telldus Temperature/Humidity/Rain Sensor"
+},
+{
+"n": 19,
+"default": true,
+"name": "Nexus, FreeTec NC-7345, NX-3980, Solight TE82S, TFA 30.3209 temperature/humidity sensor"
+},
+{
+"n": 20,
+"default": true,
+"name": "Ambient Weather F007TH, TFA 30.3208.02, SwitchDocLabs F016TH temperature sensor"
+},
+{
+"n": 21,
+"default": true,
+"name": "Calibeur RF-104 Sensor"
+},
+{
+"n": 22,
+"default": true,
+"name": "X10 RF"
+},
+{
+"n": 23,
+"default": true,
+"name": "DSC Security Contact"
+},
+{
+"n": 24,
+"default": false,
+"name": "Brennenstuhl RCS 2044"
+},
+{
+"n": 25,
+"default": true,
+"name": "Globaltronics GT-WT-02 Sensor"
+},
+{
+"n": 26,
+"default": true,
+"name": "Danfoss CFR Thermostat"
+},
+{
+"n": 29,
+"default": true,
+"name": "Chuango Security Technology"
+},
+{
+"n": 30,
+"default": true,
+"name": "Generic Remote SC226x EV1527"
+},
+{
+"n": 31,
+"default": true,
+"name": "TFA-Twin-Plus-30.3049, Conrad KW9010, Ea2 BL999"
+},
+{
+"n": 32,
+"default": true,
+"name": "Fine Offset Electronics WH1080/WH3080 Weather Station"
+},
+{
+"n": 33,
+"default": true,
+"name": "WT450, WT260H, WT405H"
+},
+{
+"n": 34,
+"default": true,
+"name": "LaCrosse WS-2310 / WS-3600 Weather Station"
+},
+{
+"n": 35,
+"default": true,
+"name": "Esperanza EWS"
+},
+{
+"n": 36,
+"default": true,
+"name": "Efergy e2 classic"
+},
+{
+"n": 37,
+"default": false,
+"name": "Inovalley kw9015b, TFA Dostmann 30.3161 (Rain and temperature sensor)"
+},
+{
+"n": 38,
+"default": true,
+"name": "Generic temperature sensor 1"
+},
+{
+"n": 39,
+"default": true,
+"name": "WG-PB12V1 Temperature Sensor"
+},
+{
+"n": 40,
+"default": true,
+"name": "Acurite 592TXR temp/humidity, 592TX temp, 5n1, 3n1, Atlas weather station, 515 fridge/freezer, 6045 lightning, 899 rain, 1190/1192 leak"
+},
+{
+"n": 41,
+"default": true,
+"name": "Acurite 986 Refrigerator / Freezer Thermometer"
+},
+{
+"n": 42,
+"default": true,
+"name": "HIDEKI TS04 Temperature, Humidity, Wind and Rain Sensor"
+},
+{
+"n": 43,
+"default": true,
+"name": "Watchman Sonic / Apollo Ultrasonic / Beckett Rocket oil tank monitor"
+},
+{
+"n": 44,
+"default": true,
+"name": "CurrentCost Current Sensor"
+},
+{
+"n": 45,
+"default": true,
+"name": "emonTx OpenEnergyMonitor"
+},
+{
+"n": 46,
+"default": true,
+"name": "HT680 Remote control"
+},
+{
+"n": 47,
+"default": true,
+"name": "Conrad S3318P, FreeTec NC-5849-913 temperature humidity sensor, ORIA WA50 ST389 temperature sensor"
+},
+{
+"n": 48,
+"default": false,
+"name": "Akhan 100F14 remote keyless entry"
+},
+{
+"n": 49,
+"default": true,
+"name": "Quhwa"
+},
+{
+"n": 50,
+"default": true,
+"name": "OSv1 Temperature Sensor"
+},
+{
+"n": 51,
+"default": true,
+"name": "Proove / Nexa / KlikAanKlikUit Wireless Switch"
+},
+{
+"n": 52,
+"default": true,
+"name": "Bresser Thermo-/Hygro-Sensor 3CH"
+},
+{
+"n": 53,
+"default": true,
+"name": "Springfield Temperature and Soil Moisture"
+},
+{
+"n": 54,
+"default": true,
+"name": "Oregon Scientific SL109H Remote Thermal Hygro Sensor"
+},
+{
+"n": 55,
+"default": true,
+"name": "Acurite 606TX / Technoline TX960 Temperature Sensor"
+},
+{
+"n": 56,
+"default": true,
+"name": "TFA pool temperature sensor"
+},
+{
+"n": 57,
+"default": true,
+"name": "Kedsum Temperature & Humidity Sensor, Pearl NC-7415"
+},
+{
+"n": 58,
+"default": true,
+"name": "Blyss DC5-UK-WH"
+},
+{
+"n": 59,
+"default": true,
+"name": "Steelmate TPMS"
+},
+{
+"n": 60,
+"default": true,
+"name": "Schrader TPMS"
+},
+{
+"n": 61,
+"default": false,
+"name": "LightwaveRF"
+},
+{
+"n": 62,
+"default": false,
+"name": "Elro DB286A Doorbell"
+},
+{
+"n": 63,
+"default": true,
+"name": "Efergy Optical"
+},
+{
+"n": 64,
+"default": false,
+"name": "Honda Car Key"
+},
+{
+"n": 67,
+"default": true,
+"name": "Radiohead ASK"
+},
+{
+"n": 68,
+"default": true,
+"name": "Kerui PIR / Contact Sensor"
+},
+{
+"n": 69,
+"default": true,
+"name": "Fine Offset WH1050 Weather Station"
+},
+{
+"n": 70,
+"default": true,
+"name": "Honeywell Door/Window Sensor, 2Gig DW10/DW11, RE208 repeater"
+},
+{
+"n": 71,
+"default": true,
+"name": "Maverick ET-732/733 BBQ Sensor"
+},
+{
+"n": 72,
+"default": false,
+"name": "RF-tech"
+},
+{
+"n": 73,
+"default": true,
+"name": "LaCrosse TX141-Bv2, TX141TH-Bv2, TX141-Bv3, TX141W, TX145wsdth, (TFA, ORIA) sensor"
+},
+{
+"n": 74,
+"default": true,
+"name": "Acurite 00275rm,00276rm Temp/Humidity with optional probe"
+},
+{
+"n": 75,
+"default": true,
+"name": "LaCrosse TX35DTH-IT, TFA Dostmann 30.3155 Temperature/Humidity sensor"
+},
+{
+"n": 76,
+"default": true,
+"name": "LaCrosse TX29IT, TFA Dostmann 30.3159.IT Temperature sensor"
+},
+{
+"n": 77,
+"default": true,
+"name": "Vaillant calorMatic VRT340f Central Heating Control"
+},
+{
+"n": 78,
+"default": true,
+"name": "Fine Offset Electronics, WH25, WH32, WH32B, WN32B, WH24, WH65B, HP1000, Misol WS2320 Temperature/Humidity/Pressure Sensor"
+},
+{
+"n": 79,
+"default": true,
+"name": "Fine Offset Electronics, WH0530 Temperature/Rain Sensor"
+},
+{
+"n": 80,
+"default": true,
+"name": "IBIS beacon"
+},
+{
+"n": 81,
+"default": true,
+"name": "Oil Ultrasonic STANDARD FSK"
+},
+{
+"n": 82,
+"default": true,
+"name": "Citroen TPMS"
+},
+{
+"n": 83,
+"default": true,
+"name": "Oil Ultrasonic STANDARD ASK"
+},
+{
+"n": 84,
+"default": true,
+"name": "Thermopro TP11 Thermometer"
+},
+{
+"n": 85,
+"default": true,
+"name": "Solight TE44/TE66, EMOS E0107T, NX-6876-917"
+},
+{
+"n": 86,
+"default": false,
+"name": "Wireless Smoke and Heat Detector GS 558"
+},
+{
+"n": 87,
+"default": true,
+"name": "Generic wireless motion sensor"
+},
+{
+"n": 88,
+"default": true,
+"name": "Toyota TPMS"
+},
+{
+"n": 89,
+"default": true,
+"name": "Ford TPMS"
+},
+{
+"n": 90,
+"default": true,
+"name": "Renault TPMS"
+},
+{
+"n": 91,
+"default": true,
+"name": "inFactory, nor-tec, FreeTec NC-3982-913 temperature humidity sensor"
+},
+{
+"n": 92,
+"default": true,
+"name": "FT-004-B Temperature Sensor"
+},
+{
+"n": 93,
+"default": true,
+"name": "Ford Car Key"
+},
+{
+"n": 94,
+"default": true,
+"name": "Philips outdoor temperature sensor (type AJ3650)"
+},
+{
+"n": 95,
+"default": true,
+"name": "Schrader TPMS EG53MA4, Saab, Opel, Vauxhall, Chevrolet"
+},
+{
+"n": 96,
+"default": true,
+"name": "Nexa"
+},
+{
+"n": 97,
+"default": true,
+"name": "ThermoPro TP08/TP12/TP20 thermometer"
+},
+{
+"n": 98,
+"default": true,
+"name": "GE Color Effects"
+},
+{
+"n": 99,
+"default": true,
+"name": "X10 Security"
+},
+{
+"n": 100,
+"default": true,
+"name": "Interlogix GE UTC Security Devices"
+},
+{
+"n": 101,
+"default": false,
+"name": "Dish remote 6.3"
+},
+{
+"n": 102,
+"default": true,
+"name": "SimpliSafe Home Security System (May require disabling automatic gain for KeyPad decodes)"
+},
+{
+"n": 103,
+"default": true,
+"name": "Sensible Living Mini-Plant Moisture Sensor"
+},
+{
+"n": 104,
+"default": true,
+"name": "Wireless M-Bus, Mode C&T, 100kbps (-f 868.95M -s 1200k)"
+},
+{
+"n": 105,
+"default": true,
+"name": "Wireless M-Bus, Mode S, 32.768kbps (-f 868.3M -s 1000k)"
+},
+{
+"n": 106,
+"default": false,
+"name": "Wireless M-Bus, Mode R, 4.8kbps (-f 868.33M)"
+},
+{
+"n": 107,
+"default": false,
+"name": "Wireless M-Bus, Mode F, 2.4kbps"
+},
+{
+"n": 108,
+"default": true,
+"name": "Hyundai WS SENZOR Remote Temperature Sensor"
+},
+{
+"n": 109,
+"default": true,
+"name": "WT0124 Pool Thermometer"
+},
+{
+"n": 110,
+"default": true,
+"name": "PMV-107J (Toyota) TPMS"
+},
+{
+"n": 111,
+"default": true,
+"name": "Emos TTX201 Temperature Sensor"
+},
+{
+"n": 112,
+"default": true,
+"name": "Ambient Weather TX-8300 Temperature/Humidity Sensor"
+},
+{
+"n": 113,
+"default": true,
+"name": "Ambient Weather WH31E Thermo-Hygrometer Sensor, EcoWitt WH40 rain gauge, WS68 weather station"
+},
+{
+"n": 114,
+"default": true,
+"name": "Maverick ET73"
+},
+{
+"n": 115,
+"default": true,
+"name": "Honeywell ActivLink, Wireless Doorbell"
+},
+{
+"n": 116,
+"default": true,
+"name": "Honeywell ActivLink, Wireless Doorbell (FSK)"
+},
+{
+"n": 117,
+"default": false,
+"name": "ESA1000 / ESA2000 Energy Monitor"
+},
+{
+"n": 118,
+"default": false,
+"name": "Biltema rain gauge"
+},
+{
+"n": 119,
+"default": true,
+"name": "Bresser Weather Center 5-in-1"
+},
+{
+"n": 120,
+"default": true,
+"name": "Digitech XC-0324 / AmbientWeather FT005TH temp/hum sensor"
+},
+{
+"n": 121,
+"default": true,
+"name": "Opus/Imagintronix XT300 Soil Moisture"
+},
+{
+"n": 122,
+"default": true,
+"name": "FS20 / FHT"
+},
+{
+"n": 123,
+"default": false,
+"name": "Jansite TPMS Model TY02S"
+},
+{
+"n": 124,
+"default": true,
+"name": "LaCrosse/ELV/Conrad WS7000/WS2500 weather sensors"
+},
+{
+"n": 125,
+"default": true,
+"name": "TS-FT002 Wireless Ultrasonic Tank Liquid Level Meter With Temperature Sensor"
+},
+{
+"n": 126,
+"default": true,
+"name": "Companion WTR001 Temperature Sensor"
+},
+{
+"n": 127,
+"default": true,
+"name": "Ecowitt Wireless Outdoor Thermometer WH53/WH0280/WH0281A"
+},
+{
+"n": 128,
+"default": true,
+"name": "DirecTV RC66RX Remote Control"
+},
+{
+"n": 129,
+"default": false,
+"name": "Eurochron temperature and humidity sensor"
+},
+{
+"n": 130,
+"default": true,
+"name": "IKEA Sparsnas Energy Meter Monitor"
+},
+{
+"n": 131,
+"default": true,
+"name": "Microchip HCS200/HCS300 KeeLoq Hopping Encoder based remotes"
+},
+{
+"n": 132,
+"default": true,
+"name": "TFA Dostmann 30.3196 T/H outdoor sensor"
+},
+{
+"n": 133,
+"default": true,
+"name": "Rubicson 48659 Thermometer"
+},
+{
+"n": 134,
+"default": true,
+"name": "AOK Weather Station rebrand Holman Industries iWeather WS5029, Conrad AOK-5056, Optex 990018"
+},
+{
+"n": 135,
+"default": true,
+"name": "Philips outdoor temperature sensor (type AJ7010)"
+},
+{
+"n": 136,
+"default": true,
+"name": "ESIC EMT7110 power meter"
+},
+{
+"n": 137,
+"default": true,
+"name": "Globaltronics QUIGG GT-TMBBQ-05"
+},
+{
+"n": 138,
+"default": true,
+"name": "Globaltronics GT-WT-03 Sensor"
+},
+{
+"n": 139,
+"default": true,
+"name": "Norgo NGE101"
+},
+{
+"n": 140,
+"default": true,
+"name": "Elantra2012 TPMS"
+},
+{
+"n": 141,
+"default": true,
+"name": "Auriol HG02832, HG05124A-DCF, Rubicson 48957 temperature/humidity sensor"
+},
+{
+"n": 142,
+"default": true,
+"name": "Fine Offset Electronics/ECOWITT WH51, SwitchDoc Labs SM23 Soil Moisture Sensor"
+},
+{
+"n": 143,
+"default": true,
+"name": "Holman Industries iWeather WS5029 weather station (older PWM)"
+},
+{
+"n": 144,
+"default": true,
+"name": "TBH weather sensor"
+},
+{
+"n": 145,
+"default": true,
+"name": "WS2032 weather station"
+},
+{
+"n": 146,
+"default": true,
+"name": "Auriol AFW2A1 temperature/humidity sensor"
+},
+{
+"n": 147,
+"default": true,
+"name": "TFA Drop Rain Gauge 30.3233.01"
+},
+{
+"n": 148,
+"default": true,
+"name": "DSC Security Contact (WS4945)"
+},
+{
+"n": 149,
+"default": true,
+"name": "ERT Standard Consumption Message (SCM)"
+},
+{
+"n": 150,
+"default": false,
+"name": "Klimalogg"
+},
+{
+"n": 151,
+"default": true,
+"name": "Visonic powercode"
+},
+{
+"n": 152,
+"default": true,
+"name": "Eurochron EFTH-800 temperature and humidity sensor"
+},
+{
+"n": 153,
+"default": true,
+"name": "Cotech 36-7959, SwitchDocLabs FT020T wireless weather station with USB"
+},
+{
+"n": 154,
+"default": true,
+"name": "Standard Consumption Message Plus (SCMplus)"
+},
+{
+"n": 155,
+"default": true,
+"name": "Fine Offset Electronics WH1080/WH3080 Weather Station (FSK)"
+},
+{
+"n": 156,
+"default": true,
+"name": "Abarth 124 Spider TPMS"
+},
+{
+"n": 157,
+"default": true,
+"name": "Missil ML0757 weather station"
+},
+{
+"n": 158,
+"default": true,
+"name": "Sharp SPC775 weather station"
+},
+{
+"n": 159,
+"default": true,
+"name": "Insteon"
+},
+{
+"n": 160,
+"default": true,
+"name": "ERT Interval Data Message (IDM)"
+},
+{
+"n": 161,
+"default": true,
+"name": "ERT Interval Data Message (IDM) for Net Meters"
+},
+{
+"n": 162,
+"default": false,
+"name": "ThermoPro-TX2 temperature sensor"
+},
+{
+"n": 163,
+"default": true,
+"name": "Acurite 590TX Temperature with optional Humidity"
+},
+{
+"n": 164,
+"default": true,
+"name": "Security+ 2.0 (Keyfob)"
+},
+{
+"n": 165,
+"default": true,
+"name": "TFA Dostmann 30.3221.02 T/H Outdoor Sensor (also 30.3249.02)"
+},
+{
+"n": 166,
+"default": true,
+"name": "LaCrosse Technology View LTV-WSDTH01 Breeze Pro Wind Sensor"
+},
+{
+"n": 167,
+"default": true,
+"name": "Somfy RTS"
+},
+{
+"n": 168,
+"default": true,
+"name": "Schrader TPMS SMD3MA4 (Subaru) 3039 (Infiniti, Nissan, Renault)"
+},
+{
+"n": 169,
+"default": false,
+"name": "Nice Flor-s remote control for gates"
+},
+{
+"n": 170,
+"default": true,
+"name": "LaCrosse Technology View LTV-WR1 Multi Sensor"
+},
+{
+"n": 171,
+"default": true,
+"name": "LaCrosse Technology View LTV-TH Thermo/Hygro Sensor"
+},
+{
+"n": 172,
+"default": true,
+"name": "Bresser Weather Center 6-in-1, 7-in-1 indoor, soil, new 5-in-1, 3-in-1 wind gauge, Froggit WH6000, Ventus C8488A"
+},
+{
+"n": 173,
+"default": true,
+"name": "Bresser Weather Center 7-in-1, Air Quality PM2.5/PM10 7009970, CO2 7009977, HCHO/VOC 7009978 sensors"
+},
+{
+"n": 174,
+"default": true,
+"name": "EcoDHOME Smart Socket and MCEE Solar monitor"
+},
+{
+"n": 175,
+"default": true,
+"name": "LaCrosse Technology View LTV-R1, LTV-R3 Rainfall Gauge, LTV-W1/W2 Wind Sensor"
+},
+{
+"n": 176,
+"default": true,
+"name": "BlueLine Innovations Power Cost Monitor"
+},
+{
+"n": 177,
+"default": true,
+"name": "Burnhard BBQ thermometer"
+},
+{
+"n": 178,
+"default": true,
+"name": "Security+ (Keyfob)"
+},
+{
+"n": 179,
+"default": true,
+"name": "Cavius smoke, heat and water detector"
+},
+{
+"n": 180,
+"default": true,
+"name": "Jansite TPMS Model Solar"
+},
+{
+"n": 181,
+"default": true,
+"name": "Amazon Basics Meat Thermometer"
+},
+{
+"n": 182,
+"default": true,
+"name": "TFA Marbella Pool Thermometer"
+},
+{
+"n": 183,
+"default": true,
+"name": "Auriol AHFL temperature/humidity sensor"
+},
+{
+"n": 184,
+"default": true,
+"name": "Auriol AFT 77 B2 temperature sensor"
+},
+{
+"n": 185,
+"default": true,
+"name": "Honeywell CM921 Wireless Programmable Room Thermostat"
+},
+{
+"n": 186,
+"default": true,
+"name": "Hyundai TPMS (VDO)"
+},
+{
+"n": 187,
+"default": true,
+"name": "RojaFlex shutter and remote devices"
+},
+{
+"n": 188,
+"default": true,
+"name": "Marlec Solar iBoost+ sensors"
+},
+{
+"n": 189,
+"default": true,
+"name": "Somfy io-homecontrol"
+},
+{
+"n": 190,
+"default": true,
+"name": "Ambient Weather WH31L (FineOffset WH57) Lightning-Strike sensor"
+},
+{
+"n": 191,
+"default": true,
+"name": "Markisol, E-Motion, BOFU, Rollerhouse, BF-30x, BF-415 curtain remote"
+},
+{
+"n": 192,
+"default": true,
+"name": "Govee Water Leak Detector H5054, Door Contact Sensor B5023"
+},
+{
+"n": 193,
+"default": true,
+"name": "Clipsal CMR113 Cent-a-meter power meter"
+},
+{
+"n": 194,
+"default": true,
+"name": "Inkbird ITH-20R temperature humidity sensor"
+},
+{
+"n": 195,
+"default": true,
+"name": "RainPoint soil temperature and moisture sensor"
+},
+{
+"n": 196,
+"default": true,
+"name": "Atech-WS308 temperature sensor"
+},
+{
+"n": 197,
+"default": true,
+"name": "Acurite Grill/Meat Thermometer 01185M"
+},
+{
+"n": 198,
+"default": false,
+"name": "EnOcean ERP1"
+},
+{
+"n": 199,
+"default": true,
+"name": "Linear Megacode Garage/Gate Remotes"
+},
+{
+"n": 200,
+"default": false,
+"name": "Auriol 4-LD5661/4-LD5972/4-LD6313 temperature/rain sensors"
+},
+{
+"n": 201,
+"default": true,
+"name": "Unbranded SolarTPMS for trucks"
+},
+{
+"n": 202,
+"default": true,
+"name": "Funkbus / Instafunk (Berker, Gira, Jung)"
+},
+{
+"n": 203,
+"default": true,
+"name": "Porsche Boxster/Cayman TPMS"
+},
+{
+"n": 204,
+"default": true,
+"name": "Jasco/GE Choice Alert Security Devices"
+},
+{
+"n": 205,
+"default": true,
+"name": "Telldus weather station FT0385R sensors"
+},
+{
+"n": 206,
+"default": true,
+"name": "LaCrosse TX34-IT rain gauge"
+},
+{
+"n": 207,
+"default": true,
+"name": "SmartFire Proflame 2 remote control"
+},
+{
+"n": 208,
+"default": true,
+"name": "AVE TPMS"
+},
+{
+"n": 209,
+"default": true,
+"name": "SimpliSafe Gen 3 Home Security System"
+},
+{
+"n": 210,
+"default": true,
+"name": "Yale HSA (Home Security Alarm), YES-Alarmkit"
+},
+{
+"n": 211,
+"default": true,
+"name": "Regency Ceiling Fan Remote (-f 303.75M to 303.96M)"
+},
+{
+"n": 212,
+"default": true,
+"name": "Renault 0435R TPMS"
+},
+{
+"n": 213,
+"default": true,
+"name": "Fine Offset Electronics WS80 weather station"
+},
+{
+"n": 214,
+"default": true,
+"name": "EMOS E6016 weatherstation with DCF77"
+},
+{
+"n": 215,
+"default": true,
+"name": "Emax W6, rebrand Altronics x7063/4, Optex 990040/50/51, Orium 13093/13123, Infactory FWS-1200, Newentor Q9, Otio 810025, Protmex PT3390A, Jula Marquant 014331/32, TechniSat IMETEO X6 76-4924-00, Weather Station or temperature/humidity sensor"
+},
+{
+"n": 216,
+"default": false,
+"name": "ANT and ANT+ devices"
+},
+{
+"n": 217,
+"default": true,
+"name": "EMOS E6016 rain gauge"
+},
+{
+"n": 218,
+"default": true,
+"name": "Microchip HCS200/HCS300 KeeLoq Hopping Encoder based remotes (FSK)"
+},
+{
+"n": 219,
+"default": true,
+"name": "Fine Offset Electronics WH45 air quality sensor"
+},
+{
+"n": 220,
+"default": true,
+"name": "Maverick XR-30 BBQ Sensor"
+},
+{
+"n": 221,
+"default": true,
+"name": "Fine Offset Electronics WN34S/L/D and Froggit DP150/D35 temperature sensor"
+},
+{
+"n": 222,
+"default": true,
+"name": "Rubicson Pool Thermometer 48942"
+},
+{
+"n": 223,
+"default": true,
+"name": "Badger ORION water meter, 100kbps (-f 916.45M -s 1200k)"
+},
+{
+"n": 224,
+"default": true,
+"name": "GEO minim+ energy monitor"
+},
+{
+"n": 225,
+"default": true,
+"name": "TyreGuard 400 TPMS"
+},
+{
+"n": 226,
+"default": true,
+"name": "Kia TPMS (-s 1000k)"
+},
+{
+"n": 227,
+"default": true,
+"name": "SRSmith Pool Light Remote Control SRS-2C-TX (-f 915M)"
+},
+{
+"n": 228,
+"default": true,
+"name": "Neptune R900 flow meters"
+},
+{
+"n": 229,
+"default": true,
+"name": "WEC-2103 temperature/humidity sensor"
+},
+{
+"n": 230,
+"default": true,
+"name": "Vauno EN8822C"
+},
+{
+"n": 231,
+"default": true,
+"name": "Govee Water Leak Detector H5054"
+},
+{
+"n": 232,
+"default": true,
+"name": "TFA Dostmann 14.1504.V2 Radio-controlled grill and meat thermometer"
+},
+{
+"n": 233,
+"default": false,
+"name": "CED7000 Shot Timer"
+},
+{
+"n": 234,
+"default": true,
+"name": "Watchman Sonic Advanced / Plus, Tekelek"
+},
+{
+"n": 235,
+"default": true,
+"name": "Oil Ultrasonic SMART FSK"
+},
+{
+"n": 236,
+"default": true,
+"name": "Gasmate BA1008 meat thermometer"
+},
+{
+"n": 237,
+"default": true,
+"name": "Flowis flow meters"
+},
+{
+"n": 238,
+"default": true,
+"name": "Wireless M-Bus, Mode T, 32.768kbps (-f 868.3M -s 1000k)"
+},
+{
+"n": 239,
+"default": true,
+"name": "Revolt NC-5642 Energy Meter"
+},
+{
+"n": 240,
+"default": true,
+"name": "LaCrosse TX31U-IT, The Weather Channel WS-1910TWC-IT"
+},
+{
+"n": 241,
+"default": true,
+"name": "EezTire E618, Carchet TPMS, TST-507 TPMS"
+},
+{
+"n": 242,
+"default": false,
+"name": "Baldr / RainPoint rain gauge."
+},
+{
+"n": 243,
+"default": true,
+"name": "Celsia CZC1 Thermostat"
+},
+{
+"n": 244,
+"default": true,
+"name": "Fine Offset Electronics WS90 weather station"
+},
+{
+"n": 245,
+"default": false,
+"name": "ThermoPro TX-2C Thermometer and Humidity sensor"
+},
+{
+"n": 246,
+"default": true,
+"name": "TFA 30.3151 Weather Station"
+},
+{
+"n": 247,
+"default": true,
+"name": "Bresser water leakage"
+},
+{
+"n": 248,
+"default": false,
+"name": "Nissan TPMS"
+},
+{
+"n": 249,
+"default": true,
+"name": "Bresser lightning"
+},
+{
+"n": 250,
+"default": true,
+"name": "Schou 72543 Day Rain Gauge, Motonet MTX Rain, MarQuant Rain Gauge, TFA Dostmann 30.3252.01/47.3006.01 Rain Gauge and Thermometer, ADE WS1907"
+},
+{
+"n": 251,
+"default": true,
+"name": "Fine Offset / Ecowitt WH55 water leak sensor"
+},
+{
+"n": 252,
+"default": true,
+"name": "BMW Gen4-Gen5 TPMS and Audi TPMS Pressure Alert, multi-brand HUF/Beru, Continental, Schrader/Sensata, Audi"
+},
+{
+"n": 253,
+"default": true,
+"name": "Watts WFHT-RF Thermostat"
+},
+{
+"n": 254,
+"default": true,
+"name": "Thermor DG950 weather station"
+},
+{
+"n": 255,
+"default": true,
+"name": "Mueller Hot Rod water meter"
+},
+{
+"n": 256,
+"default": true,
+"name": "ThermoPro TP28b Super Long Range Wireless Meat Thermometer for Smoker BBQ Grill"
+},
+{
+"n": 257,
+"default": true,
+"name": "BMW Gen2 and Gen3 TPMS"
+},
+{
+"n": 258,
+"default": true,
+"name": "Chamberlain CWPIRC PIR Sensor"
+},
+{
+"n": 259,
+"default": true,
+"name": "ThermoPro Meat Thermometers, TP829B 4 probes with temp only"
+},
+{
+"n": 260,
+"default": false,
+"name": "Arad/Master Meter Dialog3G water utility meter"
+},
+{
+"n": 261,
+"default": true,
+"name": "Geevon TX16-3 outdoor sensor"
+},
+{
+"n": 262,
+"default": true,
+"name": "Fine Offset Electronics WH46 air quality sensor"
+},
+{
+"n": 263,
+"default": true,
+"name": "Vevor Wireless Weather Station 7-in-1"
+},
+{
+"n": 264,
+"default": true,
+"name": "Arexx Multilogger IP-HA90, IP-TH78EXT, TSN-70E"
+},
+{
+"n": 265,
+"default": true,
+"name": "Rosstech Digital Control Unit DCU-706/Sundance/Jacuzzi"
+},
+{
+"n": 266,
+"default": true,
+"name": "Risco 2 Way Agility protocol, Risco PIR/PET Sensor RWX95P"
+},
+{
+"n": 267,
+"default": true,
+"name": "ThermoPro Meat Thermometers, TP828B 2 probes with Temp, BBQ Target LO and HI"
+},
+{
+"n": 268,
+"default": true,
+"name": "Bresser Thermo-/Hygro-Sensor Explore Scientific ST1005H"
+},
+{
+"n": 269,
+"default": true,
+"name": "DeltaDore X3D devices"
+},
+{
+"n": 270,
+"default": false,
+"name": "Quinetic"
+},
+{
+"n": 271,
+"default": true,
+"name": "Landis & Gyr Gridstream Power Meters 9.6k"
+},
+{
+"n": 272,
+"default": true,
+"name": "Landis & Gyr Gridstream Power Meters 19.2k"
+},
+{
+"n": 273,
+"default": true,
+"name": "Landis & Gyr Gridstream Power Meters 38.4k"
+},
+{
+"n": 274,
+"default": true,
+"name": "Revolt ZX-7717 power meter"
+},
+{
+"n": 275,
+"default": true,
+"name": "GM-Aftermarket TPMS"
+},
+{
+"n": 276,
+"default": true,
+"name": "RainPoint HCS012ARF Rain Gauge sensor"
+},
+{
+"n": 277,
+"default": true,
+"name": "Apator Metra E-RM 30"
+},
+{
+"n": 278,
+"default": true,
+"name": "ThermoPro TX-7B Outdoor Thermometer Hygrometer"
+},
+{
+"n": 279,
+"default": true,
+"name": "Nexus, CRX, Prego sauna temperature sensor"
+},
+{
+"n": 280,
+"default": true,
+"name": "Homelead HG9901 (Geevon, Dr.Meter, Royal Gardineer) soil moisture/temp/light level sensor"
+},
+{
+"n": 281,
+"default": true,
+"name": "Maverick XR-50 BBQ Sensor"
+},
+{
+"n": 282,
+"default": true,
+"name": "Orion Endpoint from Badger Meter, GIF2014W-OSE, water meter, hopping from 904.4 Mhz to 924.6Mhz (-s 1600k)"
+},
+{
+"n": 283,
+"default": true,
+"name": "Fine Offset Electronics WH43 air quality sensor"
+},
+{
+"n": 284,
+"default": true,
+"name": "Baldr E0666TH Thermo-Hygrometer"
+},
+{
+"n": 285,
+"default": true,
+"name": "bm5-v2 12V Battery Monitor"
+},
+{
+"n": 286,
+"default": true,
+"name": "Universal (Reverseable) 24V Fan Controller"
+},
+{
+"n": 287,
+"default": true,
+"name": "Fine Offset Electronics WS85 weather station"
+},
+{
+"n": 288,
+"default": true,
+"name": "Oria WA150KM freezer and fridge thermometer"
+},
+{
+"n": 289,
+"default": true,
+"name": "Voltcraft EnergyCount 3000 (ec3k)"
+},
+{
+"n": 290,
+"default": true,
+"name": "Orion Endpoint from Badger Meter, GIF2020OCECNA, water meter, hopping from 904.4 Mhz to 924.6Mhz (-s 1600k)"
+}
+]
+}

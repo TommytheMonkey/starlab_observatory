@@ -1,0 +1,38 @@
+[Unit]
+Description=Starlab RF observatory (device inventory, analytics and discoveries from the RF log's rtl_433 decodes; reads only)
+Documentation=file:///home/tommy/starlab-bluewatch/docs/rf-observatory.md
+Wants=network-online.target
+After=network-online.target starlab-rf-log.service
+RequiresMountsFor=/data/archive
+
+[Service]
+Type=simple
+# Runs as tommy, like the RF log watch: it reads that watch's feed (127.0.0.1:5051) and status.json, keeps its database
+# next to them (/data/archive/rf-log/observatory.sqlite3) and answers 127.0.0.1:8760 with the broker token. It opens
+# no radio and holds no lease: no USB devices at all. Code: the installed Starlab (/opt/starlab).
+User=tommy
+Group=tommy
+Environment=PYTHONUNBUFFERED=1
+Environment=RFOBS_CONFIG=/home/tommy/.config/starlab/rfobs.toml
+ExecStart=/opt/starlab/venv/bin/python -m aobs.rfobs run
+Restart=on-failure
+RestartSec=30
+TimeoutStopSec=20
+NoNewPrivileges=true
+PrivateDevices=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/data/archive/rf-log
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+Nice=10
+MemoryMax=384M
+CPUQuota=50%
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,903 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RF Devices · Starlab</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='8' y='8' width='48' height='48' rx='12' fill='%232f6fdb'/%3E%3Cpath d='M32 50V32M24 24a11 11 0 0 1 16 0M18 18a20 20 0 0 1 28 0' fill='none' stroke='white' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+:root {
+  --bg: #f5f6f8; --panel: #ffffff; --panel-2: #f0f2f5; --ink: #16191d; --ink-2: #5b6470; --line: #dde1e6;
+  --accent: #2f6fdb; --accent-ink: #ffffff; --ok: #1f9d55; --warn: #c98a00; --bad: #d64545; --unk: #8a94a0;
+  --ok-bg: #e5f6ec; --warn-bg: #fdf3dc; --bad-bg: #fbe7e7; --unk-bg: #eef0f3; --acc-bg: #e6eefc;
+  --c1: #2f6fdb; --c2: #1f9d55; --c3: #c98a00; --c4: #d64545; --c5: #8a5cd6; --c6: #0f9fb0;
+  --shadow: 0 1px 2px rgba(0,0,0,.06), 0 2px 8px rgba(0,0,0,.05);
+  --radius: 10px; --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111418; --panel: #1a1e24; --panel-2: #222731; --ink: #e8ebef; --ink-2: #9aa4b0; --line: #2d333d;
+    --accent: #5b8ff0; --ok: #3fbf74; --warn: #e3a72a; --bad: #f06a6a; --unk: #7d8794;
+    --ok-bg: #16301f; --warn-bg: #33290f; --bad-bg: #3a1a1a; --unk-bg: #242a33; --acc-bg: #1c2a44;
+    --c1: #5b8ff0; --c2: #3fbf74; --c3: #e3a72a; --c4: #f06a6a; --c5: #a983f0; --c6: #2cc3d4;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 2px 10px rgba(0,0,0,.3);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111418; --panel: #1a1e24; --panel-2: #222731; --ink: #e8ebef; --ink-2: #9aa4b0; --line: #2d333d;
+  --accent: #5b8ff0; --ok: #3fbf74; --warn: #e3a72a; --bad: #f06a6a; --unk: #7d8794;
+  --ok-bg: #16301f; --warn-bg: #33290f; --bad-bg: #3a1a1a; --unk-bg: #242a33; --acc-bg: #1c2a44;
+  --c1: #5b8ff0; --c2: #3fbf74; --c3: #e3a72a; --c4: #f06a6a; --c5: #a983f0; --c6: #2cc3d4;
+  --shadow: 0 1px 2px rgba(0,0,0,.4), 0 2px 10px rgba(0,0,0,.3);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-text-size-adjust: 100%; }
+body { overflow-x: hidden; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: var(--accent); }
+.top { position: sticky; top: 0; z-index: 20; background: var(--panel); border-bottom: 1px solid var(--line);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 16px; }
+.top h1 { font-size: 17px; margin: 0; font-weight: 650; letter-spacing: -.01em; }
+.top .home { color: var(--ink-2); text-decoration: none; font-size: 13px; }
+.spacer { flex: 1; }
+.btn { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 7px 12px; min-height: 36px; }
+.btn:hover { background: var(--panel-2); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.btn.danger { color: var(--bad); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn.small { padding: 3px 9px; font-size: 12.5px; min-height: 28px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; background: var(--panel); padding: 4px 10px; font-size: 12.5px; min-height: 30px; }
+.seg button.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.wrap { max-width: 1280px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
+  padding: 14px 16px; min-width: 0; }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-2); margin: 0 0 10px; font-weight: 650;
+  display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+h2 .spacer { flex: 1; }
+h3 { font-size: 15px; margin: 0 0 6px; }
+.muted { color: var(--ink-2); }
+.small { font-size: 12.5px; }
+.mono { font-family: var(--mono); font-size: 12.5px; }
+.tag { display: inline-block; font-size: 11.5px; padding: 1px 8px; border-radius: 99px; background: var(--unk-bg);
+  color: var(--ink-2); font-weight: 600; white-space: nowrap; }
+.tag.ok { background: var(--ok-bg); color: var(--ok); } .tag.warn { background: var(--warn-bg); color: var(--warn); }
+.tag.bad { background: var(--bad-bg); color: var(--bad); } .tag.acc { background: var(--acc-bg); color: var(--accent); }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.stat { background: var(--panel-2); border-radius: 8px; padding: 9px 12px; display: grid; gap: 1px; min-width: 0; }
+.stat b { font-size: 24px; font-weight: 650; letter-spacing: -.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.stat .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--ink-2); font-weight: 600; font-size: 12px; white-space: nowrap; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+tr.click { cursor: pointer; } tr.click:hover td { background: var(--panel-2); }
+.tablewrap { overflow-x: auto; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; margin-bottom: 10px; }
+.filters label { display: grid; gap: 2px; font-size: 12px; color: var(--ink-2); }
+.filters select, .filters input, .form input, .form select, .form textarea { border: 1px solid var(--line); background: var(--panel);
+  border-radius: 8px; padding: 5px 8px; min-height: 32px; }
+.form { display: grid; gap: 8px; }
+.form label { display: grid; gap: 2px; font-size: 12px; color: var(--ink-2); }
+.form textarea { min-height: 70px; resize: vertical; }
+dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 0; font-size: 13px; }
+dl.kv dt { color: var(--ink-2); } dl.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+pre.json { background: var(--panel-2); border-radius: 8px; padding: 8px 10px; margin: 6px 0; font: 12px/1.4 var(--mono);
+  overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 420px; }
+.note { font-size: 12.5px; color: var(--ink-2); margin: 6px 0 0; }
+.banner { border-radius: 8px; padding: 8px 12px; font-size: 13px; background: var(--acc-bg); }
+.banner.warn { background: var(--warn-bg); }
+.chart { width: 100%; height: auto; display: block; overflow: visible; }
+.chart text { fill: var(--ink-2); font: 14px var(--mono); }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--ink-2); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.bars { display: grid; gap: 3px; }
+.bar { display: grid; grid-template-columns: minmax(80px, 30%) 1fr 64px; gap: 8px; align-items: center; font-size: 12.5px; }
+.bar > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar .track { background: var(--panel-2); border-radius: 3px; height: 12px; overflow: hidden; }
+.bar .fill { background: var(--accent); height: 100%; border-radius: 3px; }
+.bar .v { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.tl { display: grid; gap: 0; }
+.tl .ev { display: grid; grid-template-columns: 92px 1fr auto; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); align-items: start; }
+.tl .ev.done { opacity: .6; }
+.tl .ev .t { color: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.sev-critical { color: var(--bad); } .sev-warning { color: var(--warn); } .sev-notice { color: var(--accent); }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--unk); margin-right: 5px; vertical-align: 1px; }
+.dot.active { background: var(--ok); } .dot.recent { background: var(--warn); }
+.pk td { font-variant-numeric: tabular-nums; }
+.pk td:nth-child(-n+2), .pk td.nw { white-space: nowrap; }
+.pk tr.open td { background: var(--panel-2); }
+.pkx td { background: var(--panel-2); }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.card { background: var(--panel-2); border-radius: 8px; padding: 10px 12px; display: grid; gap: 4px; min-width: 0; }
+.card.click { cursor: pointer; border: 1px solid transparent; } .card.click:hover { border-color: var(--accent); }
+.diff-ch { background: var(--warn-bg); }
+.toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg);
+  padding: 8px 14px; border-radius: 8px; z-index: 60; }
+.empty { padding: 18px; text-align: center; color: var(--ink-2); }
+@media (max-width: 640px) { .wrap { padding: 12px; gap: 12px; } .panel { padding: 12px; } .top { padding: 8px 12px; }
+  .cols { grid-template-columns: 1fr; } .tl .ev { grid-template-columns: 1fr; } .bar { grid-template-columns: 90px 1fr 48px; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="home" href="/rf" title="Back to Starlab">← Starlab</a>
+  <h1>RF Devices</h1>
+  <span class="spacer"></span>
+  <span class="seg" id="units" title="Units for display (storage keeps rtl_433's own units)">
+    <button data-units="metric">Metric</button><button data-units="imperial">Imperial</button></span>
+  <span class="muted small" id="updated"></span>
+</header>
+<div id="app"><div class="wrap" id="view"><div class="panel muted">Loading…</div></div></div>
+<script src="/ui/rflog.js"></script>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const BASE = "/watches/rf";
+const TABS = [["overview", "Overview"], ["devices", "Device inventory"], ["live", "Live activity"], ["spectrum", "Spectrum"],
+              ["telemetry", "Telemetry"], ["protocols", "Protocol library"], ["discoveries", "Discoveries"], ["receivers", "Receiver health"]];
+const RANGES = [["1h", "1 h"], ["24h", "24 h"], ["7d", "7 d"], ["30d", "30 d"], ["all", "All"], ["custom", "Custom"]];
+const store = {get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+               set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } }};
+const S = {route: null, units: store.get("starlab.units") || "metric", range: {}, timer: null, liveLast: 0, livePaused: false,
+           liveRows: [], liveFilters: {}, devFilters: {sort: "last_seen"}, devOffset: 0, open: new Set(), compare: [], gen: 0};
+
+// ------------------------------------------------------------------ helpers
+async function api(path, opts = {}) {
+  const r = await fetch(path, {credentials: "same-origin", method: opts.method || "GET",
+    headers: {"X-AOBS-RF": "1", ...(opts.body ? {"Content-Type": "application/json"} : {})},
+    body: opts.body ? JSON.stringify(opts.body) : undefined});
+  let d = {};
+  try { d = await r.json(); } catch (e) { /* not JSON */ }
+  if (r.status === 401) throw Object.assign(new Error("not signed in"), {signin: true, detail: d.detail});
+  if (!r.ok) throw new Error(d.error || d.detail || `HTTP ${r.status}`);
+  return d;
+}
+const qs = (o) => Object.entries(o).filter(([, v]) => v !== "" && v != null && v !== "*").map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join("&");
+function toast(msg) { const t = document.createElement("div"); t.className = "toast"; t.textContent = msg; document.body.append(t); setTimeout(() => t.remove(), 2600); }
+const fmtN = (n) => n == null ? "–" : Number(n).toLocaleString();
+const fmtT = (iso) => iso ? new Date(iso).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"}) : "–";
+const fmtTs = (iso) => iso ? new Date(iso).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", second: "2-digit"}) : "–";
+const ago = (iso) => {
+  if (!iso) return "never";
+  const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (!isFinite(s)) return esc(iso);
+  if (s < 60) return `${Math.max(0, Math.round(s))} s ago`;
+  if (s < 5400) return `${Math.round(s / 60)} min ago`;
+  if (s < 172800) return `${Math.round(s / 3600)} h ago`;
+  return `${Math.round(s / 86400)} days ago`;
+};
+const dur = (s) => s == null ? "–" : s < 120 ? `${Math.round(s)} s` : s < 7200 ? `${Math.round(s / 60)} min` : s < 172800 ? `${(s / 3600).toFixed(1)} h` : `${(s / 86400).toFixed(1)} d`;
+const dbfs = (v) => v == null ? "–" : `${Number(v).toFixed(1)} dBFS`;
+const mhz = (v) => v == null ? "–" : `${Number(v).toFixed(3)} MHz`;
+const localMidnight = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.toISOString(); };
+const tzMinutes = () => -new Date().getTimezoneOffset();
+function stat(n, label, sub) {
+  return `<div class="stat"><span class="muted small">${esc(label)}</span><b>${typeof n === "number" ? esc(fmtN(n)) : esc(n ?? "–")}</b>${sub ? `<span class="muted small">${esc(sub)}</span>` : ""}</div>`;
+}
+const STATUS = {active: ["active", "ok"], recent: ["recent", "warn"], idle: ["idle", ""]};
+const ownTag = (d) => d.ownership === "owned" ? `<span class="tag ok">yours</span>` : d.ownership === "authorized" ? `<span class="tag acc">authorized</span>` : "";
+const confTag = (c) => c === "id" ? "" : c === "channel" ? `<span class="tag warn" title="This protocol only carries a channel: every sensor of this kind on this channel counts as one device">channel only</span>`
+  : `<span class="tag warn" title="No identifier in the protocol: all of them are grouped together">unidentified</span>`;
+const devName = (d) => d.name || [d.model, d.native_id ?? (d.channel != null ? "ch " + d.channel : "")].join(" ").trim();   // text: callers escape
+
+// ---- units: storage keeps rtl_433's units; this converts for display only
+const CONV = {
+  "°C": {imperial: [(v) => v * 9 / 5 + 32, "°F"]}, "°F": {metric: [(v) => (v - 32) * 5 / 9, "°C"]},
+  "kPa": {imperial: [(v) => v * 0.1450377377, "PSI"]}, "PSI": {metric: [(v) => v / 0.1450377377, "kPa"]},
+  "bar": {imperial: [(v) => v * 14.5037738, "PSI"]},
+  "km/h": {imperial: [(v) => v * 0.6213711922, "mph"]}, "m/s": {imperial: [(v) => v * 2.2369362921, "mph"]},
+  "mph": {metric: [(v) => v / 0.6213711922, "km/h"]},
+  "mm": {imperial: [(v) => v / 25.4, "in"]}, "in": {metric: [(v) => v * 25.4, "mm"]},
+  "mm/h": {imperial: [(v) => v / 25.4, "in/h"]}, "in/h": {metric: [(v) => v * 25.4, "mm/h"]},
+  "cm": {imperial: [(v) => v / 2.54, "in"]}, "hPa": {imperial: [(v) => v * 0.0295299830714, "inHg"]},
+};
+function conv(unit) { const c = (CONV[unit] || {})[S.units]; return c ? {f: c[0], unit: c[1]} : {f: (v) => v, unit}; }
+function fval(v, unit) {
+  if (typeof v !== "number") return esc(typeof v === "object" ? JSON.stringify(v) : v);
+  const c = conv(unit || "");
+  const x = c.f(v);
+  const s = Math.abs(x) >= 1000 ? Math.round(x).toLocaleString() : Number.isInteger(x) ? String(x) : x.toFixed(Math.abs(x) < 10 ? 2 : 1);
+  return `${esc(s)}${c.unit ? `<span class="muted"> ${esc(c.unit)}</span>` : ""}`;
+}
+const UNIT_OF = (k) => (/(_C)$/.test(k) && "°C") || (/(_F)$/.test(k) && "°F") || (/_kPa$/.test(k) && "kPa") || (/_PSI$/.test(k) && "PSI")
+  || (/_hPa$/.test(k) && "hPa") || (/_km_h$/.test(k) && "km/h") || (/_m_s$/.test(k) && "m/s") || (/_mi_h$/.test(k) && "mph")
+  || (/_mm_h$/.test(k) && "mm/h") || (/_in_h$/.test(k) && "in/h") || (/_mm$/.test(k) && "mm") || (/_in$/.test(k) && "in")
+  || (/_cm$/.test(k) && "cm") || (k === "humidity" || k === "moisture" ? "%" : "") || (/_V$/.test(k) && "V") || (/_deg$/.test(k) && "°") || "";
+
+// ------------------------------------------------------------------ charts (SVG, drawn here; no library)
+const COLORS = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)", "var(--c6)"];
+function niceTicks(lo, hi, n = 4) {
+  if (!(hi > lo)) { hi = lo + 1; lo = lo - 1; }
+  const span = hi - lo, step0 = span / n, mag = Math.pow(10, Math.floor(Math.log10(step0)));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => span / s <= n) || 10 * mag;
+  const out = []; for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(+v.toFixed(10));
+  return out;
+}
+// series: [{name, color?, points: [[time ms, value], ...], step?}]; o: {height, unit, y0, fmt}
+function lineChart(series, o = {}) {
+  const W = 760, H = o.height || 190, L = 58, R = 10, T = 8, B = 22;
+  const pts = series.flatMap((s) => s.points);
+  if (!pts.length) return `<div class="empty small">No data in this range.</div>`;
+  let x0 = Math.min(...pts.map((p) => p[0])), x1 = Math.max(...pts.map((p) => p[0]));
+  if (o.x0 != null) x0 = Math.min(x0, o.x0); if (o.x1 != null) x1 = Math.max(x1, o.x1);
+  if (x1 === x0) { x0 -= 3600e3; x1 += 3600e3; }
+  let y0 = Math.min(...pts.map((p) => p[1])), y1 = Math.max(...pts.map((p) => p[1]));
+  if (o.y0 != null) y0 = Math.min(y0, o.y0);
+  if (y1 === y0) { y1 += 1; y0 -= 1; }
+  const pad = (y1 - y0) * 0.08; y0 -= o.y0 != null && y0 === o.y0 ? 0 : pad; y1 += pad;
+  const X = (t) => L + (t - x0) / (x1 - x0) * (W - L - R), Y = (v) => T + (1 - (v - y0) / (y1 - y0)) * (H - T - B);
+  const yt = niceTicks(y0, y1), fmt = o.fmt || ((v) => +v.toFixed(2));
+  const span = x1 - x0, tf = span > 3 * 86400e3 ? {month: "short", day: "numeric"} : {hour: "2-digit", minute: "2-digit"};
+  const xt = Array.from({length: 5}, (_, i) => x0 + i * span / 4);
+  let svg = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.label || "chart")}">`;
+  svg += yt.map((v) => `<line class="grid" x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${L - 4}" y="${Y(v) + 3}" text-anchor="end">${esc(fmt(v))}</text>`).join("");
+  svg += xt.map((t, i) => `<text x="${X(t)}" y="${H - 6}" text-anchor="${i === 0 ? "start" : i === 4 ? "end" : "middle"}">${esc(new Date(t).toLocaleString([], tf))}</text>`).join("");
+  series.forEach((s, i) => {
+    const c = s.color || COLORS[i % COLORS.length], ps = [...s.points].sort((a, b) => a[0] - b[0]);
+    const gapMs = o.gap || Infinity;
+    let d = "", prev = null;
+    for (const p of ps) { d += `${prev && p[0] - prev[0] <= gapMs ? "L" : "M"}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`; prev = p; }
+    if (!s.dots) svg += `<path d="${d}" fill="none" stroke="${c}" stroke-width="1.6" stroke-linejoin="round"/>`;
+    if (s.dots || ps.length < 60) svg += ps.map((p) => `<circle cx="${X(p[0]).toFixed(1)}" cy="${Y(p[1]).toFixed(1)}" r="${s.dots ? 2.2 : 1.8}" fill="${c}"><title>${esc(new Date(p[0]).toLocaleString())}: ${esc(fmt(p[1]))}${esc(o.unit ? " " + o.unit : "")}</title></circle>`).join("");
+  });
+  svg += `</svg>`;
+  const leg = series.length > 1 ? `<div class="legend">${series.map((s, i) => `<span><i style="background:${s.color || COLORS[i % COLORS.length]}"></i>${esc(s.name)}</span>`).join("")}</div>` : "";
+  return svg + leg;
+}
+// vertical bars: items [{label, value, title?}]
+function columns(items, o = {}) {
+  if (!items.length || !items.some((x) => x.value)) return `<div class="empty small">No data in this range.</div>`;
+  const W = 760, H = o.height || 150, L = 44, B = 22, T = 6, max = Math.max(...items.map((x) => x.value)) || 1;
+  const bw = (W - L) / items.length;
+  let svg = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.label || "chart")}">`;
+  svg += niceTicks(0, max, 3).map((v) => { const y = T + (1 - v / max) * (H - T - B); return `<line class="grid" x1="${L}" x2="${W}" y1="${y}" y2="${y}"/><text x="${L - 4}" y="${y + 3}" text-anchor="end">${esc(fmtN(v))}</text>`; }).join("");
+  items.forEach((x, i) => {
+    const h = (x.value / max) * (H - T - B);
+    svg += `<rect x="${L + i * bw + 1}" y="${T + (H - T - B) - h}" width="${Math.max(1, bw - 2)}" height="${h}" rx="2" fill="${o.color || "var(--accent)"}"><title>${esc(x.title || x.label)}: ${esc(fmtN(x.value))}</title></rect>`;
+    if (!o.every || i % o.every === 0) svg += `<text x="${L + i * bw + bw / 2}" y="${H - 6}" text-anchor="middle">${esc(x.label)}</text>`;
+  });
+  return svg + `</svg>`;
+}
+function hbars(items, o = {}) {
+  if (!items.length) return `<div class="empty small">Nothing yet.</div>`;
+  const max = Math.max(...items.map((x) => x.value)) || 1;
+  return `<div class="bars">${items.map((x) => `<div class="bar"><span title="${esc(x.label)}">${x.html || esc(x.label)}</span>
+    <span class="track"><span class="fill" style="display:block;width:${(100 * x.value / max).toFixed(1)}%${x.color ? `;background:${x.color}` : ""}"></span></span>
+    <span class="v">${esc(fmtN(x.value))}${o.suffix ? esc(o.suffix) : ""}</span></div>`).join("")}</div>`;
+}
+// heatmap: rows (y labels, top = highest), cols (x labels), cell(x, y) -> value
+function heatmap(xs, ys, cell, o = {}) {
+  if (!xs.length || !ys.length) return `<div class="empty small">No decoded packets in this range.</div>`;
+  const W = 760, L = 70, T = 4, B = 22, ch = Math.max(8, Math.min(18, 260 / ys.length)), H = T + B + ch * ys.length;
+  const cw = (W - L) / xs.length;
+  let max = 0; for (const x of xs) for (const y of ys) max = Math.max(max, cell(x, y));
+  let svg = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.label || "heatmap")}">`;
+  ys.forEach((y, j) => {
+    const yy = T + j * ch;
+    if (ys.length < 30 || j % Math.ceil(ys.length / 20) === 0) svg += `<text x="${L - 4}" y="${yy + ch * 0.7}" text-anchor="end">${esc(o.ylabel ? o.ylabel(y) : y)}</text>`;
+    xs.forEach((x, i) => {
+      const v = cell(x, y); if (!v) return;
+      const a = 0.15 + 0.85 * Math.sqrt(v / max);
+      svg += `<rect x="${L + i * cw}" y="${yy}" width="${Math.max(1, cw - 0.5)}" height="${ch - 1}" fill="var(--accent)" fill-opacity="${a.toFixed(2)}"><title>${esc(o.xlabel ? o.xlabel(x, true) : x)} · ${esc(o.ylabel ? o.ylabel(y) : y)}: ${esc(fmtN(v))} packets</title></rect>`;
+    });
+  });
+  const step = Math.ceil(xs.length / 6);
+  xs.forEach((x, i) => { if (i % step === 0) svg += `<text x="${L + i * cw}" y="${H - 6}">${esc(o.xlabel ? o.xlabel(x) : x)}</text>`; });
+  return svg + `</svg>`;
+}
+
+// ------------------------------------------------------------------ range picker
+function rangeBar(key, def, onChange) {
+  const cur = S.range[key] || {range: def};
+  const btns = RANGES.map(([k, l]) => `<button data-range="${k}" class="${cur.range === k ? "on" : ""}">${l}</button>`).join("");
+  const custom = cur.range === "custom" ? `<input type="datetime-local" data-rf="from" value="${esc(cur.fromLocal || "")}">
+    <input type="datetime-local" data-rf="to" value="${esc(cur.toLocal || "")}"><button class="btn small" data-rf="apply">Apply</button>` : "";
+  setTimeout(() => {
+    const el = document.querySelector(`[data-rangebar="${key}"]`); if (!el) return;
+    el.querySelectorAll("[data-range]").forEach((b) => b.onclick = () => {
+      const r = b.dataset.range;
+      S.range[key] = r === "custom" ? {range: "custom", fromLocal: cur.fromLocal || "", toLocal: cur.toLocal || ""} : {range: r};
+      if (r !== "custom") onChange(); else route(true);
+    });
+    const ap = el.querySelector('[data-rf="apply"]');
+    if (ap) ap.onclick = () => {
+      const f = el.querySelector('[data-rf="from"]').value, t = el.querySelector('[data-rf="to"]').value;
+      if (!f) return toast("Pick a start time");
+      S.range[key] = {range: "custom", fromLocal: f, toLocal: t}; onChange();
+    };
+  });
+  return `<span data-rangebar="${key}" style="display:inline-flex;gap:6px;flex-wrap:wrap;align-items:center"><span class="seg">${btns}</span>${custom}</span>`;
+}
+function rangeQ(key, def) {
+  const r = S.range[key] || {range: def};
+  if (r.range === "custom" && r.fromLocal) return {from: new Date(r.fromLocal).toISOString(), ...(r.toLocal ? {to: new Date(r.toLocal).toISOString()} : {})};
+  return {range: r.range === "custom" ? def : r.range};
+}
+
+// ------------------------------------------------------------------ routing
+function parseRoute(path) {
+  let m = new RegExp("^" + BASE + "/device/(\\d+)/?$").exec(path);
+  if (m) return {tab: "devices", device: +m[1]};
+  m = new RegExp("^" + BASE + "/([a-z]+)/?$").exec(path);
+  if (m && TABS.some(([k]) => k === m[1])) return {tab: m[1]};
+  if ((m = new RegExp("^" + BASE + "/protocols/(.+)$").exec(path))) return {tab: "protocols", protocol: decodeURIComponent(m[1])};
+  return null;
+}
+function go(path) { history.pushState(null, "", path); route(); }
+function drawTabs() {
+  StarlabShell.tabs(document.querySelector("header.top"), {crumb: "Watches", title: "RF devices", base: BASE, tabs: TABS,
+    tab: S.route.tab, onTab: (k) => { S.route = {tab: k}; route(); }});
+}
+async function route(keep) {
+  const r = parseRoute(location.pathname);
+  if (!r) { history.replaceState(null, "", BASE + "/overview"); S.route = {tab: "overview"}; }
+  else S.route = r;
+  if (window.StarlabShell) drawTabs();
+  clearInterval(S.timer);
+  const gen = ++S.gen;
+  if (!keep) $("view").innerHTML = `<div class="panel muted">Loading…</div>`;
+  try {
+    await VIEWS[S.route.device ? "device" : S.route.protocol ? "protocol" : S.route.tab](gen);
+    $("updated").textContent = `updated ${new Date().toLocaleTimeString()}`;
+  } catch (e) { showError(e); }
+}
+function showError(e) {
+  if (e.signin) {
+    const why = (/\(([^)]+)\)/.exec(e.detail || "") || [])[1];
+    $("view").innerHTML = `<div class="panel"><h2>Not signed in</h2><p>On the computer Starlab runs on, run <code>starlab web-link</code>
+      and open the link it prints, then come back to this page.</p>${why ? `<p class="muted">Starlab says: ${esc(why)}.</p>` : ""}</div>`;
+  } else $("view").innerHTML = `<div class="panel"><span class="tag bad">Error</span> ${esc(e.message)}</div>`;
+}
+function every(ms, fn, gen) { S.timer = setInterval(() => { if (!document.hidden && gen === S.gen) fn().catch(() => {}); }, ms); }
+document.addEventListener("click", (e) => {
+  const a = e.target.closest("a[data-go]");
+  if (a && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) { e.preventDefault(); go(a.getAttribute("href")); }
+});
+
+// ------------------------------------------------------------------ views
+const VIEWS = {};
+const devLink = (d) => `<a data-go href="${BASE}/device/${encodeURIComponent(d.id ?? d.device_id)}">${esc(devName(d))}</a>`;
+
+VIEWS.overview = async (gen) => {
+  const draw = async () => {
+    const [o, h] = await Promise.all([api(`/v1/rfobs/overview?${qs({today: localMidnight()})}`),
+                                      api(`/v1/rfobs/analytics?${qs({...rangeQ("hist", "7d")})}`)]);
+    if (gen !== S.gen) return;
+    const d = o.devices, rx = o.receivers || [];
+    const down = rx.filter((r) => r.health === "down"), quiet = rx.filter((r) => r.health === "quiet");
+    const maxS = Math.max(1, ...o.strip.map((x) => x.packets));
+    $("view").innerHTML = `
+    ${down.length ? `<div class="banner warn"><b>Receiver feed down:</b> ${esc(down.map((r) => r.name).join(", "))}. See <a data-go href="${BASE}/receivers">Receiver health</a>.</div>` : ""}
+    ${quiet.length ? `<div class="banner warn"><b>No decodes for an hour:</b> ${esc(quiet.map((r) => r.name).join(", "))}. Check the noise floor under <a data-go href="${BASE}/receivers">Receiver health</a>.</div>` : ""}
+    <div class="panel"><h2>Now</h2><div class="stats">
+      ${stat(d.total, "Unique devices", d.yours ? `${d.yours} yours / authorized` : "all ever kept")}
+      ${stat(d.active_1h, "Active, last hour")}
+      ${stat(d.active_24h, "Active, last 24 h")}
+      ${stat(o.transmissions_total, "Decoded transmissions", `${fmtN(o.packets_total)} packets incl. repeats`)}
+      ${stat(o.protocols, "Protocols detected")}
+      ${stat(d.new_today, "New devices today")}
+      ${stat(o.new_protocols_today, "New protocols today")}
+      ${stat(o.active_bands.length, "Active bands, 24 h", o.active_bands.map((b) => b.band).join(", ") || "none")}
+      ${stat(o.rate_per_min_5m, "Packets / min (5 min)", `${fmtN(o.rate_per_hour)} in the last hour`)}
+      ${stat(o.unread_discoveries, "New discoveries")}
+    </div></div>
+    <div class="cols">
+      <div class="panel"><h2>Decoded packets, last 24 hours</h2>
+        ${columns(o.strip.map((x) => ({label: x.hour.slice(11) + "h", value: x.packets, title: `${new Date(x.hour + ":00:00Z").toLocaleString([], {hour: "2-digit", minute: "2-digit"})}`})), {every: 3, label: "packets per hour"})}
+        <p class="note">UTC hours. Decoded packets only: what the receiver heard while tuned to each band.</p></div>
+      <div class="panel"><h2>Strongest signals, last hour</h2>${o.strongest.length ? `<table>
+        <tr><th>Device</th><th>Category</th><th class="num">Level</th><th class="num">Heard</th></tr>
+        ${o.strongest.map((x) => `<tr><td>${devLink(x)} ${ownTag(x)}</td><td>${esc(x.category_label)}</td><td class="num">${dbfs(x.rssi_last)}</td><td class="num">${ago(x.last_seen)}</td></tr>`).join("")}</table>`
+        : `<div class="empty small">Nothing heard in the last hour.</div>`}
+        <p class="note">Received level below the receiver's full scale. It depends on the antenna, gain and the sender's power
+        and is not a measure of distance.</p></div>
+      <div class="panel"><h2>Device categories</h2>${hbars(o.categories.map((c) => ({label: c.label, value: c.n})))}</div>
+      <div class="panel"><h2>Latest discoveries <span class="spacer"></span><a class="small" data-go href="${BASE}/discoveries">All</a></h2>
+        ${o.discoveries.length ? `<div class="tl">${o.discoveries.map(evRow).join("")}</div>` : `<div class="empty small">No new discoveries.</div>`}</div>
+    </div>
+    <div class="panel"><h2>Recent packets <span class="spacer"></span><a class="small" data-go href="${BASE}/live">Live activity</a></h2>
+      ${packetTable(o.recent, {compact: true})}</div>
+    <div class="panel"><h2>History <span class="spacer"></span>${rangeBar("hist", "7d", () => route(true))}</h2>${historyCharts(h)}</div>`;
+    bindEvents();
+  };
+  await draw();
+  every(15000, draw, gen);
+};
+
+function historyCharts(h) {
+  const T = (t) => new Date(h.bucket === "hour" ? t + ":00:00Z" : t + "T00:00:00Z").getTime();
+  const act = h.activity || [];
+  const bands = [...new Set((h.by_band || []).map((x) => x.band || "outside bands"))];
+  const rxs = [...new Set((h.by_receiver || []).map((x) => x.receiver))];
+  return `<p class="note" style="margin-top:0">${esc(h.note)} Buckets: ${h.bucket === "hour" ? "hours" : "days"}.</p>
+  <div class="cols">
+    <div><h3>Overall activity</h3>${lineChart([{name: "transmissions", points: act.map((x) => [T(x.t), x.transmissions])},
+      {name: "packets", points: act.map((x) => [T(x.t), x.packets])}], {y0: 0, label: "activity", fmt: fmtN})}</div>
+    <div><h3>Protocol diversity</h3>${lineChart([{name: "protocols", points: act.map((x) => [T(x.t), x.protocols])}], {y0: 0, label: "protocols"})}</div>
+    <div><h3>Devices and discovery rate</h3>${lineChart([{name: "devices (busiest hour)", points: (h.devices || []).map((x) => [T(x.t), x.devices])},
+      {name: "new devices", points: (h.devices || []).map((x) => [T(x.t), x.new_devices])}], {y0: 0, label: "devices"})}</div>
+    <div><h3>Frequency utilization (packets per band)</h3>${lineChart(bands.map((b) => ({name: b, points: (h.by_band || []).filter((x) => (x.band || "outside bands") === b).map((x) => [T(x.t), x.packets])})), {y0: 0, label: "bands"})}</div>
+    <div><h3>Signal strength trend (average level)</h3>${lineChart([{name: "average", points: act.filter((x) => x.rssi_avg != null).map((x) => [T(x.t), x.rssi_avg])},
+      {name: "strongest", points: act.filter((x) => x.rssi_max != null).map((x) => [T(x.t), x.rssi_max])}], {unit: "dBFS", label: "level"})}</div>
+    <div><h3>Receiver performance (packets)</h3>${lineChart(rxs.map((r) => ({name: r, points: (h.by_receiver || []).filter((x) => x.receiver === r).map((x) => [T(x.t), x.packets])})), {y0: 0, label: "receivers"})}</div>
+  </div>
+  <h3>Most active protocols in this range</h3>${hbars((h.protocols || []).map((p) => ({label: p.model, value: p.packets, html: `<a data-go href="${BASE}/protocols/${encodeURIComponent(p.model)}">${esc(p.model)}</a>`})))}`;
+}
+
+// ---- device inventory
+VIEWS.devices = async (gen) => {
+  const f = S.devFilters;
+  const d = await api(`/v1/rfobs/devices?${qs({...f, offset: S.devOffset, limit: 100})}`);
+  if (gen !== S.gen) return;
+  const opt = (name, list, label) => `<label>${label}<select data-df="${name}"><option value="">All</option>${(list || []).map((x) =>
+    `<option value="${esc(x.v)}" ${f[name] === x.v ? "selected" : ""}>${esc(name === "category" ? catLabel(x.v) : x.v || "–")} (${esc(x.n)})</option>`).join("")}</select></label>`;
+  $("view").innerHTML = `<div class="panel"><h2>Device inventory <span class="muted" style="text-transform:none;letter-spacing:0">${esc(fmtN(d.total))} devices</span></h2>
+    <div class="filters">
+      <label>Search<input data-df="q" value="${esc(f.q || "")}" placeholder="name, protocol, id, notes"></label>
+      ${opt("category", d.facets.category, "Category")} ${opt("model", d.facets.model, "Protocol")} ${opt("band", d.facets.band, "Band")}
+      ${opt("receiver", d.facets.receiver, "Receiver")}
+      <label>Ownership<select data-df="ownership"><option value="">All</option>${[["owned", "Yours"], ["authorized", "Authorized"]].map(([v, l]) => `<option value="${v}" ${f.ownership === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      <label>Heard within<select data-df="active"><option value="">Any time</option>${["1h", "24h", "7d", "30d"].map((v) => `<option ${f.active === v ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+      <label>Sort<select data-df="sort">${[["last_seen", "Last heard"], ["first_seen", "First heard"], ["packets", "Packets"], ["rssi", "Level"], ["model", "Protocol"], ["name", "Name"]].map(([v, l]) => `<option value="${v}" ${f.sort === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+    </div>
+    <div class="tablewrap"><table>
+      <tr><th>Device</th><th>Category</th><th>Protocol</th><th class="num">Frequency</th><th>Mod.</th><th class="num">Packets</th>
+          <th class="num">Interval</th><th class="num">Level avg (min/max)</th><th>Last heard</th><th>First heard</th></tr>
+      ${d.devices.map((x) => `<tr class="click" data-dev="${x.id}"><td><span class="dot ${x.status}" title="${esc(STATUS[x.status][0])}"></span>${devLink(x)} ${ownTag(x)} ${x.monitor ? `<span class="tag acc">monitored</span>` : ""} ${confTag(x.confidence)}
+            ${x.collisions ? `<span class="tag warn" title="Readings from this identity disagreed within seconds: probably two transmitters sharing it">${esc(x.collisions)} collisions</span>` : ""}${x.battery_low ? ` <span class="tag bad">battery low</span>` : ""}</td>
+          <td>${esc(x.category_label)}</td><td class="mono">${esc(x.model)}</td><td class="num">${x.freq_mhz != null ? esc(x.freq_mhz.toFixed(3)) : "–"}</td>
+          <td>${esc(x.modulation || "")}</td><td class="num">${esc(fmtN(x.packets))}</td><td class="num">${dur(x.interval_s)}</td>
+          <td class="num">${x.rssi_avg != null ? `${esc(x.rssi_avg)} <span class="muted">(${esc(x.rssi_min)}/${esc(x.rssi_max)})</span>` : "–"}</td>
+          <td>${ago(x.last_seen)}</td><td>${fmtT(x.first_seen)}</td></tr>`).join("") || `<tr><td colspan="10" class="empty">No devices match.</td></tr>`}
+    </table></div>
+    <div class="filters" style="margin:10px 0 0">${S.devOffset > 0 ? `<button class="btn small" data-page="-1">← Newer</button>` : ""}
+      ${S.devOffset + d.devices.length < d.total ? `<button class="btn small" data-page="1">Older →</button>` : ""}
+      <span class="muted small">${esc(S.devOffset + 1)}–${esc(S.devOffset + d.devices.length)} of ${esc(fmtN(d.total))}</span></div>
+    <p class="note">Identity: protocol + the identifier it carries. A protocol name is not the product: see each device's candidates.
+    Many sensors choose a new random id when their batteries are changed, so one physical sensor can appear twice.
+    Third-party vehicles (TPMS, key fobs) are forgotten 24 h after they were last heard.</p></div>`;
+  let t;
+  document.querySelectorAll("[data-df]").forEach((el) => {
+    const apply = () => { S.devFilters[el.dataset.df] = el.value; S.devOffset = 0; route(true); };
+    if (el.tagName === "INPUT") el.oninput = () => { clearTimeout(t); t = setTimeout(apply, 350); }; else el.onchange = apply;
+  });
+  document.querySelectorAll("[data-page]").forEach((b) => b.onclick = () => { S.devOffset = Math.max(0, S.devOffset + 100 * +b.dataset.page); route(true); });
+  document.querySelectorAll("tr[data-dev]").forEach((tr) => tr.onclick = (e) => { if (!e.target.closest("a")) go(`${BASE}/device/${tr.dataset.dev}`); });
+  const q = document.querySelector('[data-df="q"]'); if (q && f.q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+};
+let CATS = {};
+const catLabel = (k) => CATS[k] || k;
+
+// ---- device detail
+VIEWS.device = async (gen) => {
+  const id = S.route.device;
+  const d = await api(`/v1/rfobs/devices/${id}?${qs(rangeQ("dev", "7d"))}`);
+  if (gen !== S.gen) return;
+  const [tel, pk] = await Promise.all([d.authorized ? api(`/v1/rfobs/devices/${id}/telemetry?${qs(rangeQ("dev", "7d"))}`) : null,
+                                       api(`/v1/rfobs/packets?${qs({device: id, limit: 50})}`)]);
+  if (gen !== S.gen) return;
+  const p = d.protocol_info || {}, hw = d.hardware || {};
+  const fields = Object.entries(d.telemetry || {});
+  const series = tel ? Object.entries(tel.series) : [];
+  const charts = series.filter(([, s]) => s.points.length).map(([k, s]) => {
+    const u = s.info.unit, c = conv(u), flag = s.info.kind === "flag";
+    return `<div><h3>${esc(s.info.label)}${c.unit ? ` <span class="muted small">${esc(c.unit)}</span>` : ""}</h3>
+      ${lineChart([{name: k, points: s.points.map(([t, v]) => [new Date(t).getTime(), flag ? v : c.f(v)]), dots: flag}], {unit: c.unit, label: s.info.label, gap: Math.max(3, 6 * (d.interval_s || 600)) * 1000})}
+      ${s.info.meaning ? `<p class="note">${esc(s.info.meaning)}</p>` : ""}</div>`;
+  }).join("");
+  const sig = (d.signal || []).map((x) => [new Date(x.at).getTime(), x.rssi]);
+  const tl = d.timeline;
+  $("view").innerHTML = `
+  <div class="panel"><h2><a data-go href="${BASE}/devices" style="text-transform:none;letter-spacing:0">← Device inventory</a></h2>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:baseline"><h3 style="font-size:20px;margin:0">${esc(devName(d))}</h3>
+      <span class="tag ${STATUS[d.status][1]}">${esc(STATUS[d.status][0])}</span> ${ownTag(d)} ${d.monitor ? `<span class="tag acc">monitored</span>` : ""} ${confTag(d.confidence)}
+      ${d.battery_low ? `<span class="tag bad">battery low</span>` : ""}</div>
+    <div class="cols" style="margin-top:10px">
+      <dl class="kv">
+        <dt>Category</dt><dd>${esc(d.category_label)}${d.category_override ? ` <span class="muted small">(set by you)</span>` : ""}</dd>
+        <dt>Protocol</dt><dd><a data-go href="${BASE}/protocols/${encodeURIComponent(d.model)}" class="mono">${esc(d.model)}</a> · ${esc(p.name)}
+          ${p.source === "inferred" ? `<span class="tag warn">library entry uncertain</span>` : ""}</dd>
+        <dt>Identifier</dt><dd class="mono">${esc(d.native_id ?? "–")}${d.channel != null ? ` · channel ${esc(d.channel)}` : ""} <span class="muted small">(${esc(d.confidence === "id" ? "the protocol's id" : d.confidence === "channel" ? "channel only" : "none")})</span></dd>
+        <dt>Product</dt><dd>${d.manufacturer ? `${esc(d.manufacturer)} <span class="muted small">(from the protocol, not confirmed)</span>` : `<span class="muted">not identified</span>`}
+          ${(p.products || []).length ? `<div class="small muted">Could be: ${esc(p.products.join(", "))}</div>` : ""}</dd>
+        <dt>Frequency</dt><dd>${mhz(d.freq_mhz)} <span class="muted small">(seen ${esc(d.freq_min)}–${esc(d.freq_max)})</span></dd>
+        <dt>Modulation</dt><dd>${esc((d.modulations || []).join(", ") || "–")}</dd>
+      </dl>
+      <dl class="kv">
+        <dt>First heard</dt><dd>${fmtT(d.first_seen)}</dd><dt>Last heard</dt><dd>${fmtT(d.last_seen)} · ${ago(d.last_seen)}</dd>
+        <dt>Transmissions</dt><dd>${esc(fmtN(d.transmissions))} <span class="muted small">(${esc(fmtN(d.packets))} packets incl. repeats)</span></dd>
+        <dt>Interval</dt><dd>${d.interval_s ? `about every ${dur(d.interval_s)}` : "not enough transmissions yet"} <span class="muted small">(as heard: the receiver hops between bands, so it can read longer than the device's own)</span></dd>
+        <dt>Level</dt><dd>avg ${dbfs(d.rssi_avg)} · ${esc(d.rssi_min)} to ${esc(d.rssi_max)} · last ${dbfs(d.rssi_last)}${d.snr_last != null ? ` · SNR ${esc(d.snr_last)} dB` : ""}</dd>
+        <dt>Received by</dt><dd>${esc(d.receiver || "–")}${hw.model ? ` · ${esc(hw.model)}` : ""}${d.antenna ? ` · ${esc(d.antenna)}` : ""}${hw.hostname ? ` · ${esc(hw.hostname)}` : ""}</dd>
+        ${d.collisions ? `<dt>Collisions</dt><dd><span class="tag warn">${esc(d.collisions)}</span> readings disagreed within seconds: probably two transmitters share this identity</dd>` : ""}
+      </dl>
+    </div></div>
+  <div class="cols">
+    <div class="panel"><h2>About ${esc(p.name)}</h2><p style="margin-top:0">${esc(p.description)}</p>
+      ${p.uncertain && p.uncertain.length ? `<p class="note"><span class="tag warn">uncertain</span> ${esc(p.uncertain.join(", "))}: this protocol has no curated library entry yet.</p>` : ""}</div>
+    <div class="panel"><h2>Yours?</h2>${editForm(d)}</div>
+  </div>
+  <div class="panel"><h2>Latest decoded telemetry <span class="muted" style="text-transform:none;letter-spacing:0">${fmtT(d.last_seen)}</span></h2>
+    ${fields.length ? `<div class="grid2">${fields.map(([k, v]) => { const fi = (d.fields || []).find((x) => x.key === k) || {}; return `<div class="card"><span class="muted small" title="${esc(fi.meaning || "")}">${esc(fi.label || k)} <span class="mono">${esc(k)}</span></span><b>${fval(v, fi.unit || UNIT_OF(k))}</b></div>`; }).join("")}</div>`
+      : `<div class="empty small">No telemetry fields in its last decode.</div>`}
+    ${(d.last_raw || {})._redacted ? `<p class="note"><span class="tag">hidden</span> ${esc(d.last_raw._redacted.join(", "))}: meter readings are kept only for meters you mark as yours or authorized (they show when a home is in use).</p>` : ""}</div>
+  <div class="panel"><h2>History <span class="spacer"></span>${rangeBar("dev", "7d", () => route(true))}</h2>
+    ${d.authorized ? (charts ? `<div class="cols">${charts}</div>` : `<div class="empty small">No telemetry stored in this range yet (it is kept from the moment a device is marked yours or authorized).</div>`)
+      : `<p class="muted">Telemetry history is kept only for devices you mark as <b>yours</b> or <b>authorized</b>. For others, Starlab keeps the latest reading and
+         ${esc(d.packets_kept ? "the packets of the last couple of days" : "recent packets")} only.</p>`}
+    <div class="cols"><div><h3>Signal strength</h3>${lineChart([{name: "level", points: sig, dots: true}], {unit: "dBFS", label: "signal"})}</div>
+      <div><h3>Reception activity</h3>${tl ? columns(tl.map((x) => ({label: x.hour.slice(5, 10) + " " + x.hour.slice(11) + "h", value: x.transmissions, title: x.hour})), {every: Math.ceil(tl.length / 8) || 1, label: "transmissions per hour"})
+        : `<p class="muted small">An hour-by-hour activity timeline is kept only for your own or authorized devices.</p>`}</div></div></div>
+  <div class="panel"><h2>Recent packets <span class="muted" style="text-transform:none;letter-spacing:0">${esc(fmtN((d.packets_kept || {}).n))} kept</span>
+    <span class="spacer"></span>${d.authorized ? `<a class="btn small" href="/v1/rfobs/export?${qs({device: id, format: "csv"})}">Export CSV</a> <a class="btn small" href="/v1/rfobs/export?${qs({device: id, format: "json"})}">Export JSON</a>` : ""}</h2>
+    ${packetTable(pk.packets, {compare: true})}</div>
+  <div class="panel"><h2>Raw decoded JSON (last packet)</h2><pre class="json">${esc(JSON.stringify(d.last_raw, null, 2))}</pre></div>
+  ${(d.discoveries || []).length ? `<div class="panel"><h2>Discoveries about this device</h2><div class="tl">${d.discoveries.map(evRow).join("")}</div></div>` : ""}`;
+  bindEdit(d); bindPackets(pk.packets); bindEvents();
+};
+function editForm(d) {
+  const cats = Object.entries(CATS);
+  return `<div class="form" id="edit">
+    <label>Name<input id="e-name" maxlength="80" value="${esc(d.name || "")}" placeholder="e.g. Back porch thermometer"></label>
+    <label>Notes<textarea id="e-notes" maxlength="2000">${esc(d.notes || "")}</textarea></label>
+    <label>Ownership<select id="e-own"><option value="">Not mine (aggregate statistics only)</option>
+      <option value="owned" ${d.ownership === "owned" ? "selected" : ""}>Mine</option>
+      <option value="authorized" ${d.ownership === "authorized" ? "selected" : ""}>Authorized (I may monitor it)</option></select></label>
+    <label>Category<select id="e-cat"><option value="">Automatic (${esc(catLabel(d.category_override ? "" : d.category) || d.category_label)})</option>${cats.map(([k, l]) => `<option value="${esc(k)}" ${d.category_override === k ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
+    <label style="display:flex;gap:6px;align-items:center;color:inherit"><input type="checkbox" id="e-mon" ${d.monitor ? "checked" : ""}> Monitor: tell me if it goes silent</label>
+    <label>Silent after (minutes; empty = 4× its interval, at least 15)<input id="e-sil" type="number" min="1" step="1" value="${d.max_silence_s ? Math.round(d.max_silence_s / 60) : ""}"></label>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="e-save">Save</button>
+      <button class="btn danger" id="e-forget">Forget this device…</button></div>
+    <p class="note" style="margin:0">Mark only devices that are yours or that you have permission to monitor. Then Starlab keeps their telemetry and
+      packet history (and meter readings, for meters). Unmarking deletes that history.</p></div>`;
+}
+function bindEdit(d) {
+  $("e-save").onclick = async () => {
+    const sil = $("e-sil").value.trim();
+    try {
+      await api(`/v1/rfobs/devices/${d.id}`, {method: "POST", body: {name: $("e-name").value, notes: $("e-notes").value,
+        ownership: $("e-own").value, monitor: $("e-mon").checked, category_override: $("e-cat").value || null,
+        max_silence_s: sil ? +sil * 60 : null}});
+      toast("Saved"); route(true);
+    } catch (e) { toast(e.message); }
+  };
+  const f = $("e-forget");
+  f.onclick = async () => {
+    if (f.dataset.armed !== "1") { f.dataset.armed = "1"; f.textContent = "Click again to delete everything about it"; setTimeout(() => { f.dataset.armed = ""; f.textContent = "Forget this device…"; }, 5000); return; }
+    try { const r = await api(`/v1/rfobs/devices/${d.id}/forget`, {method: "POST", body: {}}); toast(`Deleted ${r.deleted.packets} packets`); go(`${BASE}/devices`); }
+    catch (e) { toast(e.message); }
+  };
+}
+
+// ---- packets (table, inspector, compare)
+function packetTable(rows, o = {}) {
+  if (!rows || !rows.length) return `<div class="empty small">No packets.</div>`;
+  return `<div class="tablewrap"><table class="pk">
+    <tr>${o.compare ? "<th></th>" : ""}<th>Time</th><th>Device</th><th>Category</th><th class="num">Frequency</th><th>Mod.</th><th class="num">Level</th><th>Receiver</th><th>Decoded</th></tr>
+    ${rows.map((p) => pkRow(p, o)).join("")}</table></div>
+    ${o.compare ? `<p class="note">Tick two packets to compare their fields.</p><div id="cmp"></div>` : ""}`;
+}
+function summaryOf(raw) {
+  const skip = new Set(["time", "model", "id", "channel", "mic", "mod", "freq", "freq1", "freq2", "rssi", "snr", "noise", "_redacted"]);
+  return Object.entries(raw || {}).filter(([k]) => !skip.has(k)).slice(0, 5).map(([k, v]) => `${esc(k)}=${typeof v === "number" ? fval(v, UNIT_OF(k)) : esc(typeof v === "object" ? JSON.stringify(v) : v)}`).join(" · ");
+}
+function pkRow(p, o = {}) {
+  const open = S.open.has(p.id);
+  const d = {id: p.device_id, name: p.device_name, model: p.model, native_id: (p.raw || {}).id, channel: (p.raw || {}).channel, ownership: p.ownership};
+  return `<tr class="click ${open ? "open" : ""}" data-pk="${p.id}">${o.compare ? `<td><input type="checkbox" data-cmp="${p.id}" ${S.compare.includes(p.id) ? "checked" : ""} aria-label="compare"></td>` : ""}
+    <td title="${esc(p.at)}">${fmtTs(p.at)}${p.repeat ? ` <span class="tag" title="Same device within 2 s: a repeat inside one transmission">repeat</span>` : ""}</td>
+    <td>${p.device_id ? devLink(d) : esc(p.model)} ${p.owned ? `<span class="tag ok">yours</span>` : ""}</td><td>${esc(p.category_label)}</td>
+    <td class="num">${p.freq_mhz != null ? esc(Number(p.freq_mhz).toFixed(3)) : "–"}</td><td>${esc(p.modulation || "")}</td>
+    <td class="num">${p.rssi != null ? esc(p.rssi) : "–"}</td><td class="nw">${esc(p.receiver || "")}</td><td class="small">${summaryOf(p.raw)}</td></tr>
+    ${open && !o.compact ? `<tr class="pkx"><td colspan="${o.compare ? 9 : 8}">${inspect(p)}</td></tr>` : ""}`;
+}
+function inspect(p) {
+  const raw = p.raw || {};
+  const tel = Object.entries(raw).filter(([k]) => !["time", "model", "mic", "mod", "freq", "freq1", "freq2", "rssi", "snr", "noise", "_redacted"].includes(k));
+  return `<div class="cols"><div><b class="small">Normalized</b><dl class="kv" style="margin-top:4px">
+      <dt>Protocol</dt><dd class="mono">${esc(p.model)}</dd><dt>Band</dt><dd>${esc(p.band || "outside the bands")}</dd>
+      <dt>Frequency</dt><dd>${mhz(p.freq_mhz)}</dd><dt>Level / SNR / noise</dt><dd>${esc(p.rssi ?? "–")} dBFS / ${esc(p.snr ?? "–")} dB / ${esc(p.noise ?? "–")} dBFS</dd>
+      ${tel.map(([k, v]) => `<dt class="mono">${esc(k)}</dt><dd>${fval(v, UNIT_OF(k))}</dd>`).join("")}
+      ${raw._redacted ? `<dt>Hidden</dt><dd>${esc(raw._redacted.join(", "))} (meter readings of a meter not marked yours)</dd>` : ""}</dl></div>
+    <div><b class="small">Original decoded JSON</b><pre class="json">${esc(JSON.stringify(raw, null, 2))}</pre></div></div>`;
+}
+function bindPackets(rows) {
+  const byId = new Map((rows || []).map((p) => [p.id, p]));
+  document.querySelectorAll("tr[data-pk]").forEach((tr) => tr.onclick = (e) => {
+    if (e.target.closest("a,input")) return;
+    const id = +tr.dataset.pk; if (S.open.has(id)) S.open.delete(id); else S.open.add(id);
+    const p = byId.get(id); if (!p) return;
+    const next = tr.nextElementSibling;
+    if (next && next.classList.contains("pkx")) { next.remove(); tr.classList.remove("open"); return; }
+    tr.classList.add("open");
+    tr.insertAdjacentHTML("afterend", `<tr class="pkx"><td colspan="${tr.children.length}">${inspect(p)}</td></tr>`);
+  });
+  document.querySelectorAll("[data-cmp]").forEach((cb) => cb.onchange = () => {
+    const id = +cb.dataset.cmp;
+    S.compare = cb.checked ? [...S.compare.filter((x) => x !== id), id].slice(-2) : S.compare.filter((x) => x !== id);
+    document.querySelectorAll("[data-cmp]").forEach((x) => { x.checked = S.compare.includes(+x.dataset.cmp); });
+    const el = $("cmp"); if (!el) return;
+    const [a, b] = S.compare.map((x) => byId.get(x));
+    if (!a || !b) { el.innerHTML = ""; return; }
+    const keys = [...new Set([...Object.keys(a.raw), ...Object.keys(b.raw)])];
+    el.innerHTML = `<div class="tablewrap"><table><tr><th>Field</th><th>${fmtTs(a.at)}</th><th>${fmtTs(b.at)}</th></tr>
+      ${keys.map((k) => { const x = JSON.stringify(a.raw[k]), y = JSON.stringify(b.raw[k]); return `<tr class="${x !== y ? "diff-ch" : ""}"><td class="mono">${esc(k)}</td><td>${esc(x ?? "–")}</td><td>${esc(y ?? "–")}</td></tr>`; }).join("")}</table></div>
+      ${a.device_id !== b.device_id ? `<p class="note">These are from different devices.</p>` : ""}`;
+  });
+}
+
+// ---- live activity (the chronological packet feed)
+VIEWS.live = async (gen) => {
+  const f = S.liveFilters;
+  const ov = await api(`/v1/rfobs/devices?limit=1`);
+  if (gen !== S.gen) return;
+  const opt = (name, list, label) => `<label>${label}<select data-lf="${name}"><option value="">All</option>${(list || []).map((x) =>
+    `<option value="${esc(x.v)}" ${f[name] === x.v ? "selected" : ""}>${esc(name === "category" ? catLabel(x.v) : x.v)}</option>`).join("")}</select></label>`;
+  $("view").innerHTML = `<div class="panel"><h2>Live activity <span class="spacer"></span>
+      <button class="btn small" id="pause">${S.livePaused ? "Resume" : "Pause"}</button>
+      <a class="btn small" id="xcsv">Export CSV</a> <a class="btn small" id="xjson">Export JSON</a></h2>
+    <div class="filters">
+      <label>Search decoded fields<input data-lf="q" value="${esc(f.q || "")}" placeholder="e.g. battery_ok, 23, TPMS"></label>
+      ${opt("model", ov.facets.model, "Protocol")} ${opt("band", ov.facets.band, "Band")} ${opt("receiver", ov.facets.receiver, "Receiver")}
+      ${opt("category", ov.facets.category, "Category")}
+      <label>Time range<select data-lf="range"><option value="">Everything kept</option>${["1h", "24h", "7d", "30d"].map((v) => `<option ${f.range === v ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+      <label style="display:flex;gap:6px;align-items:center;color:inherit"><input type="checkbox" data-lf="repeats" ${f.repeats === "0" ? "checked" : ""}> hide repeats</label>
+    </div><div id="live"></div>
+    <p class="note">Every decode as it arrives, newest first (checks every 3 s). Click a packet to inspect it; tick two to compare.
+      Packets of devices that aren't yours are kept for a couple of days; exports include only your own and authorized devices.</p></div>`;
+  const exp = (fmt) => `/v1/rfobs/export?${qs({...f, format: fmt})}`;
+  $("xcsv").href = exp("csv"); $("xjson").href = exp("json");
+  let t;
+  document.querySelectorAll("[data-lf]").forEach((el) => {
+    const apply = () => { S.liveFilters[el.dataset.lf] = el.type === "checkbox" ? (el.checked ? "0" : "") : el.value; S.liveRows = []; route(true); };
+    if (el.tagName === "INPUT" && el.type !== "checkbox") el.oninput = () => { clearTimeout(t); t = setTimeout(apply, 400); }; else el.onchange = apply;
+  });
+  $("pause").onclick = () => { S.livePaused = !S.livePaused; $("pause").textContent = S.livePaused ? "Resume" : "Pause"; };
+  const first = await api(`/v1/rfobs/packets?${qs({...f, limit: 200})}`);
+  if (gen !== S.gen) return;
+  S.liveRows = first.packets; S.liveLast = first.packets.length ? first.packets[0].id : first.last_id;
+  const draw = () => { $("live").innerHTML = packetTable(S.liveRows, {compare: true}); bindPackets(S.liveRows); };
+  draw();
+  every(3000, async () => {
+    if (S.livePaused) return;
+    const n = await api(`/v1/rfobs/packets?${qs({...f, after: S.liveLast, limit: 200})}`);
+    if (gen !== S.gen || !n.packets.length) return;
+    S.liveLast = n.packets[0].id; S.liveRows = [...n.packets, ...S.liveRows].slice(0, 500); draw();
+  }, gen);
+};
+
+// ---- spectrum (packet-derived) + measured noise
+VIEWS.spectrum = async (gen) => {
+  const sp = await api(`/v1/rfobs/spectrum?${qs({...rangeQ("spec", "24h"), tz: tzMinutes(), receiver: S.specRx || ""})}`);
+  if (gen !== S.gen) return;
+  const band = S.specBand || (sp.by_band.find((b) => b.band) || {}).band || (sp.bands[0] || {}).name;
+  const bcfg = sp.bands.find((b) => b.name === band);
+  const inBand = (m) => bcfg ? m >= bcfg.lo - 0.05 && m <= bcfg.hi + 0.05 : true;
+  const hm = sp.heatmap.filter((x) => inBand(x.mhz));
+  const xs = [...new Set(hm.map((x) => x.t))].sort(), ys = [...new Set(hm.map((x) => x.mhz))].sort((a, b) => b - a);
+  const cell = new Map(hm.map((x) => [x.t + "|" + x.mhz, x.packets]));
+  const seenF = new Map(sp.by_freq.filter((x) => inBand(x.mhz)).map((x) => [x.mhz.toFixed(1), x]));
+  const freqs = [];                                      // every 100 kHz of the band (zeros too), so one busy bin isn't the whole chart
+  if (bcfg && (bcfg.hi - bcfg.lo) * 10 <= 400) for (let k = Math.round(bcfg.lo * 10); k <= Math.round(bcfg.hi * 10); k++) {
+    const f = (k / 10).toFixed(1); freqs.push(seenF.get(f) || {mhz: k / 10, packets: 0, protocols: 0}); }
+  else freqs.push(...seenF.values());
+  const noiseF = [...new Set(sp.noise.map((x) => `${x.receiver} ${x.freq_mhz}`))];
+  const DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  const tlabel = (t, long) => sp.bucket === "hour" ? new Date(t + ":00:00Z").toLocaleString([], long ? {month: "short", day: "numeric", hour: "2-digit"} : {hour: "2-digit"}) : t.slice(5);
+  $("view").innerHTML = `
+  <div class="banner"><b>Decoded packet activity, not a spectrum measurement.</b> ${esc(sp.note)}</div>
+  <div class="panel"><h2>Bands <span class="spacer"></span>${rangeBar("spec", "24h", () => route(true))}</h2>
+    <div class="stats">${sp.bands.map((b) => `<button class="stat" data-band="${esc(b.name)}" style="text-align:left;cursor:pointer;border:1px solid ${b.name === band ? "var(--accent)" : "transparent"}">
+      <span class="muted small">${esc(b.name)} · ${esc(b.lo)}–${esc(b.hi)} MHz</span><b>${esc(fmtN(b.packets))}</b><span class="muted small">packets</span></button>`).join("")}</div>
+    <p class="note">The bands come from the observatory's settings ([[rfobs.bands]]); a band no receiver is tuned to stays at zero.</p></div>
+  <div class="cols">
+    <div class="panel"><h2>Transmissions by frequency · ${esc(band || "")}</h2>${columns(freqs.map((x) => ({label: x.mhz.toFixed(1), value: x.packets, title: `${x.mhz.toFixed(1)} MHz, ${x.protocols} protocols`})), {every: Math.ceil(freqs.length / 8) || 1, label: "packets by 100 kHz"})}
+      <p class="note">Packets per 100 kHz, at the frequency rtl_433 measured for each decode.</p></div>
+    <div class="panel"><h2>Frequency vs time · ${esc(band || "")}</h2>${heatmap(xs, ys, (x, y) => cell.get(x + "|" + y) || 0, {label: "frequency vs time", ylabel: (y) => y.toFixed(1), xlabel: tlabel})}</div>
+    <div class="panel"><h2>Protocols by band</h2>${(() => { const bands = [...new Set(sp.protocol_by_band.map((x) => x.band))]; return bands.map((b) => `<h3>${esc(b || "outside the bands")}</h3>${hbars(sp.protocol_by_band.filter((x) => x.band === b).map((x) => ({label: x.model, value: x.packets})))}`).join("") || `<div class="empty small">No packets.</div>`; })()}</div>
+    <div class="panel"><h2>Modulation</h2>${hbars(sp.modulation.map((x) => ({label: x.modulation || "not reported", value: x.packets})))}
+      <h2 style="margin-top:14px">Received level distribution</h2>${columns(sp.rssi_hist.map((x) => ({label: String(x.bucket), value: x.n, title: `${x.bucket} to ${x.bucket + 2} dBFS`})), {every: Math.ceil(sp.rssi_hist.length / 10) || 1, label: "level histogram"})}
+      <p class="note">dBFS, 2 dB steps. A level is not a distance.</p></div>
+    <div class="panel"><h2>Hour of day</h2>${columns(sp.hour_of_day.map((v, i) => ({label: String(i), value: v, title: `${i}:00`})), {every: 3, label: "packets by hour of day"})}<p class="note">Your local time; all packets in the range.</p></div>
+    <div class="panel"><h2>Day of week</h2>${columns(sp.day_of_week.map((v, i) => ({label: DOW[i], value: v})), {label: "packets by weekday"})}</div>
+  </div>
+  <div class="panel"><h2>Receivers <span class="spacer"></span><label class="small" style="text-transform:none;letter-spacing:0">Show
+    <select id="specrx"><option value="">all receivers</option>${sp.receivers.map((r) => `<option ${S.specRx === r.receiver ? "selected" : ""}>${esc(r.receiver)}</option>`).join("")}</select></label></h2>
+    <table><tr><th>Receiver</th><th class="num">Packets</th><th class="num">Transmissions</th><th class="num">Protocols</th><th class="num">Avg level</th></tr>
+    ${sp.receivers.map((r) => `<tr><td>${esc(r.receiver)}</td><td class="num">${esc(fmtN(r.packets))}</td><td class="num">${esc(fmtN(r.transmissions))}</td><td class="num">${esc(r.protocols)}</td><td class="num">${r.rssi_avg != null ? esc(r.rssi_avg.toFixed(1)) : "–"}</td></tr>`).join("") || `<tr><td colspan="5" class="empty">No packets.</td></tr>`}</table></div>
+  <div class="panel"><h2>Measured noise floor</h2>
+    ${lineChart(noiseF.map((k) => ({name: `${k} MHz`, points: sp.noise.filter((x) => `${x.receiver} ${x.freq_mhz}` === k).map((x) => [new Date(x.t + ":00Z").getTime(), x.level])})), {unit: "dB", label: "noise floor", gap: 3600e3})}
+    <p class="note">The one real RF measurement here: rtl_433's own noise estimate at each tuned frequency (5-minute averages). A sudden rise
+    across bands usually means an overloaded front end or local interference, not more devices.</p></div>`;
+  document.querySelectorAll("[data-band]").forEach((b) => b.onclick = () => { S.specBand = b.dataset.band; route(true); });
+  $("specrx").onchange = (e) => { S.specRx = e.target.value; route(true); };
+};
+
+// ---- telemetry (your and authorized devices)
+VIEWS.telemetry = async (gen) => {
+  const [own, auth] = await Promise.all([api(`/v1/rfobs/devices?${qs({ownership: "owned", limit: 200})}`), api(`/v1/rfobs/devices?${qs({ownership: "authorized", limit: 200})}`)]);
+  if (gen !== S.gen) return;
+  const devs = [...own.devices, ...auth.devices];
+  if (!devs.length) {
+    $("view").innerHTML = `<div class="panel"><h2>Telemetry</h2><p>No devices are marked as yours or authorized yet.</p>
+      <p class="muted">Open a device in the <a data-go href="${BASE}/devices">inventory</a> and set <b>Ownership</b> to <i>Mine</i> or <i>Authorized</i>.
+      From then on Starlab keeps its readings (temperature, humidity, tyre pressure, meter consumption …) and charts them here.
+      Readings of other people's devices are not kept as history.</p></div>`;
+    return;
+  }
+  const cur = devs.find((d) => d.id === S.telDev) || devs[0];
+  S.telDev = cur.id;
+  const [t, det] = await Promise.all([api(`/v1/rfobs/devices/${cur.id}/telemetry?${qs(rangeQ("tel", "7d"))}`), api(`/v1/rfobs/devices/${cur.id}?${qs(rangeQ("tel", "7d"))}`)]);
+  if (gen !== S.gen) return;
+  const charts = Object.entries(t.series).filter(([, s]) => s.points.length).map(([k, s]) => {
+    const c = conv(s.info.unit), flag = s.info.kind === "flag", counter = s.info.kind === "counter";
+    const pts = s.points.map(([tt, v]) => [new Date(tt).getTime(), flag ? v : c.f(v)]);
+    const delta = counter ? pts.slice(1).map((p, i) => [p[0], p[1] - pts[i][1]]).filter((p) => p[1] >= 0) : null;
+    return `<div class="panel"><h2>${esc(s.info.label)}${c.unit ? ` · ${esc(c.unit)}` : ""} <span class="mono muted" style="text-transform:none">${esc(k)}</span></h2>
+      ${lineChart([{name: k, points: pts, dots: flag}], {unit: c.unit, label: s.info.label, gap: Math.max(3, 6 * (cur.interval_s || 600)) * 1000})}
+      ${delta && delta.length ? `<h3 style="margin-top:8px">Change between readings</h3>${lineChart([{name: "change", points: delta, dots: true}], {unit: c.unit, label: "change", y0: 0})}` : ""}
+      ${s.info.meaning ? `<p class="note">${esc(s.info.meaning)}</p>` : ""}</div>`;
+  });
+  const gaps = det.gaps || [], tl = det.timeline || [];
+  $("view").innerHTML = `<div class="panel"><h2>Telemetry <span class="spacer"></span>${rangeBar("tel", "7d", () => route(true))}</h2>
+    <div class="filters"><label>Device<select id="teldev">${devs.map((d) => `<option value="${d.id}" ${d.id === cur.id ? "selected" : ""}>${esc(devName(d))} · ${esc(d.category_label)}${d.ownership === "authorized" ? " (authorized)" : ""}</option>`).join("")}</select></label>
+      <a class="btn small" data-go href="${BASE}/device/${cur.id}">Device page</a>
+      <a class="btn small" href="/v1/rfobs/export?${qs({device: cur.id, format: "csv", ...rangeQ("tel", "7d")})}">Export CSV</a></div>
+    <dl class="kv"><dt>Last heard</dt><dd>${fmtT(cur.last_seen)} (${ago(cur.last_seen)})</dd><dt>Transmissions</dt><dd>${esc(fmtN(cur.transmissions))}, about every ${dur(cur.interval_s)}</dd>
+      <dt>Battery</dt><dd>${cur.battery_low ? `<span class="tag bad">low</span>` : (cur.telemetry || {}).battery_ok != null ? `<span class="tag ok">ok</span>` : "not reported"}</dd></dl></div>
+    ${charts.join("") || `<div class="panel empty">No readings stored in this range.</div>`}
+    <div class="cols"><div class="panel"><h2>Transmission consistency</h2>
+      ${columns(gaps.map((g, i) => ({label: String(i + 1), value: g, title: `${dur(g)} between transmissions`})), {every: 5, label: "gaps between transmissions (s)"})}
+      <p class="note">Seconds between its last ${esc(gaps.length)} transmissions as heard. Steps of the hop cycle (60 s) are the receiver, not the device.</p></div>
+    <div class="panel"><h2>Reception activity</h2>${columns(tl.map((x) => ({label: x.hour.slice(11) + "h", value: x.transmissions, title: x.hour})), {every: Math.ceil(tl.length / 8) || 1, label: "transmissions per hour"})}</div></div>`;
+  $("teldev").onchange = (e) => { S.telDev = +e.target.value; route(true); };
+};
+
+// ---- protocol library
+VIEWS.protocols = async (gen) => {
+  const d = await api(`/v1/rfobs/protocols?${qs({all: S.protoAll ? 1 : ""})}`);
+  if (gen !== S.gen) return;
+  const q = (S.protoQ || "").toLowerCase();
+  const decs = d.decoders.decoders.filter((x) => !q || x.name.toLowerCase().includes(q) || String(x.n) === q);
+  $("view").innerHTML = `<div class="panel"><h2>Protocols heard here <span class="spacer"></span>
+    <label class="small" style="text-transform:none;letter-spacing:0;display:flex;gap:6px;align-items:center"><input type="checkbox" id="pall" ${S.protoAll ? "checked" : ""}> include library entries not heard yet</label></h2>
+    <div class="grid2">${d.protocols.map((p) => `<a class="card click" data-go href="${BASE}/protocols/${encodeURIComponent(p.model)}" style="text-decoration:none;color:inherit">
+      <span><b>${esc(p.name)}</b> ${p.source === "inferred" ? `<span class="tag warn">uncertain</span>` : ""} ${p.observed ? "" : `<span class="tag">not heard</span>`}</span>
+      <span class="muted small mono">${esc(p.model)}</span><span class="small">${esc(p.category_label)}${p.frequency ? ` · ${esc(p.frequency)}` : ""}</span>
+      <span class="small muted">${p.observed ? `${esc(fmtN(p.devices))} devices · ${esc(fmtN(p.packets))} packets · first ${fmtT(p.first_seen)}` : ""}</span></a>`).join("") || `<div class="empty">Nothing decoded yet.</div>`}</div>
+    <p class="note">Library entries are written for the protocols heard here; others are matched to rtl_433's decoder list by name and marked uncertain.</p></div>
+  <div class="panel"><h2>rtl_433's decoders <span class="muted" style="text-transform:none;letter-spacing:0">${esc(d.decoders.decoders.length)} · ${esc(d.decoders.source)}</span></h2>
+    <div class="filters"><label>Search<input id="pq" value="${esc(S.protoQ || "")}" placeholder="name or number"></label></div>
+    <div class="tablewrap" style="max-height:420px;overflow:auto"><table><tr><th class="num">-R</th><th>Decoder</th><th>Default</th></tr>
+    ${decs.map((x) => `<tr><td class="num">${esc(x.n)}</td><td>${esc(x.name)}</td><td>${x.default ? "on" : `<span class="muted">off</span>`}</td></tr>`).join("")}</table></div>
+    <p class="note">The installed rtl_433's own list (<code>rtl_433 -R help</code>). Decoders marked off are not tried unless enabled with -R.</p></div>`;
+  $("pall").onchange = (e) => { S.protoAll = e.target.checked; route(true); };
+  let t; $("pq").oninput = (e) => { clearTimeout(t); t = setTimeout(() => { S.protoQ = e.target.value; route(true).then(() => { const i = $("pq"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }); }, 300); };
+};
+VIEWS.protocol = async (gen) => {
+  const p = await api(`/v1/rfobs/protocols/${encodeURIComponent(S.route.protocol)}`);
+  if (gen !== S.gen) return;
+  const fields = p.observed_fields && p.observed_fields.length ? p.observed_fields : p.fields;
+  $("view").innerHTML = `<div class="panel"><h2><a data-go href="${BASE}/protocols" style="text-transform:none;letter-spacing:0">← Protocol library</a></h2>
+    <h3 style="font-size:20px">${esc(p.name)} ${p.source === "inferred" ? `<span class="tag warn">uncertain entry</span>` : `<span class="tag ok">curated</span>`}</h3>
+    <p>${esc(p.description)}</p>
+    <dl class="kv"><dt>rtl_433 model</dt><dd class="mono">${esc(p.model)}</dd><dt>Typical category</dt><dd>${esc(p.category_label)}</dd>
+      <dt>Known products</dt><dd>${esc((p.products || []).join(", ") || "–")} <span class="muted small">(candidates: the protocol alone doesn't identify the product)</span></dd>
+      <dt>Manufacturer</dt><dd>${esc(p.manufacturer || "not specific to one vendor, or unknown")}</dd>
+      <dt>Frequency</dt><dd>${esc(p.frequency || "–")}</dd><dt>Modulation</dt><dd>${esc(p.modulation || "–")}</dd>
+      <dt>Identity</dt><dd>${esc(p.identity === "channel" ? "channel only (sensors on one channel can't be told apart)" : p.identity === "none" ? "none" : "carries an id")}</dd>
+      <dt>Decoder</dt><dd>${(p.decoders || []).map((x) => `[${esc(x.n)}] ${esc(x.name)}${x.match != null ? ` <span class="tag warn">matched by name</span>` : ""}`).join("<br>") || "–"}</dd>
+      <dt>Reference</dt><dd>${/^https:\/\//.test(p.reference || "") ? `<a href="${esc(p.reference)}" target="_blank" rel="noopener noreferrer">${esc(p.reference)}</a>` : esc(p.reference || "–")}</dd>
+      <dt>First observed</dt><dd>${fmtT(p.first_seen)}</dd><dt>Devices / packets</dt><dd>${esc(fmtN((p.devices || []).length))} / ${esc(fmtN(p.packets || 0))}</dd></dl></div>
+  <div class="panel"><h2>Fields</h2><table><tr><th>Field</th><th>Meaning</th><th>Unit</th>${p.observed_fields && p.observed_fields.length ? `<th class="num">Seen in last 50</th>` : ""}</tr>
+    ${(fields || []).map((f) => `<tr><td class="mono">${esc(f.key)}</td><td>${esc(f.label)}${f.meaning ? `<div class="muted small">${esc(f.meaning)}</div>` : ""}${!f.known ? ` <span class="tag">undocumented here</span>` : ""}</td><td>${esc(f.unit || "")}</td>${f.seen != null ? `<td class="num">${esc(f.seen)}</td>` : ""}</tr>`).join("") || `<tr><td colspan="3" class="empty">–</td></tr>`}</table></div>
+  <div class="panel"><h2>Devices using it</h2>${(p.devices || []).length ? `<table><tr><th>Device</th><th>Last heard</th><th class="num">Packets</th></tr>${p.devices.map((x) => `<tr><td>${devLink(x)} ${ownTag(x)}</td><td>${ago(x.last_seen)}</td><td class="num">${esc(fmtN(x.packets))}</td></tr>`).join("")}</table>` : `<div class="empty small">None kept.</div>`}</div>`;
+};
+
+// ---- discoveries
+function evRow(e) {
+  const done = e.state !== "new";
+  return `<div class="ev ${done ? "done" : ""}" data-ev="${e.id}"><span class="t">${fmtT(e.at)}</span>
+    <div><b class="sev-${esc(e.severity)}">${esc(e.title)}</b> <span class="tag">${esc(e.category)}</span> <span class="tag ${e.severity === "critical" ? "bad" : e.severity === "warning" ? "warn" : e.severity === "notice" ? "acc" : ""}">${esc(e.severity)}</span>
+      ${e.resolved_at ? `<span class="tag ok">resolved ${fmtT(e.resolved_at)}</span>` : ""}
+      <div class="small muted">${esc(e.detail || "")}${e.device_id ? ` · <a data-go href="${BASE}/device/${e.device_id}">device</a>` : ""}</div></div>
+    <span style="display:flex;gap:4px">${e.state === "new" ? `<button class="btn small" data-evset="ack">Acknowledge</button><button class="btn small" data-evset="dismissed">Dismiss</button>`
+      : `<span class="muted small">${esc(e.state === "ack" ? "acknowledged" : "dismissed")}</span><button class="btn small" data-evset="new" title="Mark as new again">↺</button>`}</span></div>`;
+}
+function bindEvents() {
+  document.querySelectorAll("[data-ev] [data-evset]").forEach((b) => b.onclick = async () => {
+    const id = +b.closest("[data-ev]").dataset.ev;
+    try { await api("/v1/rfobs/discoveries", {method: "POST", body: {ids: [id], state: b.dataset.evset}}); route(true); } catch (e) { toast(e.message); }
+  });
+}
+VIEWS.discoveries = async (gen) => {
+  const f = S.discF || (S.discF = {state: ""});
+  const d = await api(`/v1/rfobs/discoveries?${qs({...f, limit: 300})}`);
+  if (gen !== S.gen) return;
+  const KINDS = [["new_protocol", "New protocol"], ["new_device", "New device"], ["new_band", "New band"], ["new_frequency", "New frequency"],
+                 ["new_modulation", "New modulation"], ["unusual", "Unusual transmission"], ["silent", "Monitored device silent"],
+                 ["battery_low", "Low battery"], ["feed_down", "Receiver feed down"], ["quiet", "Receiver quiet"]];
+  $("view").innerHTML = `<div class="panel"><h2>Discoveries <span class="spacer"></span><button class="btn small" id="ackall">Acknowledge all new</button></h2>
+    <div class="filters"><label>Show<select data-xf="state"><option value="">New and acknowledged</option><option value="new" ${f.state === "new" ? "selected" : ""}>New</option>
+      <option value="dismissed" ${f.state === "dismissed" ? "selected" : ""}>Dismissed</option><option value="all" ${f.state === "all" ? "selected" : ""}>Everything</option></select></label>
+      <label>Kind<select data-xf="kind"><option value="">All</option>${KINDS.map(([k, l]) => `<option value="${k}" ${f.kind === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      <label>Severity<select data-xf="severity"><option value="">All</option>${["critical", "warning", "notice", "info"].map((k) => `<option ${f.severity === k ? "selected" : ""}>${k}</option>`).join("")}</select></label></div>
+    ${d.discoveries.length ? `<div class="tl">${d.discoveries.map(evRow).join("")}</div>` : `<div class="empty">No discoveries match.</div>`}
+    <p class="note">Each discovery is made once (a new protocol, device, band, frequency or modulation; unusual behaviour once a day per device).
+    Conditions that end (a silent monitored device, a low battery, a receiver feed down) are marked resolved when they clear and can recur.
+    New devices are not announced for third-party vehicles.</p></div>`;
+  document.querySelectorAll("[data-xf]").forEach((el) => el.onchange = () => { S.discF[el.dataset.xf] = el.value; route(true); });
+  $("ackall").onclick = async () => { try { const r = await api("/v1/rfobs/discoveries", {method: "POST", body: {ids: "all", state: "ack"}}); toast(`${r.changed} acknowledged`); route(true); } catch (e) { toast(e.message); } };
+  bindEvents();
+  every(30000, () => route(true), gen);
+};
+
+// ---- receiver health
+VIEWS.receivers = async (gen) => {
+  const draw = async () => {
+    const d = await api("/v1/rfobs/receivers");
+    if (gen !== S.gen) return;
+    const H = {ok: ["decoding", "ok"], quiet: ["no decodes for an hour", "warn"], idle: ["watch not running rtl_433", ""], down: ["feed down", "bad"]};
+    const st = d.store || {}, ret = d.retention || {};
+    $("view").innerHTML = `${d.receivers.map((r) => `<div class="panel"><h2>${esc(r.name)} <span class="tag ${H[r.health][1]}">${esc(H[r.health][0])}</span></h2>
+      <div class="cols"><dl class="kv">
+        <dt>Receiver</dt><dd>${esc(r.model || "–")} on ${esc(r.hostname || "–")}</dd><dt>Antenna</dt><dd>${esc(r.antenna || "–")}</dd>
+        <dt>Plan</dt><dd>${esc((r.plan || []).join(", ") || "–")}${r.hop_s ? ` · ${esc(r.hop_s)} s each` : ""}</dd>
+        <dt>Tuned now</dt><dd>${r.tuned_mhz != null ? esc(r.tuned_mhz) + " MHz" : "–"}</dd><dt>Gain</dt><dd>${esc(r.gain || "–")}</dd>
+        <dt>Decoder</dt><dd class="mono small">${esc(r.decoder || "–")}</dd>
+        <dt>Watch</dt><dd>${esc(r.watch_state || "–")}${r.watch_detail ? ` · ${esc(r.watch_detail)}` : ""}${r.lease_held ? ` · <span class="tag ok">lease held</span>` : ""}</dd>
+        <dt>Feed</dt><dd class="mono small">${esc(r.target || "–")} · ${r.connected ? `connected ${ago(r.connected_at)}` : `<span class="tag bad">down</span> since ${fmtT(r.disconnected_at)}`}</dd></dl>
+      <dl class="kv"><dt>Last decode</dt><dd>${fmtT(r.last_decode)} (${ago(r.last_decode)})</dd><dt>Packet rate</dt><dd>${esc(fmtN(r.rate_per_hour))} in the last hour · ${esc(fmtN(r.packets_24h))} in 24 h</dd>
+        <dt>Total</dt><dd>${esc(fmtN(r.packets))} packets</dd><dt>Ingestion errors</dt><dd>${esc(r.errors)}${r.last_error ? ` · <span class="small">${esc(r.last_error)}</span>` : ""}</dd>
+        <dt>Noise floor now</dt><dd>${r.noise_db != null ? `${esc(r.noise_db)} dB` : "–"}</dd>
+        <dt>Last hour by frequency</dt><dd>${(r.noise_by_freq || []).map((n) => `${esc(n.freq_mhz)} MHz ${esc(n.level.toFixed(1))} dB`).join(" · ") || "–"}</dd></dl></div>
+      ${r.name === "OBS-R09" ? `<h3 style="margin-top:10px">OBS-R09 controls</h3><div id="rflog"></div>` : ""}</div>`).join("") || `<div class="panel empty">No receiver feeds yet.</div>`}
+    <div class="panel"><h2>Storage and retention</h2><dl class="kv"><dt>Database</dt><dd>${esc(((st.bytes || 0) / 1e6).toFixed(1))} MB · ${esc(fmtN(st.devices))} devices · ${esc(fmtN(st.packets))} packets · ${esc(fmtN(st.telemetry))} readings · ${esc(fmtN(st.hourly))} hourly rows</dd></dl>
+      <p class="note">Kept: packets of other people's devices ${esc(ret.packets_days_other)} days; your and authorized devices' packets ${esc(ret.packets_days_owned)} days and readings
+      ${esc(ret.telemetry_days)} days; hourly aggregates (no identities) ${esc(ret.hourly_days)} days; third-party vehicles forgotten ${esc(ret.ephemeral_hours)} h after last heard;
+      other devices not heard for ${esc(ret.forget_days_other)} days removed unless you named, noted, monitored or marked them. Settings: <code>~/.config/starlab/rfobs.toml</code>.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn danger" data-purge="others">Delete other people's packets now</button>
+        <button class="btn danger" data-purge="all">Delete all packets</button></div>
+      <p class="note">Deleting packets keeps the device inventory and the hourly statistics. To delete a device and everything about it, use “Forget” on its page.</p></div>
+    <div class="panel"><p class="muted" style="margin:0">Starlab's RF log watch owns the receiver (a broker lease that scheduled recordings always win); this page
+      only reads its decoder output. Nothing here tunes, transmits or takes a receiver from anything else.</p></div>`;
+    const m = $("rflog"); if (m && window.StarlabRflog) StarlabRflog.mount(m);
+    document.querySelectorAll("[data-purge]").forEach((b) => b.onclick = async () => {
+      if (b.dataset.armed !== "1") { b.dataset.armed = "1"; const t = b.textContent; b.textContent = "Click again to delete"; setTimeout(() => { b.dataset.armed = ""; b.textContent = t; }, 5000); return; }
+      try { const r = await api("/v1/rfobs/purge", {method: "POST", body: {what: b.dataset.purge}}); toast(`${r.deleted_packets} packets deleted`); draw(); } catch (e) { toast(e.message); }
+    });
+  };
+  await draw();
+  every(20000, async () => { if (!document.querySelector("[data-armed='1']")) await draw(); }, gen);
+};
+
+// ------------------------------------------------------------------ start
+function setUnits(u) { S.units = u; store.set("starlab.units", u); document.querySelectorAll("[data-units]").forEach((b) => b.classList.toggle("on", b.dataset.units === u)); }
+document.querySelectorAll("[data-units]").forEach((b) => b.onclick = () => { setUnits(b.dataset.units); route(true); });
+setUnits(S.units);
+(async () => {
+  try { const p = await api("/v1/rfobs/protocols"); CATS = Object.fromEntries(p.categories.map((c) => [c.key, c.label])); } catch (e) { /* shown by the view */ }
+  route();
+})();
+</script>
+<script src="/ui/shell.js"></script>
+<script>
+StarlabShell.init({page: "rfobs", here: "watches/rf", navigate: (pq) => {
+  const p = new URL(pq, location.origin).pathname;
+  if (!p.startsWith("/watches/rf")) return false;
+  route(); return true;
+}});
+if (S.route) drawTabs();
+</script>
+<script src="/ui/brain.js" defer></script>
+</body>
+</html>

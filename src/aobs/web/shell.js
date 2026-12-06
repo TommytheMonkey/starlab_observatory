@@ -21,6 +21,7 @@
       {key: "watches/piratewatch", name: "Pirate Watch", href: "/watches/piratewatch/live", badge: "pw", probe: "/v1/piratewatch", icon: "M5 21V4M5 4h11l-2 4 2 4H5"},
       {key: "watches/sstv", name: "SSTV", href: "/watches/sstv/status", badge: "sw", probe: "/v1/sstvwatch", icon: "M4 5h16v14H4zM4 15l5-5 4 4 3-3 4 4"},
       {key: "watches/bluetooth", name: "Bluetooth", href: "/watches/bluetooth/status", badge: "bw", probe: "/v1/bluetooth", icon: "M7 7l10 10-5 5V2l5 5L7 17"},
+      {key: "watches/rf", name: "RF devices", href: "/watches/rf/overview", badge: "ro", probe: "/v1/rfobs", icon: "M12 20v-8M8.5 8.5a5 5 0 0 1 7 0M5.6 5.6a9 9 0 0 1 12.8 0M12 12h.01"},
       {key: "watches/stratolink", name: "Stratolink", href: "/watches/stratolink/mission", badge: "sl", probe: "/v1/stratolink", icon: "M12 3a5 5 0 0 1 5 5c0 4-5 7-5 7s-5-3-5-7a5 5 0 0 1 5-5zM12 15v6"}]},
     {label: "System", items: [
       {key: "system/settings", name: "Settings", href: "/system/settings/observatory", icon: "M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"},
@@ -130,14 +131,16 @@
       badges.offline = off ? {text: `${off} offline`, kind: "warn", title: `${off} receiver(s) not on USB or not reachable`} : null;
     }
     if (all) {
-      const [pw, sw, sl, bw] = await Promise.all([probe("/v1/piratewatch"), probe("/v1/sstvwatch"), probe("/v1/stratolink"),
-                                                  probe("/v1/bluetooth")]);
+      const [pw, sw, sl, bw, ro] = await Promise.all([probe("/v1/piratewatch"), probe("/v1/sstvwatch"), probe("/v1/stratolink"),
+                                                      probe("/v1/bluetooth"), probe("/v1/rfobs")]);
       badges.has_pw = !!pw; badges.pw = pw && pw.state === "recording" ? {text: "LIVE", kind: "red", title: "recording now"} : null;
       const rx = sw && (sw.watchers || []).find((w) => w.state === "receiving");
       badges.has_sw = !!sw; badges.sw = rx ? {text: "RX", kind: "red", title: "receiving now"} : null;
       const fl = sl && (sl.active_flights || []).find((f) => f.mode === "flight");
       badges.has_bw = !!bw; badges.bw = bw && bw.summary && bw.summary.watched_present
         ? {text: String(bw.summary.watched_present), kind: "ok", title: `${bw.summary.watched_present} watched device(s) here`} : null;
+      badges.has_ro = !!ro; badges.ro = ro && (ro.down || []).length
+        ? {text: "DOWN", kind: "warn", title: `receiver feed down: ${ro.down.join(", ")}`} : null;
       badges.has_sl = !!sl; badges.sl = fl ? {text: "FLIGHT", kind: "ok", title: `flight ${fl.name}`} : null;
     }
     draw();
