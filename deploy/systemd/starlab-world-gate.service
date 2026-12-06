@@ -1,0 +1,47 @@
+# Starlab view-only login gate in front of World Watch's map (ShadowBroker, spec S2). Installed by setup-world-gate.sh.
+# Unix socket /run/starlab-world-gate/gate.sock (0600 in a 0700 directory: only starlab and root/tailscaled can
+# open it) -> the map (frontend) 127.0.0.1:8758, GET/HEAD only and never the admin/mesh/agent/recon routes, for an
+# allowed tailnet login (Serve's Tailscale-User-Login, listed in /etc/starlab/world-gate.toml) that also has a
+# Starlab session. Tailscale Serve publishes it as https:8446 (Tommy runs this):
+#   sudo tailscale serve --bg --https=8446 unix:/run/starlab-world-gate/gate.sock
+# Runs as the broker's account to read Starlab's signing key; reaches nothing but loopback.
+[Unit]
+Description=Starlab view-only login gate for World Watch (ShadowBroker map)
+After=network.target starlab-shadowbroker.service
+
+[Service]
+User=starlab
+Group=starlab
+ExecStart=/opt/starlab/venv/bin/python -m aobs.worldwatch.gate --listen unix:/run/starlab-world-gate/gate.sock --logins /etc/starlab/world-gate.toml --upstream http://127.0.0.1:8758 --config /etc/starlab/starlab.toml
+RuntimeDirectory=starlab-world-gate
+RuntimeDirectoryMode=0700
+Restart=on-failure
+RestartSec=5
+UMask=0077
+MemoryMax=256M
+
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+DevicePolicy=closed
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

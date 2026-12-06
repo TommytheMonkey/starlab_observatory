@@ -43,7 +43,7 @@ def test_sidebar_links_match_the_routes() -> None:
     js = (SRC / "web" / "shell.js").read_text()
     page = (SRC / "scheduling" / "rf_ui.html").read_text()
     hrefs = re.findall(r'href: "(/[a-z/-]+)"', js)
-    assert len(hrefs) == 13 and "/observe/scheduler/calendar" in hrefs and "/watches/rf/overview" in hrefs and not any("home" in h for h in hrefs)
+    assert len(hrefs) == 14 and "/observe/scheduler/calendar" in hrefs and "/watches/rf/overview" in hrefs and "/watches/world/status" in hrefs and not any("home" in h for h in hrefs)
     routes = set(re.findall(r'^    "([a-z]+/[a-z]+)": \{', page, re.M))
     for h in hrefs:
         key = "/".join(h.strip("/").split("/")[:2])

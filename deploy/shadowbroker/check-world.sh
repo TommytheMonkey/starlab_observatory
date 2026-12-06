@@ -2,7 +2,7 @@
 # World Watch (ShadowBroker) S1 checks. Read-only for the running install; the route tests run against a throwaway
 # copy of the backend (same image, empty temp data dir, --network none), never against the live one.
 #
-#   sudo deploy/shadowbroker/check-world.sh [--only SECTION]     sections: install lockdown tor guard routes ports feeds
+#   sudo deploy/shadowbroker/check-world.sh [--only SECTION]     sections: install lockdown tor guard routes ports feeds gate
 #
 # Exit 0 only if every check passed. The report is in /var/tmp/world-check-<time>/ (no secrets in it).
 set -uo pipefail
@@ -198,6 +198,44 @@ if section feeds; then
   elif [ "$kb" -gt 1572864 ]; then warn "$DATA uses $((kb/1024)) MB (budget 2 GB, warn at 1.5 GB)"
   else pass "$DATA uses $((kb/1024)) MB of its 2 GB budget"; fi
   docker stats --no-stream --format '{{.Name}} cpu={{.CPUPerc}} mem={{.MemUsage}} net={{.NetIO}} block={{.BlockIO}}' $B $F | tee "$REPORT/stats.txt" | sed 's/^/        /'
+fi
+
+# ---------------------------------------------------------------- view-only gate (S2)
+if section gate && { [ "$ONLY" = gate ] || [ -f /etc/systemd/system/starlab-world-gate.service ]; }; then
+  head1 "view-only gate (https:8446)"
+  SOCK=/run/starlab-world-gate/gate.sock
+  check "starlab-world-gate.service active" systemctl is-active -q starlab-world-gate.service
+  check "socket is starlab's, mode 600" test "$(stat -c '%U %a' $SOCK 2>/dev/null)" = "starlab 600"
+  me=$(grep -oE '"[^"]+@[^"]+"' /etc/starlab/world-gate.toml | head -1 | tr -d '"')
+  # a 60-second Starlab session, signed with Starlab's own key (root reads it); never written anywhere
+  ck=$(/opt/starlab/venv/bin/python -c 'import time; from aobs.config import load_config; from aobs.web.auth import sign
+c = load_config("/etc/starlab/starlab.toml"); e = int(time.time()) + 60; print(f"aobs_rf={e}.{sign(c, \"session\", e)}")')
+  g() {  # g METHOD PATH [login] [cookie] -> "code" ; headers in $REPORT/gate-headers.txt
+    curl -s -m 20 --path-as-is --unix-socket $SOCK -o /dev/null -D "$REPORT/gate-headers.txt" -w '%{http_code}' -X "$1" \
+      ${3:+-H "Tailscale-User-Login: $3"} ${4:+-H "Cookie: $4"} -H 'Accept: text/html' "http://world$2"; }
+  check "no tailnet login -> 403" test "$(g GET / '' "$ck")" = 403
+  check "a login not on the list -> 403" test "$(g GET / nobody@example.invalid "$ck")" = 403
+  check "$me without a Starlab session -> 401" test "$(g GET / "$me")" = 401
+  check "$me signed in: the map loads (200)" test "$(g GET / "$me" "$ck")" = 200
+  check "map page keeps X-Frame-Options DENY" grep -qi '^x-frame-options: *DENY' "$REPORT/gate-headers.txt"
+  check "no Set-Cookie reaches the browser" sh -c "! grep -qi '^set-cookie:' '$REPORT/gate-headers.txt'"
+  check "public health through the map's proxy (200)" test "$(g GET /api/health "$me" "$ck")" = 200
+  for m in POST PUT PATCH DELETE; do
+    check "$m /api/layers refused (405)" test "$(g $m /api/layers "$me" "$ck")" = 405
+  done
+  check "POST /api/admin/session refused (405)" test "$(g POST /api/admin/session "$me" "$ck")" = 405
+  for p in /api/settings/api-keys /api/mesh/status /api/wormhole/status /api/ai/tools /api/osint/dns /api/agent-shell/ws \
+           /api/voice/session /api/tools/shodan/search /api/region-dossier /api/geocode /api/route-report /api/cctv \
+           /api/admin/session '/api//mesh/status' '/api/%6Desh/status' '/api/x/../mesh/status'; do
+    c=$(g GET "$p" "$me" "$ck")
+    check "GET $p refused (got $c)" sh -c "[ '$c' = 404 ] || [ '$c' = 400 ]"
+  done
+  unset ck
+  if command -v tailscale >/dev/null && tailscale serve status 2>/dev/null | grep -q ':8446'; then
+    check "Serve publishes https:8446 to the gate socket" sh -c "tailscale serve status 2>/dev/null | grep -A2 ':8446' | grep -q 'unix:$SOCK'"
+  else
+    warn "Serve doesn't publish https:8446 yet: sudo tailscale serve --bg --https=8446 unix:$SOCK"
+  fi
 fi
 
 printf '\n%s passed, %s failed, %s warnings. Report: %s\n' "$PASS" "$FAILN" "$WARNN" "$REPORT" | tee -a "$REPORT/summary.txt"
