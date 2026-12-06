@@ -273,7 +273,7 @@ class Watch:
         self.gain = self.s.gain if gain is None else gain
         argv = rtl433_argv(self.s, self.gain)
         LOG.info("starting %s", " ".join(argv))
-        self.proc = self.popen(argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+        self.proc = self.popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                start_new_session=True)
         self.decodes_this_lease = 0
         self._reader = threading.Thread(target=self._read, args=(self.proc,), name="rflog-rtl433", daemon=True)
