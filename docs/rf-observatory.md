@@ -257,6 +257,10 @@ All settings live in `~/.config/starlab/rfobs.toml` (example: deploy/rflog/rfobs
      `~/starlab-backups/2026-12-06-rf-observatory/`.
 3. `sudo ~/starlab-rfobs/deploy/upgrade-from-head.sh --ref feature/rf-observatory` restarts Starlab only. Starlab's
    database schema is unchanged by these commits.
+   - **R09 is off the air for about 75 s.** Restarting Starlab drops the broker's leases; the RF log's next renewal
+     gets 404, it gives R09 up and takes a new lease after `retry_lease_s` (60 s). Seen 2026-12-06: Starlab up
+     19:51:39Z, R09 given up 19:51:44, decoding again 19:52:56. Nothing to do; `check-rfobs.sh` run inside that
+     minute shows the watch "waiting".
 4. `sudo ~/starlab-rfobs/deploy/rflog/setup-rfobs.sh --backfill` installs the unit and config, loads BlueWatch's
    last 1000 decodes once, and starts the observatory.
 5. `sudo systemctl restart starlab-rf-log` restarts only the RF log (R09). R09 has no scheduled jobs, and the
