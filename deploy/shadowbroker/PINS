@@ -1,0 +1,6 @@
+# World Watch (ShadowBroker) release pin. Changed only after Tommy reads the changelog and approves the new digests.
+# Every other file (image/Dockerfile, compose.yml) must carry the same values; tests/test_shadowbroker_deploy.py checks.
+VERSION=0.9.85
+BACKEND=ghcr.io/bigbodycobain/shadowbroker-backend@sha256:375f100b9ea3a665911b01ff89696ce9ca4e734162bccd51c924cd18c007fe4c
+FRONTEND=ghcr.io/bigbodycobain/shadowbroker-frontend@sha256:5d0d7a0613d25470177369e98cc7bba2e8a866021592499f5bf4ef74963a68f1
+LOCAL_BACKEND=starlab-world-backend:0.9.85-375f100b

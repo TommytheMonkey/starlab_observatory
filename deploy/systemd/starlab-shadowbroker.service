@@ -1,0 +1,26 @@
+[Unit]
+Description=Starlab World Watch (ShadowBroker, pinned, locked down: no Tor, no InfoNet, loopback only)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=900
+StartLimitBurst=4
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/starlab-shadowbroker
+# Refuses to start unless the compose config is locked down, the images are the pinned ones (no tor, no Wormhole),
+# .env is root 600 and the data dir is under its 2 GB budget. The backend image's own guard checks again.
+ExecStartPre=/usr/bin/python3 -I /opt/starlab-shadowbroker/world_preflight.py
+ExecStart=/usr/bin/docker compose --project-directory /opt/starlab-shadowbroker -f /opt/starlab-shadowbroker/compose.yml up --no-build --pull never --abort-on-container-exit --exit-code-from backend --remove-orphans
+ExecStop=/usr/bin/docker compose --project-directory /opt/starlab-shadowbroker -f /opt/starlab-shadowbroker/compose.yml down
+Restart=on-failure
+RestartSec=30
+# 78 = the image's startup guard refused (a lockdown setting is missing): don't loop, look.
+RestartPreventExitStatus=78
+TimeoutStartSec=300
+TimeoutStopSec=60
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

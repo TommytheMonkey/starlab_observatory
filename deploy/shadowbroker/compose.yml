@@ -1,0 +1,118 @@
+# Starlab World Watch (ShadowBroker), project "starlab-world". Installed to /opt/starlab-shadowbroker/compose.yml by
+# setup-world.sh; started only by starlab-shadowbroker.service (compose up in the foreground; systemd restarts it).
+# Values from /opt/starlab-shadowbroker/.env (root 600): ADMIN_KEY, WORLD_STORAGE_SECRET, WORLD_DM_PEPPER, WORLD_UID,
+# WORLD_GID, WORLD_ORIGIN.
+# Never add: BIND, docker-compose.relay/participant/e2e/fleet-dev overlays, MESH_ARTI_ENABLED=true, a tor anything.
+name: starlab-world
+
+x-hardening: &hardening
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  read_only: true
+  restart: "no"            # systemd owns restarts
+  logging:
+    driver: json-file
+    options: {max-size: "10m", max-file: "3"}
+
+services:
+  backend:
+    <<: *hardening
+    image: starlab-world-backend:0.9.85-375f100b
+    container_name: starlab-world-backend
+    user: "${WORLD_UID:?}:${WORLD_GID:?}"
+    ports:
+      - "127.0.0.1:8759:8000"
+    volumes:
+      - /data/shadowbroker:/app/data
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    environment:
+      HOME: /tmp
+      ADMIN_KEY: "${ADMIN_KEY:?ADMIN_KEY missing from /opt/starlab-shadowbroker/.env}"
+      MESH_SECURE_STORAGE_SECRET: "${WORLD_STORAGE_SECRET:?}"
+      MESH_DM_TOKEN_PEPPER: "${WORLD_DM_PEPPER:?}"
+      # --- lockdown (checked by starlab-guard.sh in the image and by world-preflight.sh) ---
+      SHADOWBROKER_LAN_MODE: "1"
+      SHADOWBROKER_UNTRUSTED_LOOPBACK: "true"
+      SHADOWBROKER_ALLOWED_ORIGINS: "${WORLD_ORIGIN:?}"
+      OPENCLAW_ACCESS_TIER: restricted
+      OPENCLAW_HMAC_SECRET: ""
+      # --- no InfoNet, no Tor, no Reticulum, no mesh ---
+      MESH_NODE_MODE: perimeter
+      MESH_INFONET_FLEET_JOIN: "false"
+      MESH_INFONET_FLEET_JOIN_DISABLED: "true"
+      MESH_BOOTSTRAP_SEED_PEERS: none
+      MESH_BOOTSTRAP_DISABLED: "true"
+      MESH_DEFAULT_SYNC_PEERS: ""
+      MESH_RELAY_PEERS: ""
+      MESH_RNS_ENABLED: "false"
+      MESH_ARTI_ENABLED: "false"
+      MESH_INFONET_ALLOW_CLEARNET_SYNC: "false"
+      MESH_INFONET_RELAY_AUTO_WORMHOLE: "false"
+      MESH_PRIVACY_PREWARM_ENABLE: "false"
+      MESH_MQTT_ENABLED: "false"
+      APRS_IS_ENABLED: "false"
+      # --- feeds off (CCTV and trains are off in the image) ---
+      TELEGRAM_OSINT_ENABLED: "false"
+      TELEGRAM_OSINT_TRANSLATE: "false"
+      NEWS_ENABLED: "false"
+      SHADOWBROKER_ENABLE_LIVEUAMAP_SCRAPER: "false"
+      SHADOWBROKER_ENABLE_AIS_STREAM_PROXY: "false"
+      PREDICTION_MARKETS_ENABLED: "false"
+      FINANCIAL_ENABLED: "false"
+      CROWDTHREAT_ENABLED: "false"
+      FIMI_ENABLED: "false"
+      NUFORC_ENABLED: "false"
+      XQUIK_ENABLED: "false"
+      GT_ANALYTICS_ENABLED: "false"
+      MESH_SAR_CATALOG_ENABLED: "false"
+      MESH_SAR_PRODUCTS_FETCH: block
+      VOICE_AGENT_OUTBOUND_ENABLE: block
+      VOICE_AGENT_OUTBOUND_ACKNOWLEDGE: "false"
+      STARLAB_TRAINS_ENABLED: "false"
+      STARLAB_CARRIERS_ENABLED: "false"
+      SHADOWBROKER_FETCH_WORKERS: "4"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 90s
+    mem_limit: 3g
+    memswap_limit: 3g
+    cpus: 2
+    cpu_shares: 256
+    oom_score_adj: 500
+    pids_limit: 512
+
+  frontend:
+    <<: *hardening
+    image: ghcr.io/bigbodycobain/shadowbroker-frontend@sha256:5d0d7a0613d25470177369e98cc7bba2e8a866021592499f5bf4ef74963a68f1
+    container_name: starlab-world-frontend
+    ports:
+      - "127.0.0.1:8758:3000"
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+      - /app/.next/cache:size=64m,uid=1001,gid=1001
+    environment:
+      # No ADMIN_KEY here: the frontend can never inject it, so no browser session can become admin.
+      BACKEND_URL: http://backend:8000
+      SHADOWBROKER_LAN_MODE: "1"
+      SHADOWBROKER_STRICT_CSP: "1"
+      SHADOWBROKER_ALLOWED_ORIGINS: "${WORLD_ORIGIN:?}"
+      NEXT_TELEMETRY_DISABLED: "1"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1
+    cpu_shares: 256
+    oom_score_adj: 500
+    pids_limit: 128
