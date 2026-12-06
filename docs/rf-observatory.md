@@ -221,6 +221,48 @@ All settings live in `~/.config/starlab/rfobs.toml` (example: deploy/rflog/rfobs
     sudo deploy/rflog/setup-rfobs.sh --backfill                       # unit + config; --backfill loads BlueWatch's last 1000 decodes once
 
 - `python -m aobs.rfobs status | prune | backfill FILE`: run as tommy, with `RFOBS_CONFIG`.
+- `deploy/rflog/check-rfobs.sh [--since ISO] [--wait 90]` (as tommy, read-only) checks:
+  - units and the installed Starlab version;
+  - the database schema and rows, and that lines and noise readings keep growing;
+  - every dashboard API, and receiver health link by link;
+  - that BlueWatch still reads the feed;
+  - that no scheduled recording since `--since` failed.
+
+### Deploying (2026-12-06 runbook)
+
+1. **Pick a window.** No reservation may start within 20 minutes. `upgrade-from-head.sh` waits for, and
+   enforces, a quiet moment itself, and refuses while a capture runs.
+2. **Back up** what tommy can't read:
+   `sudo tar czf ~/starlab-backups/2026-12-06-rf-observatory/root.tgz /etc/starlab /var/lib/bluewatch`.
+   - `install.sh --upgrade` makes its own `starlab db backup` first.
+   - tommy's config, the RF log's control and status files, and BlueWatch's RF log export are already in
+     `~/starlab-backups/2026-12-06-rf-observatory/`.
+3. `sudo ~/starlab-rfobs/deploy/upgrade-from-head.sh --ref feature/rf-observatory` restarts Starlab only. Starlab's
+   database schema is unchanged by these commits.
+4. `sudo ~/starlab-rfobs/deploy/rflog/setup-rfobs.sh --backfill` installs the unit and config, loads BlueWatch's
+   last 1000 decodes once, and starts the observatory.
+5. `sudo systemctl restart starlab-rf-log` restarts only the RF log (R09). R09 has no scheduled jobs, and the
+   RF log re-leases it. This picks up rtl_433's stderr in the feed, `sample_rate` in its status and 5b71ccf's gain
+   rule. BlueWatch reconnects to the feed on its own.
+6. Verify:
+   - `deploy/rflog/check-rfobs.sh --since <the time of step 3>`;
+   - `sudo systemctl restart starlab-rf-observatory`, then check again (the database persists);
+   - open each tab of `/watches/rf`.
+
+### Rollback
+
+- **The observatory alone:**
+  - `sudo deploy/rflog/setup-rfobs.sh --remove` stops it and removes its unit. The config and
+    `/data/archive/rf-log/observatory.sqlite3` stay.
+  - Nothing else depends on it; the sidebar entry hides itself when the unit is gone (`/v1/rfobs` answers 404).
+- **Starlab back to 0.1.0+a33226e:** `upgrade-from-head.sh` only moves forward, so install the old commit
+  directly from a clean checkout:
+  `git -C ~/starlab-dev worktree add --detach /tmp/sl-a33226e a33226e && sudo bash /tmp/sl-a33226e/install.sh --upgrade --yes`,
+  then `sudo systemctl restart starlab-rf-log` (not rehearsed; install.sh has no downgrade guard).
+  - No Starlab data migrates either way.
+  - The observatory's database is its own file, and schema-1 code refuses only a *newer* schema. So after a
+    rollback, remove the observatory too (above).
+- **BlueWatch** is not changed by any of this.
 - `--remove` stops the observatory and removes its unit, but keeps the config and database.
 - The RF log watch picks up `sample_rate` in its status at its next restart (the upgrade restarts nothing but
   Starlab). Until then the page shows "–".

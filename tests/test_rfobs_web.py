@@ -185,3 +185,13 @@ def test_setup_script():
 def test_rflog_status_reports_its_sample_rate():
     src = (ROOT / "src/aobs/rflog/daemon.py").read_text()
     assert '"sample_rate": self.s.sample_rate' in src
+
+
+def test_check_script_only_reads():
+    sh = ROOT / "deploy/rflog/check-rfobs.sh"
+    assert subprocess.run(["bash", "-n", str(sh)]).returncode == 0
+    text = sh.read_text()
+    for forbidden in ("sudo ", "systemctl restart", "systemctl stop", "DELETE", "POST", "print(tok", "print(starlab_tok"):
+        assert forbidden not in text, forbidden
+    assert "mode=ro" in text and "feed_clients" in text and "/v1/jobs" in text
+
