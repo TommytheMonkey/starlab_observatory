@@ -50,6 +50,9 @@ from .store import ACTIVE, Placement, SchedulerError, new_job_id
 LOG = logging.getLogger("aobs.rules")
 
 PROTECT_S = 300                 # jobs starting sooner than this are never changed by the planner
+RETRY_AFTER_FAILURE = dt.timedelta(hours=2)     # orbital elements: next try after an attempt that left a satellite out
+HOST_PROBE_EVERY = dt.timedelta(hours=24)       # a source host that keeps failing is asked once a day
+BLOCKED_ALERT = dt.timedelta(days=2)            # failing this long -> one "health" notification
 RAW_IQ_POLICIES = ("default", "keep", "after_decode", "hours")
 DONE = ("recorded", "processing", "completed", "failed", "partial", "missed")
 
@@ -503,21 +506,63 @@ class RulePlanner:
         return (self._doc("scheduling").get("mode") or "manual") in ("automatic", "hybrid")
 
     def maybe_refresh(self) -> dict[str, Any] | None:
-        """Download fresh orbital elements when that is on and the last download is older than refresh_hours."""
+        """Download fresh orbital elements when that is on and the last download is older than refresh_hours.
+
+        After an attempt that left any satellite without new elements, the next one waits RETRY_AFTER_FAILURE
+        (2 h), not the next 5-minute cycle: CelesTrak blocks addresses that ask too often, and retrying every cycle
+        kept observatory blocked (2026-11-20 to 12-06). A host that has been failing is asked only once a day (the
+        probe); the other sources (SatNOGS DB) fill in meanwhile. Failing for BLOCKED_ALERT (2 days) sends one
+        "health" notification, and its recovery one more."""
         sats = self._doc("satellites")
         if not sats.get("refresh_online"):
             return None
-        last = predict.last_refresh(self.s.config.data_root)
-        if last is not None and self.s.clock() - last < dt.timedelta(hours=float(sats.get("refresh_hours") or 12)):
+        root, now = self.s.config.data_root, self.s.clock()
+        last = predict.last_refresh(root)
+        health = predict.source_health(root)
+        att = health.get("last_attempt") or {}
+        tried = dt.datetime.fromisoformat(att["at"]) if att.get("at") else None
+        if last is not None and now - last < dt.timedelta(hours=float(sats.get("refresh_hours") or 12)):
             return None
+        if att.get("failed") and tried is not None and now - tried < RETRY_AFTER_FAILURE:
+            return None
+        # a failing host waits for its daily probe only while another source works; with none working, all are
+        # retried (every RETRY_AFTER_FAILURE)
+        working = any(h.get("last_ok") and not h.get("failing_since") for h in health["hosts"].values())
+        skip = {host for host, h in health["hosts"].items() if working and h.get("failing_since") and h.get("last_try")
+                and now - dt.datetime.fromisoformat(h["last_try"]) < HOST_PROBE_EVERY}
         from ..satellites.passes import PassService
         try:
-            res = PassService(self.s).refresh(self.fetch)
+            res = PassService(self.s).refresh(self.fetch, skip_hosts=skip)
         except Exception as exc:  # noqa: BLE001 - cached elements stay in use
             LOG.warning("orbital element refresh failed: %s", exc)
             return {"error": str(exc)}
-        log_event(LOG, "orbital elements refreshed", updated=res["updated"], failed=sorted(res["failed"]))
+        log_event(LOG, "orbital elements refreshed", updated=res["updated"], failed=sorted(res["failed"]),
+                  skipped_hosts=sorted(skip))
+        self._source_alerts(now)
         return res
+
+    def _source_alerts(self, now: dt.datetime) -> None:
+        """One notification when a source host has refused for BLOCKED_ALERT, one when it answers again."""
+        root = self.s.config.data_root
+        health = predict.source_health(root)
+        texts = []
+        for host, h in sorted(health["hosts"].items()):
+            since = dt.datetime.fromisoformat(h["failing_since"]) if h.get("failing_since") else None
+            if since is not None and now - since >= BLOCKED_ALERT and not h.get("alerted"):
+                days = (now - since).total_seconds() / 86400
+                texts.append(f"{host} has not answered observatory for {days:.0f} days (since {since:%Y-%m-%d %H:%M} "
+                             f"UTC; last error: {h.get('last_error') or '-'}). Orbital elements come from the other "
+                             f"sources meanwhile, and {host} is tried once a day. If it is CelesTrak, it blocks "
+                             f"addresses that download too often: ask them to lift the block.")
+                h["alerted"] = now.isoformat()
+            elif since is None and h.get("alerted"):
+                texts.append(f"{host} answers observatory again (orbital elements).")
+                h["alerted"] = None
+        if texts:
+            with self.s.locked(), self.s.engine.begin() as conn:
+                for t in texts:
+                    self.s.notify(conn, "health", None, t)
+            predict.save_source_health(root, health)
 
     # ------------------------------------------------------------ the cycle
     def reconcile(self, refresh: bool = True) -> dict[str, Any]:

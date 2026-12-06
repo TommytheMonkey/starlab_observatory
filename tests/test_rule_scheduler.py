@@ -714,3 +714,103 @@ def test_one_booking_on_several_receivers_is_all_or_nothing(env):
     assert len(env.s.jobs(status=["scheduled"])) == n_before
     with pytest.raises(SchedulerError, match="tick at least one receiver"):
         schedview.book(env.s, {**form, "receiver_ids": []}, "owner")
+
+
+# ------------------------------------------------------------------ CelesTrak blocked: backoff, SatNOGS, probe, alert
+def _satnogs_answer(norad: int) -> str:
+    e = predict.load_elements(None)[norad]
+    return json.dumps([{"tle0": e.name, "tle1": e.line1, "tle2": e.line2, "norad_cat_id": norad}])
+
+
+class BlockedCelestrak:
+    """CelesTrak times out (as on 2026-11-20..12-06); SatNOGS answers unless told not to."""
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+        self.celestrak_up = False
+        self.satnogs_up = True
+
+    def __call__(self, url: str) -> str:
+        import urllib.error
+        self.calls.append(url)
+        if "celestrak.org" in url:
+            if not self.celestrak_up:
+                raise urllib.error.URLError(TimeoutError("timed out"))
+            return _omm_answer(int(url.split("CATNR=")[1].split("&")[0]))
+        if not self.satnogs_up:
+            raise urllib.error.URLError(TimeoutError("timed out"))
+        return _satnogs_answer(int(url.split("norad_cat_id=")[1].split("&")[0]))
+
+    def hosts(self, since: int = 0) -> list[str]:
+        return ["celestrak" if "celestrak" in u else "satnogs" for u in self.calls[since:]]
+
+
+def _health_notes(env) -> list[str]:
+    from aobs.db.schema import sched_notifications
+    with env.s.engine.connect() as conn:
+        return [r.text for r in conn.execute(select(sched_notifications).where(sched_notifications.c.kind == "health"))]
+
+
+def test_satnogs_fills_in_and_a_dead_host_is_asked_once_per_run(tmp_path):
+    f = BlockedCelestrak()
+    res = predict.refresh_tles([M23, M24, ISS], tmp_path, f, sources=predict.source_list({}), now=NOW)
+    assert res["updated"] == sorted([M23, M24, ISS]) and not res["failed"]
+    assert f.hosts() == ["celestrak", "satnogs", "satnogs", "satnogs"]   # celestrak timed out once, then skipped
+    el = predict.load_elements(tmp_path)
+    assert el[M23].source == "downloaded from db.satnogs.org" and el[M23].format == "tle"
+    h = predict.source_health(tmp_path)["hosts"]
+    assert h["celestrak.org"]["failing_since"] == NOW.isoformat() and "timed out" in h["celestrak.org"]["last_error"]
+    assert h["db.satnogs.org"]["last_ok"] == NOW.isoformat() and h["db.satnogs.org"]["failing_since"] is None
+    # an answer with an error (not a dead host) doesn't stop the next format on the same host
+    assert not predict.unreachable(OSError("no JSON today"))
+    with pytest.raises(ValueError):
+        predict.parse_satnogs('{"detail": "no"}', "x")
+    assert predict.parse_satnogs("[]", "x") == {}
+
+
+def test_failed_refresh_waits_two_hours_not_five_minutes(env):
+    f = BlockedCelestrak()
+    f.satnogs_up = False                                              # nothing answers
+    save(env.s, "satellites", refresh_online=True, refresh_hours=6)
+    env.s.rules.create(rule(satellites=[M23]), "o")
+    planner = RulePlanner(env.s, fetch=f)
+    out = planner.reconcile()
+    assert out["refresh"]["failed"] and f.hosts() == ["celestrak", "satnogs"]   # each dead host asked once per run
+    for minutes in (5, 60, 115):                                       # every planning cycle used to retry
+        env.clock.now = NOW + dt.timedelta(minutes=minutes)
+        planner.reconcile()
+    assert len(f.calls) == 2
+    env.clock.now = NOW + dt.timedelta(minutes=125)
+    planner.reconcile()
+    assert f.hosts(2) == ["celestrak", "satnogs"]     # nothing works: both retried after 2 h, not held to once a day
+    f.satnogs_up = True
+    env.clock.now = NOW + dt.timedelta(minutes=250)
+    assert M23 in planner.reconcile()["refresh"]["updated"]
+
+
+def test_blocked_celestrak_is_probed_daily_and_reported_once_after_two_days(env):
+    f = BlockedCelestrak()
+    save(env.s, "satellites", refresh_online=True, refresh_hours=6)
+    env.s.rules.create(rule(satellites=[M23]), "o")
+    planner = RulePlanner(env.s, fetch=f)
+    planner.reconcile()
+    assert f.hosts()[0] == "celestrak" and f.hosts().count("celestrak") == 1 and set(f.hosts()[1:]) == {"satnogs"}
+    seen = {}
+    for h in range(7, 24 * 3 + 1, 7):                                  # a refresh every 7 h for three days
+        env.clock.now = NOW + dt.timedelta(hours=h)
+        n = len(f.calls)
+        planner.reconcile()
+        seen[h] = f.hosts(n)
+    probes = [h for h, hosts in seen.items() if "celestrak" in hosts]
+    assert probes == [28, 56]                         # at least 24 h apart (refreshes every 7 h), not every refresh
+    assert all(hosts.count("celestrak") <= 1 and hosts[-1] == "satnogs" for hosts in seen.values())
+    notes = _health_notes(env)
+    assert len(notes) == 1 and "celestrak.org has not answered observatory for 2 days" in notes[0]
+    assert "ask them to lift the block" in notes[0]
+    f.celestrak_up = True                                              # CelesTrak lifts the block
+    env.clock.now = NOW + dt.timedelta(hours=95)
+    planner.reconcile()
+    notes = _health_notes(env)
+    assert len(notes) == 2 and notes[1] == "celestrak.org answers observatory again (orbital elements)."
+    assert predict.load_elements(env.s.config.data_root)[M23].source == "downloaded from celestrak.org"
+    status = predict.source_health(env.s.config.data_root)["hosts"]["celestrak.org"]
+    assert status["failing_since"] is None and status["alerted"] is None and status["recovered_at"]

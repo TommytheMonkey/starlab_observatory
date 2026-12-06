@@ -2,8 +2,9 @@
 
 Orbital elements come from, newest epoch first:
   1. the local cache under <data>/tle/, written by refresh_tles() from the configured source
-     (CelesTrak OMM or TLE, or a custom URL): starlab.tle holds TLEs, starlab.omm.json OMM records,
-     and fetched.json when and from where each satellite's elements were downloaded;
+     (CelesTrak OMM or TLE, falling back to SatNOGS DB; or a custom URL): starlab.tle holds TLEs,
+     starlab.omm.json OMM records, fetched.json when and from where each satellite's elements were
+     downloaded, and sources.json each source host's health (last answer, failing since when);
   2. the sample elements shipped with Starlab (satellites/data/sample.tle), clearly labelled with
      their epoch: good enough to explore the schedule, drifting by minutes after a few weeks.
 
@@ -21,6 +22,8 @@ import json
 import os
 import pathlib
 import re
+import socket
+import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
@@ -29,12 +32,15 @@ from typing import Any, Callable
 SAMPLE_TLE = pathlib.Path(__file__).with_name("data") / "sample.tle"
 CELESTRAK = "https://celestrak.org/NORAD/elements/gp.php?CATNR={norad}&FORMAT=TLE"
 CELESTRAK_OMM = "https://celestrak.org/NORAD/elements/gp.php?CATNR={norad}&FORMAT=JSON"
+# SatNOGS DB republishes Space-Track's elements, JSON [{tle0, tle1, tle2}]: the fallback when CelesTrak doesn't answer
+# (CelesTrak blocks addresses that download too often; observatory was blocked from 2026-11-20)
+SATNOGS = "https://db.satnogs.org/api/tle/?norad_cat_id={norad}&format=json"
 STALE_DAYS = 14
 SAMPLE_SOURCE = "sample elements shipped with Starlab"
 # settings "satellites".elements_source -> [(url template, format)], tried in order per satellite
 SOURCES: dict[str, list[tuple[str, str]]] = {
-    "celestrak_omm": [(CELESTRAK_OMM, "omm"), (CELESTRAK, "tle")],
-    "celestrak_tle": [(CELESTRAK, "tle")],
+    "celestrak_omm": [(CELESTRAK_OMM, "omm"), (CELESTRAK, "tle"), (SATNOGS, "satnogs")],
+    "celestrak_tle": [(CELESTRAK, "tle"), (SATNOGS, "satnogs")],
 }
 
 def _sat(name: str, min_elevation_deg: float, downlinks: list[dict[str, Any]]) -> dict[str, Any]:
@@ -193,6 +199,18 @@ def parse_tle(text: str, source: str) -> dict[int, Elements]:
     return out
 
 
+def parse_satnogs(text: str, source: str) -> dict[int, Elements]:
+    """SatNOGS DB's /api/tle/ answer: a JSON list of {tle0 (name), tle1, tle2}; checked like any TLE."""
+    rows = json.loads(text)
+    if not isinstance(rows, list):
+        raise ValueError("not a list")
+    return parse_tle("".join(f"{r.get('tle0', '')}\n{r.get('tle1', '')}\n{r.get('tle2', '')}\n"
+                             for r in rows if isinstance(r, dict)), source)
+
+
+PARSERS: dict[str, Callable[[str, str], dict[int, "Elements"]]] = {}     # filled below parse_omm
+
+
 _OMM_NEEDED = ("NORAD_CAT_ID", "EPOCH", "MEAN_MOTION", "ECCENTRICITY", "INCLINATION", "RA_OF_ASC_NODE",
                "ARG_OF_PERICENTER", "MEAN_ANOMALY", "BSTAR")
 
@@ -221,6 +239,9 @@ def parse_omm(text: str, source: str) -> dict[int, Elements]:
         out[norad] = Elements(norad, str(rec.get("OBJECT_NAME") or f"NORAD {norad}").strip(), "", "", epoch, source,
                               "omm", dict(rec))
     return out
+
+
+PARSERS.update(tle=parse_tle, omm=parse_omm, satnogs=parse_satnogs)
 
 
 def tle_to_omm(e: Elements) -> dict[str, Any]:
@@ -302,10 +323,39 @@ def _write(path: pathlib.Path, text: str) -> None:
     os.replace(tmp, path)
 
 
+def unreachable(exc: BaseException) -> bool:
+    """The host didn't answer at all (timeout, refused, no route), as opposed to answering with an error or bad
+    data: there's no point asking it again for the next satellite in the same run."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return False
+    if isinstance(exc, urllib.error.URLError):
+        exc = exc.reason if isinstance(exc.reason, BaseException) else exc
+    return isinstance(exc, (TimeoutError, socket.timeout, ConnectionError, socket.gaierror)) or (
+        isinstance(exc, OSError) and exc.errno is not None)
+
+
+def source_health(data_root: pathlib.Path | None) -> dict[str, Any]:
+    """sources.json: {"hosts": {host: {last_ok, last_try, failing_since, last_error, alerted}},
+    "last_attempt": {at, failed: [norad]}}."""
+    f = _cache_dir(data_root) / "sources.json" if data_root else None
+    try:
+        out = json.loads(f.read_text()) if f is not None and f.is_file() else {}
+    except (OSError, ValueError):
+        out = {}
+    return {"hosts": dict(out.get("hosts") or {}), "last_attempt": out.get("last_attempt")}
+
+
+def save_source_health(data_root: pathlib.Path, health: dict[str, Any]) -> None:
+    _write(_cache_dir(data_root) / "sources.json", json.dumps(health, indent=1, sort_keys=True))
+
+
 def refresh_tles(norads: list[int], data_root: pathlib.Path, fetch: Callable[[str], str] | None = None,
-                 sources: list[tuple[str, str]] | None = None, now: dt.datetime | None = None) -> dict[str, Any]:
+                 sources: list[tuple[str, str]] | None = None, now: dt.datetime | None = None,
+                 skip_hosts: set[str] | frozenset[str] = frozenset()) -> dict[str, Any]:
     """Download current elements for these satellites and cache them. Each source is tried in order until one
-    answers with valid elements for that satellite; a failure keeps the cached elements."""
+    answers with valid elements for that satellite; a failure keeps the cached elements. A host that doesn't answer
+    at all is not asked again for the other satellites in this run, and hosts in skip_hosts are not asked at all
+    (the rule planner's once-a-day probe of a blocked host). Each host's health goes to sources.json."""
     def get(url: str) -> str:
         req = urllib.request.Request(url, headers={"User-Agent": "Starlab Observatory"})
         with urllib.request.urlopen(req, timeout=20) as r:
@@ -315,21 +365,44 @@ def refresh_tles(norads: list[int], data_root: pathlib.Path, fetch: Callable[[st
     now = now or dt.datetime.now(dt.timezone.utc)
     got: dict[int, Elements] = {}
     failed: dict[int, str] = {}
+    down: dict[str, str] = {h: "skipped (not answering; tried again once a day)" for h in skip_hosts}
+    ok_hosts: set[str] = set()
+    err_hosts: dict[str, str] = {}
     for n in norads:
         problems = []
         for url, fmt in sources:
             host = urllib.parse.urlsplit(url).netloc or url
+            if host in down:
+                problems.append(f"{host} ({fmt.upper()}): {down[host]}")
+                continue
             try:
                 text = fetch(url.format(norad=int(n)))
-                parsed = (parse_omm if fmt == "omm" else parse_tle)(text, f"downloaded from {host}")
+                parsed = PARSERS.get(fmt, parse_tle)(text, f"downloaded from {host}")
                 if int(n) not in parsed:
                     raise ValueError("no valid elements in the answer")
                 got[int(n)] = parsed[int(n)]
+                ok_hosts.add(host)
                 break
             except Exception as exc:  # noqa: BLE001 - one satellite or source failing must not lose the others
                 problems.append(f"{host} ({fmt.upper()}): {str(exc)[:160]}")
+                err_hosts[host] = str(exc)[:160]
+                if unreachable(exc):
+                    down[host] = f"not answering ({str(exc)[:80]})"
         else:
             failed[int(n)] = "; ".join(problems)
+    health = source_health(data_root)
+    for host in ok_hosts | set(err_hosts):
+        h = health["hosts"].setdefault(host, {})
+        h["last_try"] = now.isoformat()
+        if host in ok_hosts:
+            if h.get("failing_since"):
+                h["recovered_at"] = now.isoformat()
+            h.update(last_ok=now.isoformat(), failing_since=None, last_error=None)
+        else:
+            h["failing_since"] = h.get("failing_since") or now.isoformat()
+            h["last_error"] = err_hosts[host]
+    health["last_attempt"] = {"at": now.isoformat(), "failed": sorted(failed)}
+    save_source_health(data_root, health)
     cache = _cache_dir(data_root)
     if got:
         tles = parse_tle((cache / "starlab.tle").read_text(), "x") if (cache / "starlab.tle").is_file() else {}

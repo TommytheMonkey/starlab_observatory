@@ -48,10 +48,11 @@ class PassService:
                 "refresh_online": bool(sats.get("refresh_online")),
                 "elements_source": sats.get("elements_source") or "celestrak_omm",
                 "refresh_hours": sats.get("refresh_hours", 12), "last_refresh": last.isoformat() if last else None,
+                "sources": predict.source_health(self.s.config.data_root),
                 "elements": predict.element_status(elements, wanted, self.s.clock(),
                                                    float(sats.get("stale_days") or predict.STALE_DAYS))}
 
-    def refresh(self, fetch: Any = None) -> dict[str, Any]:
+    def refresh(self, fetch: Any = None, skip_hosts: set[str] | frozenset[str] = frozenset()) -> dict[str, Any]:
         sats = self._doc("satellites")
         if not sats.get("refresh_online"):
             raise SchedulerError("downloading orbital elements is off (Settings → Satellites → Download current "
@@ -62,7 +63,8 @@ class PassService:
             sources = predict.source_list(sats)
         except ValueError as exc:
             raise SchedulerError(str(exc), 400) from exc
-        return predict.refresh_tles(norads, self.s.config.data_root, fetch, sources=sources, now=self.s.clock())
+        return predict.refresh_tles(norads, self.s.config.data_root, fetch, sources=sources, now=self.s.clock(),
+                                    skip_hosts=skip_hosts)
 
     def predicted(self, hours: float = 48) -> dict[str, Any]:
         loc = self.location()
