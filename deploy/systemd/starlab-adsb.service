@@ -1,0 +1,32 @@
+[Unit]
+Description=Starlab ADS-B watch (readsb on OBS-R01, 1090 MHz, receive only, feeds nobody)
+Documentation=file:///home/tommy/starlab-shadowbroker/docs/shadowbroker/S3-adsb-notes.md
+Wants=network-online.target
+After=network-online.target starlab.service
+RequiresMountsFor=/data/archive
+
+[Service]
+Type=simple
+# Runs as tommy, like the RF log: the broker token (~/.config/observatory/broker.env) and the dongle (plugdev). It
+# holds R01 only through the broker's lease, so a booked job on R01 takes it back. readsb is its child: no --net
+# (no port), --net-bind-address 127.0.0.1, never --net-connector. Code: the installed Starlab (/opt/starlab).
+User=tommy
+Group=tommy
+Environment=PYTHONUNBUFFERED=1
+Environment=ADSB_CONFIG=/home/tommy/.config/starlab/adsb.toml
+RuntimeDirectory=starlab-adsb
+RuntimeDirectoryMode=0750
+ExecStart=/opt/starlab/venv/bin/python -m aobs.adsb run
+Restart=on-failure
+RestartSec=30
+# SIGTERM: stop readsb, hand the lease back.
+TimeoutStopSec=30
+NoNewPrivileges=true
+# readsb opens no socket (no --net); only the watch's 127.0.0.1 API and the broker on loopback are needed
+IPAddressDeny=any
+IPAddressAllow=localhost
+Nice=5
+MemoryMax=384M
+
+[Install]
+WantedBy=multi-user.target
