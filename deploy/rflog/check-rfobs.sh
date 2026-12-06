@@ -59,6 +59,11 @@ print(f"Live ingestion (waiting {wait:.0f} s)")
 l0, n0 = q("SELECT COALESCE(SUM(lines),0) FROM receivers"), q("SELECT COALESCE(SUM(n),0) FROM noise")
 time.sleep(wait)
 l1, n1 = q("SELECT COALESCE(SUM(lines),0) FROM receivers"), q("SELECT COALESCE(SUM(n),0) FROM noise")
+if l1 < l0:         # the observatory counts lines per run: it restarted during the wait, so measure again from here
+    print(f"  (feed lines {l0} -> {l1}: the observatory restarted during the wait; measuring again)")
+    l0 = l1
+    time.sleep(wait)
+    l1, n1 = q("SELECT COALESCE(SUM(lines),0) FROM receivers"), q("SELECT COALESCE(SUM(n),0) FROM noise")
 say(l1 > l0, f"feed lines {l0} -> {l1}")
 say(n1 > n0, f"noise readings {n0} -> {n1}")
 print("Dashboard APIs")
