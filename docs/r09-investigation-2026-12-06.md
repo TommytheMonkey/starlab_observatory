@@ -41,13 +41,13 @@ BlueWatch's stored decodes, from the RF log's start on 2026-12-05 to now:
 
 ## Noise floor (rtl_433's estimate, auto gain)
 
-45 min logged 17:21-18:06Z:
+27 min logged 17:21-17:48Z (no decodes in that time):
 
 | MHz | Median | Range | Notes |
 |---|---|---|---|
-| 433.92 | -41.8 dB | -42.0 … -40.5 | flat |
-| 915 | -42.1 dB | -42.1 … -41.9 | flat to 0.2 dB |
-| 315 | -25.4 dB | -30.6 … -24.6 | about a third of readings report a *signal* level, i.e. a continuous carrier in the passband |
+| 433.92 | -41.8 dB | -42.0 … -40.5 | flat (161 readings) |
+| 915 | -42.1 dB | -42.1 … -41.6 | flat to 0.5 dB (81 readings) |
+| 315 | -25.4 dB | -31.4 … -23.9 | 27 of 81 readings report a *signal* level, i.e. a continuous carrier in the passband |
 
 Earlier references:
 - **12-05 18:32 (before the LNA work):** the TPMS decodes' own noise field read -29…-36 at 315.
