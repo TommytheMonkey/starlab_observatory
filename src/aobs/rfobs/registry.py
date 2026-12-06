@@ -61,6 +61,8 @@ FIELDS: dict[str, Field] = {
     "temperature_F": Field("Temperature", "°F", meaning="air or probe temperature"),
     "temperature_1_C": Field("Temperature 1", "°C"), "temperature_2_C": Field("Temperature 2", "°C"),
     "humidity": Field("Humidity", "%", meaning="relative humidity"),
+    "dew_point_C": Field("Dew point", "°C"), "dew_point_F": Field("Dew point", "°F"),
+    "soil_moisture": Field("Soil moisture", "%"),
     "moisture": Field("Moisture", "%", meaning="soil or material moisture"),
     "pressure_kPa": Field("Pressure", "kPa", meaning="tyre pressure (TPMS) or barometric, by device"),
     "pressure_PSI": Field("Pressure", "PSI"), "pressure_bar": Field("Pressure", "bar"),
@@ -99,6 +101,34 @@ FIELDS: dict[str, Field] = {
     "freq2": Field("Frequency (FSK space)", "MHz"), "mod": Field("Modulation", "", "text"),
     "mic": Field("Integrity check", "", "text", "how rtl_433 verified the packet: CRC, CHECKSUM, PARITY …"),
 }
+
+# Environmental measurements (the Telemetry tab's sensor cards), by rtl_433's key conventions, so a sensor gets a card
+# from whatever it decodes rather than from its model. Order = display order; the first one present is the headline.
+# Tyre pressure (pressure_kPa/PSI/bar) is not here: it describes a vehicle, not the environment.
+ENV_PATTERNS: tuple[tuple[str, str], ...] = (
+    (r"temperature(_\d+)?_[CF]", "temperature"), (r"humidity(_\d+)?", "humidity"), (r"dew_point_[CF]", "temperature"),
+    (r"(soil_)?moisture(_\d+)?", "moisture"), (r"rain_(mm|in)", "rain"), (r"rain_rate_(mm|in)_h", "rain"),
+    (r"wind_(avg|max|speed)_(km_h|m_s|mi_h)", "wind"), (r"wind_dir_deg", "wind"), (r"pressure_hPa", "pressure"),
+    (r"light_lux", "light"), (r"uvi?", "light"), (r"pm(2_5|10)_ug_m3", "air"), (r"co2_ppm", "air"),
+    (r"strike_count", "lightning"), (r"storm_dist_km", "lightning"), (r"depth_cm", "depth"),
+)
+_ENV_RE = [(re.compile(rx), kind) for rx, kind in ENV_PATTERNS]
+
+
+def env_kind(key: str) -> str | None:
+    """The environmental measurement a telemetry key is (temperature, humidity, rain …), or None."""
+    for rx, kind in _ENV_RE:
+        if rx.fullmatch(key):
+            return kind
+    return None
+
+
+def env_fields(tel: dict[str, Any]) -> list[str]:
+    """The environmental keys of a decode with a numeric value, in display order."""
+    keys = [k for k in tel if isinstance(tel[k], (int, float)) and not isinstance(tel[k], bool) and env_kind(k)]
+    order = {rx.pattern: i for i, (rx, _) in enumerate(_ENV_RE)}
+    return sorted(keys, key=lambda k: (next(order[rx.pattern] for rx, _ in _ENV_RE if rx.fullmatch(k)), k))
+
 
 # Fields that are metadata of the reception, not telemetry.
 RECEPTION_KEYS = frozenset({"time", "model", "id", "channel", "mic", "mod", "freq", "freq1", "freq2", "rssi", "snr",
@@ -370,6 +400,8 @@ def field_info(key: str, model: str = "") -> dict[str, Any]:
 
 
 def _unit_from_key(key: str) -> str:
+    if env_kind(key) in ("humidity", "moisture"):
+        return "%"
     for suffix, unit in (("_C", "°C"), ("_F", "°F"), ("_kPa", "kPa"), ("_hPa", "hPa"), ("_PSI", "PSI"),
                          ("_km_h", "km/h"), ("_m_s", "m/s"), ("_mi_h", "mph"), ("_mm", "mm"), ("_in", "in"),
                          ("_V", "V"), ("_mV", "mV"), ("_W", "W"), ("_kWh", "kWh"), ("_deg", "°"), ("_lux", "lux"),

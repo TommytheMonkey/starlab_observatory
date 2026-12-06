@@ -401,6 +401,81 @@ def climate_view(st: Store, q: dict[str, list[str]], now: dt.datetime) -> dict[s
             **climate.view(st, None if r == "all" else frm, to, rx or None)}
 
 
+# ------------------------------------------------------------------ environmental sensors (the Telemetry tab's cards)
+def environment(st: Store, q: dict[str, list[str]], now: dt.datetime) -> dict[str, Any]:
+    """A card per device whose last decode carries environmental readings (registry.env_fields), whatever its model.
+
+    Every card: the latest readings (devices.last_telemetry, as the device page already shows), battery, signal,
+    interval and whether the reading is current. Only devices marked owned / authorized also get history: their
+    last 24 h and daily min / max / average for 30 days, from the telemetry table, which holds nothing else
+    (telemetry_days). Days are the browser's (tz, minutes east of UTC). Counters (rain totals) give each day's
+    increase instead of min / max / average.
+    """
+    tz = _int(q, "tz", 0, -840, 840)
+    s = st.s
+    rows = st.q("SELECT * FROM devices WHERE last_telemetry IS NOT NULL AND category NOT IN "
+                f"({','.join('?' * len(s.ephemeral_categories))}) ORDER BY ownership='', last_seen DESC",
+                s.ephemeral_categories)
+    out = []
+    for r in rows:
+        d = device_view(r)
+        keys = registry.env_fields(d["telemetry"])
+        if not keys:
+            continue
+        tel = d["telemetry"]
+        age = (now - parse(d["last_seen"])).total_seconds() if parse(d["last_seen"]) else None
+        limit = max(s.env_stale_factor * d["interval_s"], s.env_stale_min_s) if d.get("interval_s") else s.env_stale_default_s
+        battery = ("low" if d.get("battery_low") else "ok" if tel.get("battery_ok") in (1, True) else "not reported")
+        card = {k: d.get(k) for k in ("id", "key", "name", "model", "native_id", "channel", "category", "category_label",
+                                      "ownership", "authorized", "last_seen", "rssi_last", "rssi_avg", "snr_last",
+                                      "interval_s", "receiver")}
+        card.update({
+            "battery": battery,
+            "battery_V": tel.get("battery_V") if isinstance(tel.get("battery_V"), (int, float)) else None,
+            "age_s": round(age, 1) if age is not None else None,
+            "stale_after_s": round(limit, 1),
+            "current": age is not None and age <= limit,
+            "readings": [{**registry.field_info(k, d["model"]), "kind_env": registry.env_kind(k), "value": tel[k]}
+                         for k in keys],
+        })
+        if d["authorized"]:
+            card["history"] = _env_history(st, d["id"], keys, now, tz)
+        out.append(card)
+    return {"sensors": out, "tz_minutes": tz, "now": iso(now),
+            "stale": {"factor": s.env_stale_factor, "min_s": s.env_stale_min_s, "default_s": s.env_stale_default_s}}
+
+
+def _env_history(st: Store, device_id: int, keys: list[str], now: dt.datetime, tz: int) -> dict[str, Any]:
+    day0 = (now + dt.timedelta(minutes=tz)).date() - dt.timedelta(days=29)
+    since = dt.datetime.combine(day0, dt.time(), UTC) - dt.timedelta(minutes=tz)     # local midnight 30 days ago
+    shift = f"{tz:+d} minutes"
+    out: dict[str, Any] = {}
+    for k in keys:
+        kind = registry.field_info(k)["kind"]
+        last24 = st.q("SELECT at, value FROM telemetry WHERE device_id=? AND field=? AND at>=? ORDER BY at",
+                      (device_id, k, iso(now - dt.timedelta(hours=24))))
+        if len(last24) > 1500:
+            step = len(last24) / 1500
+            last24 = [last24[int(i * step)] for i in range(1500)]
+        days = st.q("SELECT date(at, ?) AS day, MIN(value) AS min, MAX(value) AS max, AVG(value) AS avg, COUNT(*) AS n "
+                    "FROM telemetry WHERE device_id=? AND field=? AND at>=? GROUP BY day ORDER BY day",
+                    (shift, device_id, k, iso(since)))
+        for x in days:
+            x["avg"] = round(x["avg"], 3)
+        if kind == "counter":       # a running total: the day's increase = the sum of its rises (a reset adds nothing)
+            inc: dict[str, float] = {}
+            prev = None
+            for x in st.q("SELECT date(at, ?) AS day, value FROM telemetry WHERE device_id=? AND field=? AND at>=? "
+                          "ORDER BY at", (shift, device_id, k, iso(since))):
+                if prev is not None and x["value"] > prev:
+                    inc[x["day"]] = inc.get(x["day"], 0.0) + x["value"] - prev
+                prev = x["value"]
+            for x in days:
+                x["increase"] = round(inc.get(x["day"], 0.0), 3)
+        out[k] = {"last24h": [[x["at"], x["value"]] for x in last24], "daily": days, "counter": kind == "counter"}
+    return out
+
+
 # ------------------------------------------------------------------ discoveries and receivers
 def discoveries(st: Store, q: dict[str, list[str]]) -> dict[str, Any]:
     where, args = ["1=1"], []

@@ -490,3 +490,98 @@ def test_backfill_from_bluewatch_export(tmp_path):
     x = store.Store(s.db_path, s)
     assert [r["model"] for r in x.q("SELECT model FROM packets ORDER BY id")] == ["SCMplus", "Acurite-606TX"]
     assert x.one("SELECT first_seen FROM protocols WHERE model='SCMplus'")["first_seen"].startswith("2026-12-05T15:22")
+
+
+# ------------------------------------------------------------------ environmental sensor cards
+WEATHER = {"model": "Fineoffset-WH24", "id": 140, "battery_ok": 0, "temperature_C": 3.1, "humidity": 82,
+           "wind_dir_deg": 225, "wind_avg_m_s": 1.4, "wind_max_m_s": 2.2, "rain_mm": 120.6, "uv": 2, "light_lux": 1800,
+           "mic": "CRC", "freq": 433.92, "rssi": -9.0, "snr": 15.0}
+SOIL = {"model": "Fineoffset-WH51", "id": "0d4e2a", "battery_ok": 1, "battery_mV": 1600, "moisture": 37,
+        "freq": 433.92, "rssi": -14.0, "snr": 12.0}
+
+
+def test_env_fields_are_found_by_key_not_by_model():
+    assert registry.env_fields(ACURITE) == ["temperature_C"]
+    assert registry.env_fields({**WEATHER, "temperature_1_F": 40.0}) == [
+        "temperature_1_F", "temperature_C", "humidity", "rain_mm", "wind_avg_m_s", "wind_max_m_s", "wind_dir_deg",
+        "light_lux", "uv"]
+    assert registry.env_fields(SOIL) == ["moisture"]
+    assert registry.env_fields(TPMS) == ["temperature_C"]           # by key; the view leaves vehicles out
+    assert registry.env_fields(SCMPLUS) == [] and registry.env_fields(FAN) == []
+    assert registry.env_fields({"humidity": True, "temperature_C": "warm"}) == []
+    assert registry.field_info("humidity_2")["unit"] == "%"
+
+
+def test_environment_cards_latest_reading_battery_signal_and_staleness(st):
+    for i in range(5):                                               # every 31 s, like id 23 on 12-05
+        feed(st, ACURITE, at(seconds=31 * i), temperature_C=17.0 + i / 10)
+    feed(st, WEATHER, at(1))
+    feed(st, SOIL, at(1))
+    feed(st, TPMS, at(1))                                            # a car: never a sensor card
+    feed(st, FAN, at(1))                                             # no environmental readings
+    e = views.environment(st, {}, at(3))
+    cards = {c["model"]: c for c in e["sensors"]}
+    assert set(cards) == {"Acurite-606TX", "Fineoffset-WH24", "Fineoffset-WH51"}
+    a = cards["Acurite-606TX"]
+    assert a["channel"] == "1" and a["battery"] == "ok" and a["readings"][0]["key"] == "temperature_C"
+    assert a["readings"][0]["value"] == 17.4 and a["readings"][0]["unit"] == "°C" and a["rssi_last"] == -6.95
+    assert a["interval_s"] == 31.0 and a["stale_after_s"] == 900.0 and a["current"] is True
+    assert "history" not in a                                        # not yours: the latest reading only
+    w = cards["Fineoffset-WH24"]
+    assert w["battery"] == "low" and [r["kind_env"] for r in w["readings"]][:3] == ["temperature", "humidity", "rain"]
+    assert w["stale_after_s"] == 3600.0                              # interval unknown yet
+    assert cards["Fineoffset-WH51"]["readings"][0]["unit"] == "%"
+    assert views.environment(st, {}, at(2 + 16))["sensors"][0]["current"] is False    # 15 min floor passed
+    assert next(c for c in views.environment(st, {}, at(50))["sensors"] if c["model"] == "Fineoffset-WH24")["current"]
+    assert not next(c for c in views.environment(st, {}, at(62))["sensors"] if c["model"] == "Fineoffset-WH24")["current"]
+
+
+def test_environment_history_only_for_yours_daily_in_local_days(st):
+    feed(st, ACURITE, at(-60 * 24 * 3))
+    dev = st.one("SELECT id FROM devices")["id"]
+    st.update_device(dev, ownership="owned")
+    # three days of readings every 2 h: a 10-degree daily swing
+    for h in range(0, 72, 2):
+        feed(st, ACURITE, at(-60 * 24 * 3 + 60 * h + 1), temperature_C=10.0 + (h % 24) / 2.3)
+    feed(st, ACURITE, at(-30), temperature_C=21.0)
+    e = views.environment(st, {"tz": ["-300"]}, at())                # EST
+    card = e["sensors"][0]
+    assert card["ownership"] == "owned" and e["tz_minutes"] == -300
+    h = card["history"]["temperature_C"]
+    assert h["counter"] is False and h["last24h"] and all(p[0] >= "2026-12-05T12:00" for p in h["last24h"])
+    days = {d["day"]: d for d in h["daily"]}
+    assert set(days) <= {"2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06"}
+    assert all(d["min"] <= d["avg"] <= d["max"] for d in h["daily"])
+    # local days (EST): 12-05 05:00Z up to 12-06 05:00Z is 12-05
+    rows = st.q("SELECT value FROM telemetry WHERE field='temperature_C' AND at>='2026-12-05T05' AND at<'2026-12-06T05'")
+    vals = [r["value"] for r in rows]
+    assert days["2026-12-05"]["n"] == len(vals) and days["2026-12-05"]["min"] == min(vals)
+    assert days["2026-12-05"]["max"] == max(vals) and days["2026-12-05"]["avg"] == round(sum(vals) / len(vals), 3)
+    st.update_device(dev, ownership="")                              # no longer yours: no history
+    assert "history" not in views.environment(st, {}, at())["sensors"][0]
+
+
+def test_environment_rain_total_gives_the_daily_increase(st):
+    feed(st, WEATHER, at(-60 * 20))
+    dev = st.one("SELECT id FROM devices")["id"]
+    st.update_device(dev, ownership="authorized")
+    for i, mm in enumerate((120.6, 121.0, 123.5, 124.1, 0.0, 0.8)):   # the gauge resets (battery change)
+        feed(st, WEATHER, at(-60 * 10 + 60 * i), rain_mm=mm)
+    h = views.environment(st, {}, at())["sensors"][0]["history"]
+    assert h["rain_mm"]["counter"] is True and h["rain_mm"]["daily"][-1]["increase"] == 4.3
+    assert {"temperature_C", "humidity", "wind_dir_deg", "uv"} <= set(h) and h["humidity"]["counter"] is False
+
+
+def test_environment_view_settings(tmp_path):
+    with pytest.raises(ValueError):
+        config.Settings(env_stale_factor=0).validate()
+    s = config.Settings(data_dir=str(tmp_path), env_stale_factor=2, env_stale_min_s=60)
+    x = store.Store(s.db_path, s)
+    try:
+        for i in range(4):
+            x.ingest({**ACURITE}, "OBS-R09", at(seconds=31 * i))
+        c = views.environment(x, {}, at(seconds=31 * 3 + 61))["sensors"][0]
+        assert c["stale_after_s"] == 62.0 and c["current"] is True
+        assert views.environment(x, {}, at(seconds=31 * 3 + 63))["sensors"][0]["current"] is False
+    finally:
+        x.close()

@@ -76,6 +76,11 @@ class Settings:
     noise_fall_db: float = 6.0               # below it by this -> warning (antenna, cable or LNA power)
     noise_overload_db: float = -12.0         # a floor above this (dBFS) is near overload whatever the baseline
     noise_min_buckets: int = 36              # 5-minute readings (3 h) needed at that frequency and gain
+    # environmental sensor cards (views.environment): a reading is stale once the sensor has missed this many of its
+    # usual transmissions, but never sooner than env_stale_min_s; env_stale_default_s while its interval is unknown
+    env_stale_factor: float = 3.0
+    env_stale_min_s: float = 900.0
+    env_stale_default_s: float = 3600.0
     # the long-term record (climate.py): no device identities; kept independently of the inventory
     climate_days: float = 0.0                # 0 = forever
     climate_k: int = 3                       # a protocol heard from fewer third-party devices in a day is "(rare)"
@@ -113,6 +118,8 @@ class Settings:
                 raise ValueError(f"{k} must be above 0")
         if float(self.climate_days) < 0 or int(self.climate_k) < 1:
             raise ValueError("climate_days must be 0 (forever) or more, climate_k 1 or more")
+        if self.env_stale_factor <= 0 or self.env_stale_min_s <= 0 or self.env_stale_default_s <= 0:
+            raise ValueError("env_stale_factor, env_stale_min_s and env_stale_default_s must be above 0")
         if self.quiet_factor <= 0 or self.noise_rise_db <= 0 or self.noise_fall_db <= 0:
             raise ValueError("quiet_factor, noise_rise_db and noise_fall_db must be above 0")
         return self

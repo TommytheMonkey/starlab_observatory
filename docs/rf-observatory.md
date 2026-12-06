@@ -163,6 +163,24 @@ A running process is not a healthy receiver. The Receiver health tab checks each
 - **USB errors.** The RF log now sends rtl_433's stderr into the feed as well, which is where librtlsdr prints
   them. BlueWatch ignores non-JSON lines.
 
+## Environmental sensors (Telemetry tab, `GET /v1/rfobs/environment`)
+
+- **A card per sensor, from its fields, not its model.** Any device whose last decode has a numeric environmental key
+  (`registry.ENV_PATTERNS`: temperature, humidity, dew point, soil moisture, rain total and rate, wind speed and
+  direction, barometric pressure, light, UV, PM2.5/PM10, CO₂, lightning, depth) gets one. A new protocol with these
+  keys appears with no code change. Vehicles (`ephemeral_categories`) never get a card, even with a temperature.
+- **Every card:** the latest readings (the first one large), battery (`battery_ok`, or `battery_V`), name and
+  channel, last received, RSSI/SNR, usual interval, and **current** or **stale**. Stale = no transmission for
+  `env_stale_factor` (3) × its usual interval, at least `env_stale_min_s` (15 min); `env_stale_default_s` (1 h)
+  while the interval is unknown.
+- **Only sensors marked yours or authorized** also get history: the last 24 h, today's min/max/average and 7- or
+  30-day daily min/average/max (rain totals: each day's increase), in the browser's local days. It is computed
+  from the `telemetry` table, which holds owned/authorized devices only (`telemetry_days`). Nothing new is stored,
+  and other people's sensors show only what the device page already showed: the latest decode.
+- **Units:** storage keeps rtl_433's units; the page converts. **Imperial is the default.** The Metric/Imperial
+  choice is saved in the browser (`starlab.rf.units`) only when clicked. The old key `starlab.units` is ignored: the
+  old page wrote "metric" to it on every load, so it never recorded a choice. Export files keep rtl_433's units.
+
 ## Long-term record (`climate.py`)
 
 Daily statistics with no device identities. They are kept for years (`climate_days = 0`, the default, means

@@ -67,7 +67,7 @@ def test_proxy_needs_the_sign_in_and_forwards(stack):
     assert call("/v1/rfobs/overview")[0] == 401
     for path in ("overview", "devices?category=thermo", "devices/1", "devices/1/telemetry", "packets?limit=3",
                  "spectrum?range=24h&tz=60", "analytics?range=7d", "protocols?all=1", "protocols/SCMplus",
-                 "discoveries?state=all", "receivers", "climate?range=all", "climate?range=30d&receiver=OBS-R09"):
+                 "discoveries?state=all", "receivers", "climate?range=all", "climate?range=30d&receiver=OBS-R09", "environment?tz=-300"):
         code, d, h = call(f"/v1/rfobs/{path}", headers=COOKIE)
         assert code == 200, (path, d)
         assert h["cache-control"] == "no-store"
@@ -144,6 +144,7 @@ def test_page_draws_safely_and_says_what_is_measured():
     assert "is not a measure of distance" in page and "A level is not a distance" in page
     assert "Long-term record" in page and "/v1/rfobs/climate" in page and "Health, link by link" in page
     assert "A running process is not a healthy receiver" in page
+    assert "/v1/rfobs/environment" in page and "Environmental sensors" in page and "History is kept only for sensors marked yours" in page
     assert '"X-AOBS-RF": "1"' in page and "<iframe" not in page
     assert "eval(" not in page and "new Function" not in page and "alert(" not in page and "confirm(" not in page
     # text that comes from radio decodes or the user never goes into the page unescaped
@@ -197,3 +198,11 @@ def test_check_script_only_reads():
         assert forbidden not in text, forbidden
     assert "mode=ro" in text and "feed_clients" in text and "/v1/jobs" in text
 
+
+
+def test_units_default_to_imperial_and_only_a_click_saves_them():
+    page = (ROOT / "src/aobs/web/rfobs.html").read_text()
+    assert 'const UNITS_KEY = "starlab.rf.units";' in page
+    assert 'units: store.get(UNITS_KEY) === "metric" ? "metric" : "imperial"' in page
+    assert 'store.get("starlab.units")' not in page             # the old key was written on every load: not a choice
+    assert "setUnits(b.dataset.units, true)" in page and page.rstrip().count("setUnits(S.units);") == 1

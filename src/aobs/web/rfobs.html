@@ -117,6 +117,9 @@ pre.json { background: var(--panel-2); border-radius: 8px; padding: 8px 10px; ma
 .pkx td { background: var(--panel-2); }
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
 .card { background: var(--panel-2); border-radius: 8px; padding: 10px 12px; display: grid; gap: 4px; min-width: 0; }
+.sensor { gap: 6px; } .sensor .big { font-size: 30px; font-weight: 650; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.sensor .reads { display: flex; flex-wrap: wrap; gap: 4px 14px; } .sensor .reads span { white-space: nowrap; }
+.sensor.stale .big { opacity: .55; } .sensor .kv { margin: 0; }
 .card.click { cursor: pointer; border: 1px solid transparent; } .card.click:hover { border-color: var(--accent); }
 .diff-ch { background: var(--warn-bg); }
 .toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg);
@@ -147,7 +150,10 @@ const TABS = [["overview", "Overview"], ["devices", "Device inventory"], ["live"
 const RANGES = [["1h", "1 h"], ["24h", "24 h"], ["7d", "7 d"], ["30d", "30 d"], ["all", "All"], ["custom", "Custom"]];
 const store = {get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
                set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } }};
-const S = {route: null, units: store.get("starlab.units") || "metric", range: {}, timer: null, liveLast: 0, livePaused: false,
+// Imperial unless the viewer picked Metric. A new key: the old "starlab.units" was written as "metric" on every
+// page load (the old default), so it doesn't record a choice. Saved only when the viewer clicks.
+const UNITS_KEY = "starlab.rf.units";
+const S = {route: null, units: store.get(UNITS_KEY) === "metric" ? "metric" : "imperial", range: {}, timer: null, liveLast: 0, livePaused: false,
            liveRows: [], liveFilters: {}, devFilters: {sort: "last_seen"}, devOffset: 0, open: new Set(), compare: [], gen: 0};
 
 // ------------------------------------------------------------------ helpers
@@ -753,15 +759,67 @@ function climatePanel(cl) {
 }
 
 // ---- telemetry (your and authorized devices)
+// Environmental sensor cards: built from whatever environmental fields a device decodes (temperature, humidity, rain,
+// wind, soil moisture …; registry.ENV_PATTERNS), not per model. History only for your / authorized sensors.
+function envVal(r, v) { return fval(v, r.unit); }
+function sensorCard(x) {
+  const [head, ...rest] = x.readings;
+  const state = x.current ? `<span class="tag ok" title="Heard within ${esc(dur(x.stale_after_s))}">current</span>`
+    : `<span class="tag warn" title="Nothing for more than ${esc(dur(x.stale_after_s))} (${esc(S.envStale || "")})">stale</span>`;
+  const batt = x.battery === "low" ? `<span class="tag bad">low</span>` : x.battery === "ok" ? `<span class="tag ok">ok</span>` : `<span class="muted">not reported</span>`;
+  return `<div class="card sensor ${x.current ? "" : "stale"}">
+    <span><a data-go href="${BASE}/device/${x.id}"><b>${esc(devName(x))}</b></a> ${ownTag(x)} ${state}</span>
+    <span class="muted small">${esc(x.model)}${x.channel != null ? ` · channel ${esc(x.channel)}` : ""}${x.native_id != null ? ` · id ${esc(x.native_id)}` : ""}</span>
+    <span class="big" title="${esc(head.label)}">${envVal(head, head.value)}</span>
+    ${rest.length ? `<span class="reads small">${rest.map((r) => `<span><span class="muted">${esc(r.label)}</span> ${envVal(r, r.value)}</span>`).join("")}</span>` : ""}
+    <dl class="kv small"><dt>Battery</dt><dd>${batt}${x.battery_V != null ? ` ${fval(x.battery_V, "V")}` : ""}</dd>
+      <dt>Last received</dt><dd>${fmtT(x.last_seen)} (${ago(x.last_seen)})</dd>
+      <dt>Signal</dt><dd>${dbfs(x.rssi_last)}${x.snr_last != null ? ` · SNR ${esc(Number(x.snr_last).toFixed(1))} dB` : ""}${x.rssi_avg != null ? ` <span class="muted">(avg ${esc(x.rssi_avg)})</span>` : ""}</dd>
+      <dt>Transmits</dt><dd>${x.interval_s ? `about every ${dur(x.interval_s)}` : `<span class="muted">interval not known yet</span>`}</dd></dl></div>`;
+}
+function sensorHistory(x) {
+  const span = S.envSpan || 7, todayKey = new Date(Date.now() - new Date().getTimezoneOffset() * 60e3).toISOString().slice(0, 10);
+  const body = x.readings.filter((r) => x.history[r.key]).map((r) => {
+    const h = x.history[r.key], c = conv(r.unit), f = (v) => v == null ? null : c.f(v);
+    const days = h.daily.slice(-span), today = h.daily.find((d) => d.day === todayKey);
+    const dayT = (d) => new Date(d.day + "T12:00:00").getTime();
+    const daily = h.counter
+      ? lineChart([{name: "increase per day", points: days.map((d) => [dayT(d), f(d.increase)]), dots: true}], {unit: c.unit, label: r.label + " per day", y0: 0, height: 140})
+      : lineChart([{name: "max", points: days.map((d) => [dayT(d), f(d.max)]), color: "var(--c4)"}, {name: "average", points: days.map((d) => [dayT(d), f(d.avg)]), color: "var(--c1)"},
+                   {name: "min", points: days.map((d) => [dayT(d), f(d.min)]), color: "var(--c2)"}], {unit: c.unit, label: r.label + ", daily", height: 160});
+    const todayStats = today ? (h.counter ? `<span>Today +${fval(today.increase, r.unit)}</span>`
+      : `<span><span class="muted">Today min</span> ${fval(today.min, r.unit)}</span><span><span class="muted">max</span> ${fval(today.max, r.unit)}</span><span><span class="muted">avg</span> ${fval(today.avg, r.unit)}</span>`) : `<span class="muted">No reading today.</span>`;
+    return `<div><h3>${esc(r.label)}${c.unit ? ` · ${esc(c.unit)}` : ""}</h3><div class="reads small" style="display:flex;gap:4px 14px;flex-wrap:wrap">${todayStats}</div>
+      <div class="cols"><div><span class="muted small">Last 24 h</span>${lineChart([{name: r.label, points: h.last24h.map(([t, v]) => [new Date(t).getTime(), c.f(v)])}],
+        {unit: c.unit, label: r.label + ", 24 h", height: 160, x0: Date.now() - 86400e3, x1: Date.now(), gap: Math.max(3, 6 * (x.interval_s || 600)) * 1000})}</div>
+      <div><span class="muted small">Last ${esc(span)} days: daily ${h.counter ? "increase" : "min / average / max"}</span>${daily}</div></div></div>`;
+  });
+  return `<div class="panel"><h2>${esc(devName(x))} ${ownTag(x)}</h2>${body.join("") || `<div class="empty small">No readings stored yet. History starts when a device is marked yours or authorized.</div>`}</div>`;
+}
+async function envPanels(gen) {
+  const e = await api(`/v1/rfobs/environment?${qs({tz: tzMinutes()})}`);
+  if (gen !== S.gen) return null;
+  S.envStale = `stale after ${e.stale.factor}× its usual interval, at least ${dur(e.stale.min_s)}`;
+  if (!e.sensors.length) return `<div class="panel"><h2>Environmental sensors</h2><p class="muted">No sensor has decoded temperature, humidity, rain, wind, soil moisture or other environmental readings yet.</p></div>`;
+  const hist = e.sensors.filter((x) => x.history);
+  return `<div class="panel"><h2>Environmental sensors <span class="muted" style="text-transform:none;letter-spacing:0">${esc(e.sensors.length)}</span></h2>
+      <div class="grid2">${e.sensors.map(sensorCard).join("")}</div>
+      <p class="note">Every sensor that decodes environmental readings gets a card, built from the fields it sends. A reading is stale once the sensor has missed
+      ${esc(e.stale.factor)} of its usual transmissions (at least ${esc(dur(e.stale.min_s))}). History is kept only for sensors marked yours or authorized; for others only the latest reading is shown.</p></div>
+    ${hist.length ? `<div class="panel"><h2>Your sensors' history <span class="spacer"></span><span class="seg">${[7, 30].map((n) => `<button data-span="${n}" class="${(S.envSpan || 7) === n ? "on" : ""}">${n} days</button>`).join("")}</span></h2>
+      <p class="note" style="margin-top:0">Days are local days. Rain totals show each day's increase.</p></div>${hist.map(sensorHistory).join("")}` : ""}`;
+}
 VIEWS.telemetry = async (gen) => {
-  const [own, auth] = await Promise.all([api(`/v1/rfobs/devices?${qs({ownership: "owned", limit: 200})}`), api(`/v1/rfobs/devices?${qs({ownership: "authorized", limit: 200})}`)]);
-  if (gen !== S.gen) return;
+  const [own, auth, env] = await Promise.all([api(`/v1/rfobs/devices?${qs({ownership: "owned", limit: 200})}`), api(`/v1/rfobs/devices?${qs({ownership: "authorized", limit: 200})}`), envPanels(gen)]);
+  if (gen !== S.gen || env == null) return;
   const devs = [...own.devices, ...auth.devices];
+  const bindEnv = () => document.querySelectorAll("[data-span]").forEach((b) => b.onclick = () => { S.envSpan = +b.dataset.span; route(true); });
   if (!devs.length) {
-    $("view").innerHTML = `<div class="panel"><h2>Telemetry</h2><p>No devices are marked as yours or authorized yet.</p>
+    $("view").innerHTML = env + `<div class="panel"><h2>Telemetry</h2><p>No devices are marked as yours or authorized yet.</p>
       <p class="muted">Open a device in the <a data-go href="${BASE}/devices">inventory</a> and set <b>Ownership</b> to <i>Mine</i> or <i>Authorized</i>.
       From then on Starlab keeps its readings (temperature, humidity, tyre pressure, meter consumption …) and charts them here.
       Readings of other people's devices are not kept as history.</p></div>`;
+    bindEnv();
     return;
   }
   const cur = devs.find((d) => d.id === S.telDev) || devs[0];
@@ -778,7 +836,7 @@ VIEWS.telemetry = async (gen) => {
       ${s.info.meaning ? `<p class="note">${esc(s.info.meaning)}</p>` : ""}</div>`;
   });
   const gaps = det.gaps || [], tl = det.timeline || [];
-  $("view").innerHTML = `<div class="panel"><h2>Telemetry <span class="spacer"></span>${rangeBar("tel", "7d", () => route(true))}</h2>
+  $("view").innerHTML = env + `<div class="panel"><h2>All telemetry of one device <span class="spacer"></span>${rangeBar("tel", "7d", () => route(true))}</h2>
     <div class="filters"><label>Device<select id="teldev">${devs.map((d) => `<option value="${d.id}" ${d.id === cur.id ? "selected" : ""}>${esc(devName(d))} · ${esc(d.category_label)}${d.ownership === "authorized" ? " (authorized)" : ""}</option>`).join("")}</select></label>
       <a class="btn small" data-go href="${BASE}/device/${cur.id}">Device page</a>
       <a class="btn small" href="/v1/rfobs/export?${qs({device: cur.id, format: "csv", ...rangeQ("tel", "7d")})}">Export CSV</a></div>
@@ -790,6 +848,7 @@ VIEWS.telemetry = async (gen) => {
       <p class="note">Seconds between its last ${esc(gaps.length)} transmissions as heard. Steps of the hop cycle (60 s) are the receiver, not the device.</p></div>
     <div class="panel"><h2>Reception activity</h2>${columns(tl.map((x) => ({label: x.hour.slice(11) + "h", value: x.transmissions, title: x.hour})), {every: Math.ceil(tl.length / 8) || 1, label: "transmissions per hour"})}</div></div>`;
   $("teldev").onchange = (e) => { S.telDev = +e.target.value; route(true); };
+  bindEnv();
 };
 
 // ---- protocol library
@@ -926,8 +985,8 @@ VIEWS.receivers = async (gen) => {
 };
 
 // ------------------------------------------------------------------ start
-function setUnits(u) { S.units = u; store.set("starlab.units", u); document.querySelectorAll("[data-units]").forEach((b) => b.classList.toggle("on", b.dataset.units === u)); }
-document.querySelectorAll("[data-units]").forEach((b) => b.onclick = () => { setUnits(b.dataset.units); route(true); });
+function setUnits(u, save) { S.units = u; if (save) store.set(UNITS_KEY, u); document.querySelectorAll("[data-units]").forEach((b) => b.classList.toggle("on", b.dataset.units === u)); }
+document.querySelectorAll("[data-units]").forEach((b) => b.onclick = () => { setUnits(b.dataset.units, true); route(true); });
 setUnits(S.units);
 (async () => {
   try { const p = await api("/v1/rfobs/protocols"); CATS = Object.fromEntries(p.categories.map((c) => [c.key, c.label])); } catch (e) { /* shown by the view */ }
