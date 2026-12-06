@@ -176,6 +176,8 @@ def test_setup_script():
     for forbidden in ("systemctl restart starlab.service", "rflog owner", "tailscale", "broker.env"):
         assert forbidden not in text, forbidden
     assert "--ref feature/rf-observatory" in text and "starlab-rf-observatory.service" in text
+    # the download is written by the same user that created the temp file (fs.protected_regular, 2026-12-06)
+    assert 'runuser -u tommy -- curl -fsS -m 10 "http://127.0.0.1:8755/api/rf-log' in text
     conf = (ROOT / "deploy/rflog/rfobs.toml").read_text()
     import tomllib
     s = config.Settings(**tomllib.loads(conf)["rfobs"]).validate()

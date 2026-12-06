@@ -50,8 +50,9 @@ put_file "$UNIT" 644 root:root < "$HERE/../systemd/starlab-rf-observatory.servic
 if [ "$DRY_RUN" = 1 ]; then say "dry run: would start starlab-rf-observatory.service"; exit 0; fi
 if [ "$BACKFILL" = 1 ] && [ ! -f "$DATA/observatory.sqlite3" ]; then
   act "load BlueWatch's RF log (meter readings were already removed there)"
+  # curl runs as tommy too: with fs.protected_regular=2, root may not open tommy's file in sticky /tmp (curl exit 23)
   tmp=$(runuser -u tommy -- mktemp)
-  if curl -fsS -m 10 "http://127.0.0.1:8755/api/rf-log?limit=1000" -o "$tmp"; then
+  if runuser -u tommy -- curl -fsS -m 10 "http://127.0.0.1:8755/api/rf-log?limit=1000" -o "$tmp"; then
     rfobs backfill "$tmp" | sed 's/^/        /'
   else warn "BlueWatch's RF log not reachable on 127.0.0.1:8755: skipped"; fi
   rm -f "$tmp"
