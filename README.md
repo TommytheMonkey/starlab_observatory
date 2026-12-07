@@ -1,85 +1,98 @@
 <p align="center"><img src="docs/starlab_observatory_logo.png" alt="Starlab Observatory" width="420"></p>
 
-**An autonomous, receive-only home radio observatory.** Starlab schedules and records weather-satellite passes, shares a handful of SDR receivers between automatic and manual work without collisions, decodes and analyzes what it captures.
+**An autonomous, receive-only home radio observatory.** Starlab schedules and records satellite passes, shares a fleet of SDR receivers between automatic and manual work without collisions, decodes and analyzes what it captures, and keeps watch on everything from HF SSTV and UHF satcom to Bluetooth, LoRa mesh and the aircraft overhead. A local AI agent, the **Starlab Brain**, lets you run it in plain English from a chat panel inside the web UI.
 
-It runs on a single Linux box with a small fleet of RTL-SDR and SDRplay receivers, a few purpose-built antennas, and a network-controlled antenna switch.
+It runs on a single Linux box with RTL-SDR, SDRplay and Airspy receivers, a few purpose-built attic antennas, and a network-controlled antenna switch, with an optional GPU machine for the AI agent.
 
 > **Status:** beta (recommended version 0.9.0b1). Installable on Ubuntu, Debian and Raspberry Pi OS with one installer, a first-run setup wizard, and a simulation mode for trying it without any receiver. What is and isn't tested: **[release readiness](docs/release-readiness.md)**.
+>
+> Featured on [Hackster](https://www.hackster.io/tommy-lather/starlab-observatory-6b2d6f) and Hackaday (Nov 2026). <!-- TODO: add the Hackaday article URL -->
 
 ---
 
- ## 🛰️  Update — November 2026
-  >
-  > Starlab now listens for much more than weather satellites:
-  >
-  > - **🏴 Pirate Watch:** Around-the-clock monitoring of the UHF military satcom downlink band (243–270 MHz). It learns the noise floor and steady carriers, catches intermittent voice bursts, records
-  each one as audio, and transcribes it with Whisper on the local GPU. Includes a live waterfall, heat map and clip library, plus an alert in the notification feed if the receiver drops off USB. →
-  [docs](docs/pirate-watch.md)
-  > - **🖼️  SSTV Watch:** Listens on the HF SSTV calling frequencies (20/15/10 m by day, 40/80 m at night) with an Airspy HF+. It detects transmissions, decodes and quality-scores each image, keeps the
-  audio and IQ, and posts good images to a gallery and to the notification feed. ISS SSTV images join the same gallery. → [docs](docs/sstv-watch.md)
-  > - **🎧 ISS audio and APRS:** ISS passes now produce Doppler-corrected, listenable FM audio for every channel, playable right from the Recordings page. APRS packets are decoded into a packet viewer
-  with parsed fields, a map of reported positions, and click-to-play audio for each packet. → [docs](docs/ARCHIVE.md)
-  > - **🎈 Stratolink balloon tracking (new):** Tracks high-altitude balloons carrying Meshtastic LoRa trackers through SenseCAP M2 gateways running custom receive-only firmware. Mission Control has a
-  live map (street, terrain and satellite), altitude and signal charts, a live packet console, multi-station reception, ground-station status, flight recording with CSV/GeoJSON/KML export, and tools for
-  provisioning new trackers and ground stations. Coming next, now in testing: a full mission lifecycle with automatic launch, burst and landing detection, a T+ mission clock, an event timeline, and
-  optional wind-forecast landing predictions. → [docs](docs/stratolink/README.md)
-  >
-  > Every one of these runs alongside the satellite scheduler without getting in its way: receivers are borrowed through the broker, and scheduled recordings always come first. Starlab remains
-  **receive-only**.
+## 🛰️ What's new — December 2026
 
+- **🧠 Starlab Brain.** A local AI agent running on a GPU machine (an NVIDIA DGX Spark here) with a permanent, Tailscale-only link to the observatory. You chat with it in a drawer on every page of the web UI. It knows what page or receiver you're looking at, can answer questions about receivers, passes, recordings and logs, change settings, and look at decoded images with its vision model. Risky actions (restarting services near a pass, enabling a bias tee, writing an SDR EEPROM, deploying code) wait for an **Approve** button. Everything it runs is audit-logged, and a kill switch stops it instantly. Decoded radio content is always treated as untrusted data, never as instructions. Urgent alerts go to your phone through a self-hosted ntfy server. → [docs](docs/brain/README.md)
+- **🔵 Bluetooth Watch (BlueWatch).** The full [BlueWatch](https://github.com/PolarPatch/BlueWatch) app (Dashboard, Radar, Crowd, Mesh, RF log) runs inside Starlab as a locked-down sidecar: **passive BLE scanning only**, no Classic inquiry, no connecting to anyone's devices, no network access. Starlab adds a summary page that groups rotating addresses, a **Mesh** page fed by a Meshtastic node, and an **RF log** fed by a Starlab receiver running rtl_433 across 315/433/915 MHz through the broker. An Ubertooth One is being added as a second Bluetooth receiver. → [docs](docs/bluewatch/)
+- **🌍 World Watch (ShadowBroker) and ADS-B.** A self-hosted [ShadowBroker](https://github.com/BigBodyCobain/Shadowbroker) OSINT map (flights, satellites, earthquakes, GPS jamming, weather alerts, KiwiSDR nodes), pinned and hardened: Tor removed, every port on loopback, and view-only access from Starlab. A dedicated receiver now runs readsb as Starlab's own **ADS-B watch**, replacing the old standalone dump1090 setup and never feeding outside aggregators. Coming next: a local-vs-public "what's overhead" cross-check. → [docs](docs/shadowbroker/)
+- **🛰️ Field stations.** Other machines with receivers (Raspberry Pis, Macs) can join Starlab. Enroll one by its Tailscale name with a one-time install command; its `starlab-node` agent reports health every 30 s and syncs products back. They appear under **Hardware › Stations**. Sessions for hydrogen line, GOES, Inmarsat and S-band hunts come next.
+- **🖥️ New web UI.** A left sidebar (**Observe / Hardware / Watches / System**), tabs with their own URLs, a signal-path landing page whose warning strip groups receivers by problem, a **notification feed** (decoded output, upcoming passes, receiver changes, stranded jobs, low storage), and a read-only **System › Logs** viewer for Starlab and brain services.
+- **⏪ One-command rollback.** `deploy/release-snapshot.sh` saves the installed release next to its version, so an upgrade that goes wrong can be undone with `restore`, and a restore can itself be undone.
+- **📡 ISS SSTV on 70 cm.** ISS passes on 437.550 MHz now get SSTV decoding after recording. The first decoded image earned the station an ARISS SSTV Award (Series 35).
+- **Slack removed.** The Slack bot, its endpoints and its setup cards are gone; the brain's chat and ntfy push alerts replace them.
 
+### November 2026
+
+- **🏴 Pirate Watch.** Around-the-clock monitoring of the UHF military satcom downlink band (243–270 MHz). It learns the noise floor and steady carriers, catches intermittent voice bursts, records each one as audio, and transcribes it with Whisper on the local GPU. Includes a live waterfall, heat map and clip library, plus alerts if the receiver drops off USB. → [docs](docs/pirate-watch.md)
+- **🖼️ SSTV Watch.** Listens on the HF SSTV calling frequencies (20/15/10 m by day, 40/80 m at night) with an Airspy HF+. It detects transmissions, decodes and quality-scores each image, keeps the audio and IQ, and posts good images to a gallery. ISS SSTV images join the same gallery. → [docs](docs/sstv-watch.md)
+- **🎧 ISS audio and APRS.** ISS passes produce Doppler-corrected, listenable FM audio for every channel, playable from the Recordings page. APRS packets are decoded into a packet viewer with parsed fields, a map of reported positions, and click-to-play audio for each packet. → [docs](docs/ARCHIVE.md)
+- **🎈 Stratolink balloon tracking.** Tracks high-altitude balloons carrying Meshtastic LoRa trackers through SenseCAP M2 gateways running custom receive-only firmware. Mission Control has a live map, altitude and signal charts, a packet console, multi-station reception, ground-station status, flight recording with CSV/GeoJSON/KML export, and tracker and ground-station provisioning. In testing: a full mission lifecycle with automatic launch, burst and landing detection, a T+ mission clock and optional wind-forecast landing predictions. → [docs](docs/stratolink/README.md)
+
+Every watch runs alongside the satellite scheduler without getting in its way: receivers are borrowed through the broker, and scheduled recordings always come first. Starlab remains **receive-only**.
 
 ## What it does
 
-- **Satellite operations.** Builds a rolling 72-hour forecast of METEOR-M weather-satellite passes, checks each pass against ten readiness checks (receiver present, antenna covers the band, enough disk, no conflicting process holding the dongle, fresh orbital data, and more), and tracks every pass through a state machine: `SCHEDULED → READY → RECORDING → RECORDED → DECODED`, or `FAILED` / `MISSED` with a recorded reason.
-- **One scheduler for every receiver.** A broker service is the single reservation authority for all SDRs. Automatic passes, manual jobs, and windows from older recorders live in one table, locked per physical device serial. Booking is transactional, so two requests can never double-book a receiver.
-- **Sensible priorities.** Satellite passes beat manual use, which beats background discovery. A manual job can preempt an automatic pass (and the pass is restored if the job is cancelled), but nothing ever interrupts a recording that's already running.
-- **Decoding and analysis.** Recordings can be sent through SatDump, with the broker's own DSP stage shifting and decimating off-center signals first. Analysis tools produce waterfalls, noise-floor and clipping reports, and side-by-side comparisons of the same pass captured on different receivers.
-- **Google Calendar sync.** Every planned recording appears on a shared calendar, set up from the web page (upload a key, test, turn on). Event IDs are deterministic, so a lost database never creates duplicate events, and passes that drop out of the forecast are flagged rather than left looking healthy.
-- **Notifications.** Bookings, recordings, failures and health changes go into a notification feed (`GET /v1/notifications`). On the original station a separate system, the Starlab Brain, sends urgent ones to a phone and adds a chat drawer to the web page.
+- **Satellite operations.** Builds a rolling 72-hour forecast of weather-satellite and ISS passes, checks each pass against ten readiness checks (receiver present, antenna covers the band, enough disk, no conflicting process holding the dongle, fresh orbital data, and more), and tracks every pass through a state machine: `SCHEDULED → READY → RECORDING → RECORDED → DECODED`, or `FAILED` / `MISSED` with a recorded reason.
+- **One scheduler for every receiver.** A broker service is the single reservation authority for all SDRs. Automatic passes, manual jobs, long-running watches and windows from older recorders live in one table, locked per physical device serial. Booking is transactional, so two requests can never double-book a receiver.
+- **Sensible priorities.** Satellite passes beat manual use, which beats watches and background work. A manual job can preempt an automatic pass (and the pass is restored if the job is cancelled), but nothing ever interrupts a recording that's already running.
+- **Watches.** Long-running listeners that hold a receiver through the broker: Pirate Watch, SSTV Watch, the Bluetooth RF log, and more. Each one can be paused and handed back from its receiver card.
+- **Decoding and analysis.** Recordings go through SatDump and Starlab's own decoders (SSTV, APRS, FM audio), with a DSP stage that shifts and decimates off-center signals first. Analysis tools produce waterfalls, noise-floor and clipping reports, and side-by-side comparisons of the same pass captured on different receivers.
+- **An AI operator.** The Starlab Brain (optional) reads Starlab's live state, runs tools through the same broker API and rules as everything else, and can hand code changes to Claude Code in a separate git worktree, deploying only when you approve.
+- **Google Calendar sync.** Every planned recording appears on a shared calendar, set up from the web page. Event IDs are deterministic, so a lost database never creates duplicate events, and passes that drop out of the forecast are flagged rather than left looking healthy.
+- **Notifications.** An in-app notification feed, plus phone push alerts through a self-hosted ntfy server.
 - **Use it from any browser.** Starlab runs on the box next to the radios; you use it from your laptop or phone, at home or, with Tailscale, from anywhere over HTTPS.
-- **RF signal-path editor.** A drag-and-drop web page models how antennas, filters, amplifiers, the antenna switch, and receivers are actually wired. The scheduler validates jobs against that layout, and every save is versioned.
-
-## The web page
-
-A sidebar on the left groups the pages: **Observe** (Recordings, Scheduler, Archive (soon)), **Hardware** (Receivers, Antennas & chains, Stations (soon)), **Watches** (Pirate Watch, SSTV, Stratolink) and **System** (Settings, Logs). Each tab has its own address, such as `/observe/scheduler/calendar` or `/system/settings/storage`, so you can bookmark it. The page opens on `/hardware/antennas/signal-paths`; old `/rf` links still work.
-
-**System › Logs** shows service logs: Starlab's `starlab*.service` units from the journal, plus the Starlab Brain's units on monkeybrain. It is read-only, with filters, live follow and an **Ask the brain** button on each line.
+- **RF signal-path editor.** A drag-and-drop page models how antennas, filters, amplifiers, the antenna switch and receivers are actually wired. The scheduler validates jobs against that layout, and every save is versioned.
 
 ## Design principles
 
 1. **Fail closed.** If schedule data is missing or stale, background work releases the receivers and readiness reports a warning instead of "ready."
 2. **Never claim what wasn't verified.** A pass is only `RECORDED` with full-size files and ≥ 90% window coverage, and only `DECODED` when a decoder produces real image content. Every state change is logged with its reason, so any missed recording can be explained after the fact.
-3. **Local first.** Everything works with no internet connection. SQLite on local NVMe is the operational store.
+3. **Local first.** Everything works with no internet connection. SQLite on local NVMe is the operational store, and the AI agent runs on your own hardware.
 4. **Hands off what already works.** Existing recorder services are integrated read-only and migrated receiver by receiver (`legacy → shadow → broker`), with a side-by-side shadow comparison before anything is switched over.
-5. **Receive only.** There is no transmit path anywhere in the system.
+5. **Receive only.** There is no transmit path anywhere in the system. Third-party tools that can transmit (BlueWatch's active scans, Ubertooth modes) are patched or configured out.
+6. **Radio content is untrusted.** Anyone with a transmitter can put text on the air. Decoded APRS, SSTV, mesh messages, Bluetooth names, transcripts and OSINT feeds are always handled as data, and any turn with that content in it makes every agent action require approval.
+7. **Sidecars stay in a box.** Third-party apps run pinned to audited versions, on loopback only, with no network or USB access beyond what they need, behind the same sign-in as Starlab.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
     subgraph RF["RF hardware"]
-        A1[QFH / V-dipole<br/>137 MHz] --> R1[RTL-SDR R01]
-        A1b[QFH] --> R4[SDRplay RSP1B]
-        A2[Discone + LNA] --> R2[RTL-SDR R02]
-        SW[8-port antenna switch] --> R5[RTL-SDR R05<br/>+ ADS-B]
+        ANT[Attic antennas<br/>QFH · V-dipole · eggbeaters · discone · ADS-B] --> SW[ESP32 antenna switch]
+        ANT --> RX[SDR receivers<br/>RTL-SDR · SDRplay · Airspy]
+        SW --> RX
+        BT[Bluetooth adapter<br/>+ Ubertooth] 
+        MESH[Meshtastic node]
     end
 
     subgraph OBS["observatory host"]
         B[Broker API<br/>scheduler + leases]
         S[Satops<br/>forecast · readiness · outcomes]
-        P[Processing<br/>DSP · SatDump · analysis]
+        P[Processing<br/>DSP · SatDump · SSTV · APRS]
+        W[Watches<br/>pirate · SSTV · RF log]
         DB[(SQLite)]
-        UI[RF path editor]
+        UI[Web UI<br/>+ brain chat drawer]
+        BW[BlueWatch<br/>sandboxed sidecar]
+        SB[ShadowBroker<br/>loopback containers]
     end
 
-    R1 & R2 & R4 & R5 --> B
-    S --> B
+    subgraph GPU["GPU host"]
+        BR[Starlab Brain<br/>local LLM · tools · audit log]
+        NT[ntfy]
+    end
+
+    RX --> B
+    S & W --> B
     B --> P
-    B & S & P --> DB
+    B & S & P & W --> DB
     UI --> B
+    BT & MESH --> BW
+    W -- RF log --> BW
+    UI --> BW & SB
+    BR <-- Tailscale --> B
+    UI <--> BR
+    BR --> NT
     B --> CAL[Google Calendar]
-    BRAIN[Starlab Brain<br/>phone alerts · chat] <--> B
 ```
 
 | Package | Role |
@@ -88,30 +101,38 @@ flowchart LR
 | `src/aobs/scheduling` | Unified scheduler, capture, DSP, IQ health checks, SatDump processing, analysis, RF layout editor |
 | `src/aobs/coordination` | Broker API, receiver leases, and the guard that clears receivers before passes |
 | `src/aobs/calendar` | Idempotent Google Calendar rendering and sync |
-| `src/aobs/hardware` | RTL-SDR inventory (by serial, never by USB index) and antenna-switch access |
+| `src/aobs/hardware` | Receiver inventory (by serial, never by USB index) and antenna-switch access |
 | `src/aobs/db` | SQLAlchemy Core schema (portable SQLite → PostgreSQL) |
-| `agent/obsagent` | Retired Slack bot (the Starlab Brain chat replaced it); kept for reference |
+| `deploy/bluewatch` | BlueWatch sidecar: systemd sandbox, access gate, health checks |
+| `deploy/shadowbroker` | ShadowBroker containers: pinned images, hardening, `check-world.sh` |
+| `docs/brain` | Starlab Brain design, units, rollback and kill switch |
+
+<!-- TODO: confirm package paths for the brain, BlueWatch integration, ShadowBroker and the Dec 6 addition; agent/obsagent (the old Slack bot) is retired -->
 
 ## Hardware
 
-| Receiver | Hardware | Typical use |
-|---|---|---|
-| OBS-R01 | RTL-SDR (R820T) | METEOR passes on a 137 MHz V-dipole with a SAW-filtered LNA |
-| OBS-R02 | RTL-SDR (R820T) | Wideband work on a discone with an external LNA |
-| OBS-R05 | Nooelec NESDR SMArt v5 | ADS-B aircraft tracking, plus on-demand use through the antenna switch |
-| RSP1B | SDRplay RSP1B | METEOR passes on a Diamond QFH antenna |
+The original station, as of December 2026:
 
-The broker validates every job against each receiver type's real limits (frequency range, legal sample rates, gain steps, bias tee) and rejects anything it can't honor instead of silently adjusting it.
+| Receiver | Hardware | Antenna chain | Use |
+|---|---|---|---|
+| OBS-R01 | RTL-SDR | 1090 MHz attic dipole | ADS-B (aircraft), feeding World Watch |
+| OBS-R07 | RTL-SDR Blog V4 | M2 70 cm eggbeater → Nooelec LaNA WB | ISS and satellites on 70 cm, ISS SSTV |
+| OBS-R08 | Nooelec NESDR SMArt v5 | Discone → LaNA | Pirate Watch (UHF satcom) |
+| OBS-R09 | RTL-SDR Blog V3 | Discone via antenna switch | Bluetooth Watch RF log (rtl_433) |
+| OBS-R10 | Airspy HF+ Discovery | QFH → FM bandstop → 137 MHz preamp | Weather satellites |
+| RSPduo | SDRplay RSPduo | Copper V-dipole → 137 MHz preamp | METEOR-M passes |
+| hci0 / Ubertooth | Onboard Intel Bluetooth 5.3, Ubertooth One | — | Passive Bluetooth Watch |
+| Mesh node | ESP32-S3 Meshtastic board | — | Bluetooth Watch Mesh page |
+
+<!-- TODO: verify this table. Unsure about: where the 2m eggbeater now goes, which receiver runs SSTV Watch on HF, the RX-02 METEOR chain, and whether the RSPduo swap is done -->
+
+Receivers are identified by EEPROM serial, never by USB index. An externally powered hub with per-port power switching (uhubctl) lets Starlab and the brain power-cycle a receiver that drops off USB. Not every receiver needs to be plugged in at once; the broker validates every job against each receiver type's real limits (frequency range, legal sample rates, gain steps, bias tee) and rejects anything it can't honor instead of silently adjusting it.
 
 ## Getting started
 
-**Requirements:** Ubuntu 24.04+, Debian 13 or 64-bit Raspberry Pi OS 13; Python 3.12+ with `python3-venv`. Receivers
-are optional (simulation mode works without any); install `rtl-sdr`, SoapySDR modules or SatDump for the hardware and
-decoding you want.
+**Requirements:** Ubuntu 24.04+, Debian 13 or 64-bit Raspberry Pi OS 13; Python 3.12+ with `python3-venv`. Receivers are optional (simulation mode works without any); install `rtl-sdr`, SoapySDR modules or SatDump for the hardware and decoding you want. The Starlab Brain, BlueWatch and World Watch are optional add-ons.
 
-1. **Recommended: install [Tailscale](https://tailscale.com)** on the Starlab computer and on your laptop or phone
-   (free for personal use). It gives Starlab a private HTTPS address you can open from anywhere, with no router
-   changes:
+1. **Recommended: install [Tailscale](https://tailscale.com)** on the Starlab computer and on your laptop or phone (free for personal use). It gives Starlab a private HTTPS address you can open from anywhere, with no router changes:
 
    ```bash
    curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up
@@ -124,8 +145,7 @@ decoding you want.
    sudo ./install.sh --udev
    ```
 
-   It asks how you'll open the web page (from other computers on your network or over Tailscale, or only on this
-   computer). If Tailscale is running, it also offers the HTTPS address.
+   It asks how you'll open the web page (from other computers on your network or over Tailscale, or only on this computer). If Tailscale is running, it also offers the HTTPS address.
 
 3. **Open a sign-in link on your laptop.** The installer ends with one link per address, for example:
 
@@ -134,9 +154,7 @@ decoding you want.
      home network                    http://starlab.local:8751/rf/login/…
    ```
 
-   The setup wizard opens: name and location, receivers, satellites, scheduling, and optional Google
-   Calendar. Starlab answers only your private networks and Tailscale, and nothing records until you book a
-   recording or enable a rule. For a new link later, run `starlab web-link` on that computer (or over SSH).
+   The setup wizard opens: name and location, receivers, satellites, scheduling, and optional Google Calendar. Starlab answers only your private networks and Tailscale, and nothing records until you book a recording or enable a rule. For a new link later, run `starlab web-link` on that computer (or over SSH).
 
 Full guides:
 
@@ -144,21 +162,22 @@ Full guides:
 |---|---|
 | [Installation](docs/installation.md) | requirements, installer options, upgrading, uninstalling |
 | [Opening Starlab from another computer](docs/remote-access.md) | Tailscale (recommended), home network, signing in, setting up SSH |
-| [Stratolink balloon tracking](docs/stratolink/README.md) | Meshtastic trackers, SenseCAP M2 ground stations, Mission Control |
 | [First-run setup](docs/first-run-setup.md) | the setup wizard step by step, simulation mode |
 | [Receiver configuration](docs/receiver-configuration.md) | adding, identifying and verifying receivers |
 | [Remote receivers](docs/remote-receivers.md) | receivers on other Linux computers over SSH |
 | [Satellite scheduling](docs/satellite-scheduling.md) | passes, manual bookings, automatic rules |
 | [Recordings and archive](docs/ARCHIVE.md) | outcomes, decoding, storage, retention |
+| [Starlab Brain](docs/brain/README.md) | the AI agent: setup, approvals, kill switch, rollback |
+| [Bluetooth Watch](docs/bluewatch/) | BlueWatch sidecar, passive scanning, mesh and RF log |
+| [World Watch](docs/shadowbroker/) | ShadowBroker install, hardening and access |
+| [Stratolink balloon tracking](docs/stratolink/README.md) | Meshtastic trackers, SenseCAP M2 ground stations, Mission Control |
 | [Google Calendar](docs/google-calendar.md) | publishing recordings to a calendar from the web page |
-| [Backup and restore](docs/backup-and-restore.md) | backups, export/import, rolling back an upgrade |
+| [Backup and restore](docs/backup-and-restore.md) | backups, export/import, rolling back an upgrade (`deploy/release-snapshot.sh save · list · restore`) |
 | [Troubleshooting](docs/troubleshooting.md) | error messages and what to do |
 
 ### The original station (developer setup)
 
-This repository grew out of one station, which still runs from a git checkout with `config/observatory.toml` and the
-`aobs` command (see [OPERATIONS](docs/OPERATIONS.md), [RUNBOOK](docs/RUNBOOK.md) and the
-[release checklist](docs/release-checklist.md)):
+This repository grew out of one station, which runs as `starlab.service` from a virtualenv built from a git checkout, with `config/observatory.toml` and the `aobs` command (see [OPERATIONS](docs/OPERATIONS.md), [RUNBOOK](docs/RUNBOOK.md) and the [release checklist](docs/release-checklist.md)):
 
 ```bash
 python3 -m venv --system-site-packages .venv && .venv/bin/pip install -e .
@@ -168,8 +187,7 @@ aobs broker                      # run the broker API
 aobs schedule validate job.json  # dry-run a recording request
 ```
 
-**Retired:** its Slack bot (`agent/`) offered `/radio-*` commands and plain-English questions. The Starlab Brain chat
-replaced it; [COMMANDS](docs/COMMANDS.md) is kept for reference.
+The original Slack bot has been retired in favor of the Starlab Brain's web chat.
 
 ## Documentation
 
@@ -177,8 +195,9 @@ replaced it; [COMMANDS](docs/COMMANDS.md) is kept for reference.
 |---|---|
 | [ARCHITECTURE](docs/ARCHITECTURE.md) | Principles, components, pass state machine, readiness checks |
 | [SCHEDULER](docs/SCHEDULER.md) | Booking rules, priorities, hardware limits, job states, recorder migration |
-| [COMMANDS](docs/COMMANDS.md) | Retired Slack bot command reference (historical) and decoding details |
 | [ARCHIVE](docs/ARCHIVE.md) | Recordings page: outcomes, decoder profiles, storage, transfer and retention |
+| [Pirate Watch](docs/pirate-watch.md) · [SSTV Watch](docs/sstv-watch.md) | The long-running watches |
+| [Starlab Brain](docs/brain/README.md) | Agent architecture, tools, approval gate, untrusted-RF rule |
 | [RF_PATHS](docs/RF_PATHS.md) | The signal-path editor and what a save changes |
 | [DISCOVERY_ENGINE](docs/DISCOVERY_ENGINE.md) | Design for background RF scanning and signal discovery |
 | [OPERATIONS](docs/OPERATIONS.md) · [RUNBOOK](docs/RUNBOOK.md) | Install, recovery, and day-to-day operation |
@@ -187,14 +206,23 @@ replaced it; [COMMANDS](docs/COMMANDS.md) is kept for reference.
 ## Roadmap
 
 - [x] Environment inventory and satellite operations (forecast, readiness, outcomes, calendar)
-- [x] Unified scheduler and broker API (the Slack agent that came with it is retired)
+- [x] Unified scheduler and broker API
 - [x] SatDump decoding, IQ health checks, and RF analysis
 - [x] RF signal-path editor
 - [x] Installer, first-run setup wizard, simulation mode, remote receiver hosts
 - [x] Opening Starlab from any browser: home network, Tailscale HTTPS, sign-in links
+- [x] Pirate Watch, SSTV Watch, ISS audio/APRS/SSTV, Stratolink balloon tracking
+- [x] Starlab Brain: local model, web chat, approval gate, audit log, ntfy alerts
+- [x] Bluetooth Watch (BlueWatch) with mesh and RF log
+- [x] Sidebar UI, notification feed, logs viewer, release snapshots
+- [x] Local ADS-B watch (readsb)
+- [x] Field stations: enrollment, `starlab-node` agent, health and product sync
+- [ ] World Watch: Starlab page, local-vs-public ADS-B cross-check, health alerts
+- [ ] Brain: Claude Code jobs, add-a-receiver and diagnose-a-receiver skills
+- [ ] Field station sessions (hydrogen line, GOES, Inmarsat, S-band hunts) and a NAS-backed capture archive
+- [ ] GhostNet (HF JS8Call) reception
 - [ ] Background RF discovery: scan profiles, adaptive noise floor, signal clustering, novelty scoring
-- [ ] Offloading classification and decoding to a GPU machine over Tailscale
-- [ ] Rotator control and automatic recording for SoapySDR receivers
+- [ ] Rotator control (hamlib) with hard limits and manual arming
 
 ## Tests
 
@@ -203,9 +231,15 @@ replaced it; [COMMANDS](docs/COMMANDS.md) is kept for reference.
 .venv/bin/pytest
 ```
 
-About 530 tests cover the scheduler, broker, forecasting, readiness, DSP, IQ health, calendar sync, the setup wizard,
-integrations and web access. `tests/install/container-test.sh` runs the installer end to end
-in a clean container.
+Over 700 tests cover the scheduler, broker, forecasting, readiness, DSP, IQ health, calendar sync, the setup wizard, the watches, integrations, web access and agent safety (including malicious-RF-content tests). `tests/install/container-test.sh` runs the installer end to end in a clean container.
+
+## Third-party components
+
+Starlab integrates, but does not include, these projects. Each keeps its own license:
+
+- [BlueWatch](https://github.com/PolarPatch/BlueWatch) (MIT): run from a pinned, patched fork
+- [ShadowBroker](https://github.com/BigBodyCobain/Shadowbroker) (AGPL-3.0): run as pinned container images with a hardened derived backend
+- [SatDump](https://github.com/SatDump/SatDump), [rtl_433](https://github.com/merbanan/rtl_433), [Meshtastic](https://meshtastic.org), [Whisper](https://github.com/openai/whisper), [ntfy](https://ntfy.sh)
 
 ## License
 
