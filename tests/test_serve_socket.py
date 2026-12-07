@@ -18,7 +18,7 @@ import pytest
 from aobs.web import access
 from test_rflayout import FakeRunnerHw, env, planner, rf  # noqa: F401 - fixtures
 
-TOMMY = "tommy@takeoffmonkey.com"
+TOMMY = "operator@example.com"
 
 
 class UnixHTTP(http.client.HTTPConnection):

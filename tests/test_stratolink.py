@@ -111,7 +111,7 @@ def s(tmp_path: pathlib.Path) -> cfgmod.Settings:
 def store(s: cfgmod.Settings) -> Store:
     st = Store(s.db_path)
     st.register_tracker("!f661fb94", "Stratolink-01", short_name="SL01", hardware="heltec_v4")
-    st.register_gateway(EUI, name="Observatory", lat=35.48, lon=-80.83, alt_m=230, ip="192.168.4.34")
+    st.register_gateway(EUI, name="Observatory", lat=35.00, lon=-80.00, alt_m=230, ip="192.0.2.34")
     yield st
     st.close()
 
@@ -136,7 +136,7 @@ def test_known_rf_packet_regression():
 def test_matches_reference_meshtastic_library():
     """Where the meshtastic package is installed (the old receiver's venv), its protobufs agree with ours."""
     pb = pytest.importorskip("meshtastic.protobuf.mesh_pb2")
-    raw = frame(SL01, 0x1CF57CED, 3, position(35.4835111, -80.8272358, 227, 1795798872, 14, 3, 14443000))
+    raw = frame(SL01, 0x1CF57CED, 3, position(35.0035111, -80.0072358, 227, 1795798872, 14, 3, 14443000))
     d = mt.decode(raw)
     from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
     plain = Cipher(algorithms.AES(mt.DEFAULT_KEY), modes.CTR(struct.pack("<QII", 0x1CF57CED, SL01, 0))) \
@@ -151,10 +151,10 @@ def test_matches_reference_meshtastic_library():
 
 
 def test_decode_position_telemetry_nodeinfo():
-    p = mt.decode(frame(SL01, 1, 3, position(35.4835111, -80.8272358, 227, 1795798872, 14, 3, 14443000)))
+    p = mt.decode(frame(SL01, 1, 3, position(35.0035111, -80.0072358, 227, 1795798872, 14, 3, 14443000)))
     assert p.port == "POSITION_APP"
     c = p.content
-    assert c["lat"] == pytest.approx(35.4835111) and c["lon"] == pytest.approx(-80.8272358)
+    assert c["lat"] == pytest.approx(35.0035111) and c["lon"] == pytest.approx(-80.0072358)
     assert c["alt_m"] == 227 and c["sats_in_view"] == 14 and c["speed_mps"] == 3
     assert c["heading_deg"] == pytest.approx(144.43) and c["precision_bits"] == 32 and c["pdop"] == 1.41
     t = mt.decode(frame(SL01, 2, 67, device_metrics(87, 3.91)))
@@ -259,7 +259,7 @@ def test_disallowed_source_gets_no_ack(s, store):
     assert sent == [] and rx.counters["rejected_source"] == 1
     assert store.one("SELECT COUNT(*) AS n FROM rx")["n"] == 0
     # a registered gateway's address is accepted even outside allowed_sources
-    rx.handle(push(body={}), ("192.168.4.34", 1700), lambda b, a: sent.append(b))
+    rx.handle(push(body={}), ("192.0.2.34", 1700), lambda b, a: sent.append(b))
     assert sent == [b"\x02\x12\x34\x01"]
 
 
@@ -294,11 +294,11 @@ def test_malformed_rxpk_does_not_stop_anything(s, store):
 
 # ------------------------------------------------------------------ dedup, multi-gateway, privacy
 def test_rebroadcast_and_second_gateway_are_one_packet(s, store):
-    raw = frame(SL01, 0xAA, 3, position(35.50, -80.80, 1200, 1795798872))
+    raw = frame(SL01, 0xAA, 3, position(35.02, -80.03, 1200, 1795798872))
     a = ingest(store, s, raw, T0, rssi=-50, snr=9, tmst=1)
-    b = ingest(store, s, frame(SL01, 0xAA, 3, position(35.50, -80.80, 1200, 1795798872), hop_limit=2, relay=0x61),
+    b = ingest(store, s, frame(SL01, 0xAA, 3, position(35.02, -80.03, 1200, 1795798872), hop_limit=2, relay=0x61),
                T0 + dt.timedelta(seconds=1), rssi=-80, snr=2, tmst=2)
-    store.register_gateway("2CF7F12004B80000", name="Ridge", lat=35.9, lon=-81.2)
+    store.register_gateway("2CF7F12004B80000", name="Ridge", lat=36.0, lon=-81.0)
     c = ingest(store, s, raw, T0 + dt.timedelta(milliseconds=300), eui="2CF7F12004B80000", rssi=-110, snr=-12,
                tmst=99)
     assert not a["duplicate"] and b["duplicate"] and c["duplicate"]
@@ -333,7 +333,7 @@ def test_tracker_registration_from_discovery(s, store):
     ingest(store, s, frame(new, 1, 4, user("Stratolink-02", "SL02")), T0)
     assert any(n["node_id"] == "!12345678" and n["long_name"] == "Stratolink-02" for n in store.nodes())
     store.register_tracker("!12345678", "Stratolink-02", short_name="SL02")
-    r = ingest(store, s, frame(new, 2, 3, position(35.6, -80.9, 300, 1795798900)), T0 + dt.timedelta(seconds=60))
+    r = ingest(store, s, frame(new, 2, 3, position(35.12, -80.07, 300, 1795798900)), T0 + dt.timedelta(seconds=60))
     assert r["is_tracker"] and r["position"]["valid"] == 1
 
 
@@ -362,16 +362,16 @@ def test_flight_track_stats_and_exports(s, store):
     with pytest.raises(ValueError):
         store.create_flight("x", 0x01020304)
     for i in range(10):
-        lat, alt = 35.48 + i * 0.002, 230 + i * 150
+        lat, alt = 35.00 + i * 0.002, 230 + i * 150
         t = dt.datetime.now(UTC) + dt.timedelta(seconds=30 * i)
-        ingest(store, s, frame(SL01, 100 + i, 3, position(lat, -80.83, alt, int(t.timestamp()), speed=5)), t,
+        ingest(store, s, frame(SL01, 100 + i, 3, position(lat, -80.00, alt, int(t.timestamp()), speed=5)), t,
                tmst=100 + i)
     ingest(store, s, frame(SL01, 200, 67, device_metrics(76, 3.87)), t, tmst=300)
     ingest(store, s, frame(SL01, 201, 3, position(0.0, 0.0, 0, int(t.timestamp()))), t, tmst=301)
     tv = views.track_view(store, s, SL01, store.flight(f["id"]), None, None)
     st = tv["stats"]
     assert st["fixes"] == 10 and st["max_alt_m"] == 230 + 9 * 150
-    assert st["distance_m"] == pytest.approx(geo.distance_m(35.48, -80.83, 35.498, -80.83), rel=1e-6)
+    assert st["distance_m"] == pytest.approx(geo.distance_m(35.00, -80.00, 35.018, -80.00), rel=1e-6)
     assert st["ascent_rate_mps"] == pytest.approx(5.0, rel=0.01)
     assert len(tv["rejected"]) == 1 and tv["rejected"][0]["reject_reason"].startswith("0,0")
     status = views.status(store, s, {"state": "listening"})
@@ -402,9 +402,9 @@ def test_contact_states():
 
 def test_preflight_separates_verified_from_manual(s, store):
     f = store.create_flight("Preflight", SL01, "ground_test", start=True)
-    store.gateway_seen(EUI, "192.168.4.34", "PULL_DATA", dt.datetime.now(UTC), True)
+    store.gateway_seen(EUI, "192.0.2.34", "PULL_DATA", dt.datetime.now(UTC), True)
     now = dt.datetime.now(UTC)
-    ingest(store, s, frame(SL01, 1, 3, position(35.48, -80.83, 230, int(now.timestamp()))), now, tmst=1)
+    ingest(store, s, frame(SL01, 1, 3, position(35.00, -80.00, 230, int(now.timestamp()))), now, tmst=1)
     ingest(store, s, frame(SL01, 2, 67, device_metrics(100, 4.1)), now, tmst=2)
     pf = views.preflight(store, s, store.flight(f["id"]))
     by = {c["item"]: c for c in pf["checks"]}
@@ -420,8 +420,8 @@ def test_preflight_separates_verified_from_manual(s, store):
 def test_import_is_idempotent(s, store, tmp_path):
     log = tmp_path / "packets.jsonl"
     lines = []
-    for i, raw in enumerate([KNOWN, frame(SL01, 0xBEEF, 3, position(35.4835, -80.8272, 227, 1795798872)),
-                             frame(SL01, 0xBEEF, 3, position(35.4835, -80.8272, 227, 1795798872), hop_limit=2)]):
+    for i, raw in enumerate([KNOWN, frame(SL01, 0xBEEF, 3, position(35.0035, -80.0072, 227, 1795798872)),
+                             frame(SL01, 0xBEEF, 3, position(35.0035, -80.0072, 227, 1795798872), hop_limit=2)]):
         lines.append(json.dumps({"timestamp": f"2026-11-27T11:59:{30 + i:02d}.000000", "gateway": EUI,
                                  "packet": {k: v for k, v in rxpk(raw, tmst=1000 + i).items() if k != "data"} |
                                  {"data": base64.b64encode(raw).decode()}, "hex": raw.hex()}))
@@ -486,7 +486,7 @@ def test_control_api_over_http(s, store):
         assert call("/profiles/ground-test", {"profile": bad})[0] == 400
         assert call("/trackers/!f661fb94/key", {"channel": "Balloons", "psk": "AQ=="})[0] == 200
         assert (os.stat(s.keys_file).st_mode & 0o777) == 0o600
-        assert call("/gateways", {"eui": "2CF7F12004B90000", "name": "Ridge", "lat": 35.9, "lon": -81.2})[0] == 200
+        assert call("/gateways", {"eui": "2CF7F12004B90000", "name": "Ridge", "lat": 36.0, "lon": -81.0})[0] == 200
         assert call("/nope")[0] == 404
     finally:
         server.stop()
@@ -512,8 +512,8 @@ def test_settings_refuse_unsafe_binds():
         cfgmod.Settings(udp_host="0.0.0.0").validate()
     with pytest.raises(ValueError):
         cfgmod.Settings(allowed_sources=["0.0.0.0/0"]).validate()
-    st = cfgmod.Settings(allowed_sources=["100.64.0.0/10", "192.168.4.34"])
-    assert st.source_allowed("100.64.49.1") and st.source_allowed("192.168.4.34") and not st.source_allowed("8.8.8.8")
+    st = cfgmod.Settings(allowed_sources=["100.64.0.0/10", "192.0.2.34"])
+    assert st.source_allowed("100.64.49.1") and st.source_allowed("192.0.2.34") and not st.source_allowed("8.8.8.8")
 
 
 # ------------------------------------------------------------------ profiles
@@ -606,10 +606,10 @@ class FakeGateway:
 
 def test_gateway_deploy_against_fake(s, store, monkeypatch):
     fake = FakeGateway()
-    gw = gwprov.Gateway("192.168.4.77", runner=fake)
+    gw = gwprov.Gateway("192.0.2.77", runner=fake)
     info = gw.inspect()
     assert info["compatible"] and info["eui"] == "2CF7F12004C10000"          # its own MAC, never a copy
-    r = gwprov.deploy(gw, s, store, "Ridge", 35.9, -81.2, 400, log=lambda m: None)
+    r = gwprov.deploy(gw, s, store, "Ridge", 36.0, -81.0, 400, log=lambda m: None)
     cfg = json.loads(fake.files["/root/stratolink.json"])
     gc = cfg["gateway_conf"]
     assert gc["gateway_ID"] == "2CF7F12004C10000" and gc["server_address"] == "127.0.0.1"
@@ -622,13 +622,13 @@ def test_gateway_deploy_against_fake(s, store, monkeypatch):
     assert "for s in lora_pkt_fwd station" in joined and "/etc/init.d/$s stop" in joined and "/etc/init.d/$s disable" in joined and "stratolink enable" in joined
     assert joined.index("tar czf") < joined.index("/etc/init.d/stratolink enable")     # backup first
     g = store.gateway("2CF7F12004C10000")
-    assert g["registered"] and g["name"] == "Ridge" and g["ip"] == "192.168.4.77"
+    assert g["registered"] and g["name"] == "Ridge" and g["ip"] == "192.0.2.77"
     assert r["backup"].startswith("/root/stratolink-backup-")
     # the receiver now accepts it, verify sees its keepalive and a packet
     rx = Receiver(s, store)
     since = dt.datetime.now(UTC) - dt.timedelta(seconds=1)
-    rx.handle(b"\x02\x00\x01\x02" + bytes.fromhex("2CF7F12004C10000"), ("192.168.4.77", 1700), lambda b, a: None)
-    rx.handle(push(eui="2CF7F12004C10000", body={"rxpk": [rxpk(KNOWN, tmst=77)]}), ("192.168.4.77", 1700),
+    rx.handle(b"\x02\x00\x01\x02" + bytes.fromhex("2CF7F12004C10000"), ("192.0.2.77", 1700), lambda b, a: None)
+    rx.handle(push(eui="2CF7F12004C10000", body={"rxpk": [rxpk(KNOWN, tmst=77)]}), ("192.0.2.77", 1700),
               lambda b, a: None)
     out = gwprov.verify(store, "2CF7F12004C10000", since, 5, 5, log=lambda m: None, sleep=lambda t: None)
     assert out["rf"]["status"] == "decoded"
@@ -636,7 +636,7 @@ def test_gateway_deploy_against_fake(s, store, monkeypatch):
 
 def test_gateway_refuses_unsupported_hardware(s, store):
     for fake in (FakeGateway(board="seeed,other"), FakeGateway(modem="EU868")):
-        gw = gwprov.Gateway("192.168.4.78", runner=fake)
+        gw = gwprov.Gateway("192.0.2.78", runner=fake)
         with pytest.raises(gwprov.GatewayError):
             gwprov.deploy(gw, s, store, "X", 1, 1, None, log=lambda m: None)
         with pytest.raises(gwprov.GatewayError):
@@ -653,7 +653,7 @@ def test_gateway_flash_checks_and_confirmation(s, tmp_path):
         "title": "t", "hardware": {"board_name": "sensecap,wm7628n"},
         "files": [{"path": "images/fw-squashfs-sysupgrade.bin", "sha256": firmware.sha256(img), "kind": "image"}]}))
     fake = FakeGateway()
-    gw = gwprov.Gateway("192.168.4.79", runner=fake)
+    gw = gwprov.Gateway("192.0.2.79", runner=fake)
     with pytest.raises(gwprov.GatewayError, match="not confirmed"):
         gwprov.flash(gw, s, "r1", confirm=lambda q: "yes", log=lambda m: None)
     assert not any("sysupgrade -n" in c for c in fake.commands)
@@ -674,10 +674,10 @@ def test_gateway_password_never_from_environment(monkeypatch):
 def test_template_strip_and_render():
     cfg = gwprov.json_loose("""{ "SX130x_conf": {"radio_0": {"freq": 906875000, "tx_enable": true},
         "chan_Lora_std": {"enable": true, "radio": 0, "if": 0, "bandwidth": 250000, "spread_factor": 11}},
-        /* comment */ "gateway_conf": {"gateway_ID": "2CF7F12004B70000", "server_address": "192.168.4.66"} }""")
+        /* comment */ "gateway_conf": {"gateway_ID": "2CF7F12004B70000", "server_address": "192.0.2.66"} }""")
     t = gwprov.strip_device(cfg)
     assert "gateway_ID" not in t["gateway_conf"] and "server_address" not in t["gateway_conf"]
-    out = gwprov.render(t, "AABBCCDDEEFF0000", "192.168.4.66", 1700)
+    out = gwprov.render(t, "AABBCCDDEEFF0000", "192.0.2.66", 1700)
     assert out["SX130x_conf"]["radio_0"]["tx_enable"] is False and out["gateway_conf"]["gateway_ID"] == "AABBCCDDEEFF0000"
 
 

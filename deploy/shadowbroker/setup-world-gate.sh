@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # World Watch S2: the view-only login gate in front of the map, for Tailscale Serve https:8446.
 #
-#   sudo deploy/shadowbroker/setup-world-gate.sh [--dry-run]   install or update the gate, start it, check it
+#   sudo deploy/shadowbroker/setup-world-gate.sh [--allow-login L]... [--dry-run]   install or update the gate
 #   sudo deploy/shadowbroker/setup-world-gate.sh --remove      stop and remove the gate (Serve: tailscale serve --https=8446 off)
 #
 # Needs the installed Starlab to have aobs.worldwatch (upgrade-from-head.sh --ref feature/shadowbroker) and World
 # Watch running (setup-world.sh). Installs /etc/starlab/world-gate.toml (root:starlab 640; the logins come from
-# the BlueWatch gate's list if there is one, else tommy@takeoffmonkey.com) and starlab-world-gate.service.
+# --allow-login, else the installed world-gate.toml, else the BlueWatch gate's list; with none of those it stops)
+# and starlab-world-gate.service.
 # Never touches Tailscale: it prints the Serve command for Tommy to run.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -15,7 +16,7 @@ LOGINS=/etc/starlab/world-gate.toml
 BW_LOGINS=/etc/starlab/bluewatch-gate.toml
 SOCK=/run/starlab-world-gate/gate.sock
 PY=/opt/starlab/venv/bin/python
-MODE=install DRY_RUN=0
+MODE=install DRY_RUN=0 logins=()
 say() { printf '%s\n' "$*"; }
 ok() { printf '  ok    %s\n' "$*"; }
 act() { printf '  ->    %s\n' "$*"; }
@@ -25,6 +26,8 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run|-n) DRY_RUN=1; shift ;;
     --remove) MODE=remove; shift ;;
+    --allow-login) [[ "${2:-}" =~ ^[^[:space:]\"]+@[^[:space:]\"]+$ ]] || die "--allow-login needs a login like you@example.com"
+                   logins+=("$2"); shift 2 ;;
     -h|--help) sed -n '2,/^set -e/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown argument $1 (--help)" ;;
   esac
@@ -41,10 +44,11 @@ fi
   || die "the installed Starlab has no World Watch gate yet: sudo $HERE/../upgrade-from-head.sh --ref feature/shadowbroker"
 systemctl is-active -q starlab-shadowbroker.service || die "World Watch isn't running: sudo $HERE/setup-world.sh"
 
-logins=()
-if [ -f "$LOGINS" ]; then mapfile -t logins < <(grep -oE '"[^"]+@[^"]+"' "$LOGINS" | tr -d '"')
-elif [ -f "$BW_LOGINS" ]; then mapfile -t logins < <(grep -oE '"[^"]+@[^"]+"' "$BW_LOGINS" | tr -d '"'); fi
-[ "${#logins[@]}" -gt 0 ] || logins=(tommy@takeoffmonkey.com)
+from() { [ -r "$1" ] && { grep -oE '"[^"]+@[^"]+"' "$1" || true; } | tr -d '"' || true; }
+[ "${#logins[@]}" -gt 0 ] || mapfile -t logins < <(from "$LOGINS")
+[ "${#logins[@]}" -gt 0 ] || mapfile -t logins < <(from "$BW_LOGINS")
+[ "${#logins[@]}" -gt 0 ] || die "no tailnet login for the gate: neither $LOGINS nor $BW_LOGINS lists one.
+    Run it again with --allow-login you@example.com (repeatable); later runs reuse $LOGINS."
 content="# Tailnet logins allowed through World Watch's view-only gate (https:8446). Installed by setup-world-gate.sh.
 allowed_logins = [$(printf '"%s", ' "${logins[@]}" | sed 's/, $//')]"
 if [ "$DRY_RUN" = 1 ]; then act "(dry run) write $LOGINS: ${logins[*]}"

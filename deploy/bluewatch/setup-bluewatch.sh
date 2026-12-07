@@ -29,7 +29,7 @@
 #   8. Node connection > Meshtastic = /dev/starlab-meshnode (through BlueWatch's API with the key)
 #
 # --allow-login L  tailnet login allowed through the :8445 gate (repeatable; default: the logins already in
-#                  /etc/starlab/bluewatch-gate.toml, else tommy@takeoffmonkey.com)
+#                  /etc/starlab/bluewatch-gate.toml; the first install needs it, there is no default)
 # Then run check-bluewatch.sh for the full proof (sandbox, reachability, btmon).
 #
 # --commit SHA     fork commit to install (default: branch starlab of ~tommy/forks/bluewatch.git)
@@ -56,6 +56,16 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ "$DRY_RUN" = 1 ] || [ "$(id -u)" = 0 ] || die "run it with sudo (or --dry-run)"
+# The gate's logins: --allow-login, else the ones already installed. Checked before anything changes.
+if [ "$MODE" = install ] && [ ${#LOGINS[@]} = 0 ]; then
+  mapfile -t LOGINS < <(gate_logins "$GATE_LOGINS")
+  if [ ${#LOGINS[@]} = 0 ] && [ "$DRY_RUN" = 1 ] && [ "$(id -u)" != 0 ]; then
+    warn "dry run as $(id -un): cannot read $GATE_LOGINS; without sudo the gate's logins are not checked"
+  else
+    [ ${#LOGINS[@]} -gt 0 ] || die "no tailnet login for the :8445 gate: $GATE_LOGINS is missing or lists none.
+    Run it again with --allow-login you@example.com (repeatable); later runs reuse $GATE_LOGINS."
+  fi
+fi
 
 restart_bluetooth() {   # restart_bluetooth REASON: quiet-gated, with a before/after snapshot
   if [ "$FORCE_BT" != 1 ] && ! quiet_window 15 >/dev/null; then
@@ -265,15 +275,11 @@ else warn "BlueWatch's metrics don't report passive monitors (127.0.0.1:9199): i
 if /opt/starlab/venv/bin/python -c 'import aobs.bluetoothwatch.gate, aobs.web.bluetoothwatch_api' 2>/dev/null; then
   ensure_dir "$(dirname "$GROUP_DROPIN")" 755 root:root
   put_file "$GROUP_DROPIN" 644 root:root < "$HERE/systemd/starlab-bluewatch-group.conf"
-  if [ ${#LOGINS[@]} = 0 ]; then
-    if [ -f "$GATE_LOGINS" ]; then mapfile -t LOGINS < <(grep -oE '"[^"]+@[^"]+"' "$GATE_LOGINS" | tr -d '"')
-    else LOGINS=("$DEFAULT_LOGIN"); fi
-  fi
-  [ ${#LOGINS[@]} -gt 0 ] || die "no tailnet login for the gate (--allow-login you@example.com)"
-  { echo "# Tailnet logins (Tailscale-User-Login) allowed through the Bluetooth watch gate, https:8445."
+  if [ ${#LOGINS[@]} = 0 ]; then act "(dry run) keep $GATE_LOGINS as it is"   # only a dry run without sudo gets here
+  else { echo "# Tailnet logins (Tailscale-User-Login) allowed through the Bluetooth watch gate, https:8445."
     echo "# Written by deploy/bluewatch/setup-bluewatch.sh; change it with --allow-login."
     printf 'allowed_logins = [%s]\n' "$(printf '"%s", ' "${LOGINS[@]}" | sed 's/, $//')"; } \
-    | put_file "$GATE_LOGINS" 640 root:starlab
+    | put_file "$GATE_LOGINS" 640 root:starlab; fi
   gbefore=$(sha256sum "$GATE_UNIT" 2>/dev/null; sha256sum "$GATE_LOGINS")
   put_file "$GATE_UNIT" 644 root:root < "$HERE/systemd/starlab-bluewatch-gate.service"
   systemctl daemon-reload

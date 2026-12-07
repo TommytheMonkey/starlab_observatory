@@ -27,9 +27,9 @@ from test_rflayout import env, http, planner, rf  # noqa: F401
 
 SRC = pathlib.Path(__file__).resolve().parents[1] / "src" / "aobs"
 BRAIN_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFybhqTxsDwr7z7RwLvcruFb36yV1iXs92ldj1LO9Ckp brain@monkeybrain->stations"
-PEERS = [{"hostname": "comet-1", "dns": "comet-1.tail3eac32.ts.net", "os": "linux", "ips": ["100.127.141.72", "fd7a::1"], "online": True},
-         {"hostname": "macbook2026", "dns": "macbook2026.tail3eac32.ts.net", "os": "macOS", "ips": ["100.101.39.18"], "online": True},
-         {"hostname": "kphone", "dns": "kphone.tail3eac32.ts.net", "os": "iOS", "ips": ["100.1.1.1"], "online": True}]
+PEERS = [{"hostname": "comet-1", "dns": "comet-1.example-tailnet.ts.net", "os": "linux", "ips": ["100.100.100.4", "fd7a::1"], "online": True},
+         {"hostname": "macbook2026", "dns": "macbook2026.example-tailnet.ts.net", "os": "macOS", "ips": ["100.100.100.5"], "online": True},
+         {"hostname": "kphone", "dns": "kphone.example-tailnet.ts.net", "os": "iOS", "ips": ["100.1.1.1"], "online": True}]
 T0 = dt.datetime(2026, 12, 1, 15, 0, tzinfo=dt.timezone.utc)
 
 
@@ -78,7 +78,7 @@ class FakeNode:
 def st(tmp_path: pathlib.Path):
     engine = make_engine(f"sqlite:///{tmp_path / 'db.sqlite3'}")
     init_db(engine)
-    cfg = {"brain_key": BRAIN_KEY, "brain_from": "100.100.105.88"}
+    cfg = {"brain_key": BRAIN_KEY, "brain_from": "100.100.100.2"}
     notes: list[tuple[str, str, dict[str, Any]]] = []
     node = FakeNode()
     clock = Clock()
@@ -105,8 +105,8 @@ def test_add_looks_the_machine_up_on_the_tailnet(st: Stations) -> None:
         st.add("kphone", "", "owner")
     with pytest.raises(StationError, match="Tailscale name"):
         st.add("bad host; rm -rf /", "", "owner")
-    a = st.add("comet-1.tail3eac32.ts.net", "Comet (H-line)", "owner")
-    assert a["station"]["kind"] == "linux" and a["station"]["state"] == "pending" and a["station"]["tailscale_ip"] == "100.127.141.72"
+    a = st.add("comet-1.example-tailnet.ts.net", "Comet (H-line)", "owner")
+    assert a["station"]["kind"] == "linux" and a["station"]["state"] == "pending" and a["station"]["tailscale_ip"] == "100.100.100.4"
     assert a["station"]["id"] == "comet-1" and a["station"]["name"] == "Comet (H-line)"
     assert st.add("macbook2026", "", "owner")["station"]["kind"] == "mac"
     with pytest.raises(StationError, match="already a station"):
@@ -122,7 +122,7 @@ def test_the_code_works_once_and_expires(st: Stations, tmp_path: pathlib.Path) -
     with st.engine.connect() as conn:                                     # only a hash is stored
         assert code not in json.dumps([dict(r) for r in conn.execute(__import__("sqlalchemy").text("SELECT * FROM stations")).mappings()], default=str)
     got = st.enroll(code)
-    assert got["station_id"] == "comet-1" and got["brain_key"] == BRAIN_KEY and got["brain_from"] == "100.100.105.88"
+    assert got["station_id"] == "comet-1" and got["brain_key"] == BRAIN_KEY and got["brain_from"] == "100.100.100.2"
     tok = tmp_path / "secrets" / "stations" / "comet-1.token"
     assert tok.read_text().strip() == got["token"] and oct(tok.stat().st_mode & 0o777) == "0o600"
     assert oct((tmp_path / "secrets" / "stations").stat().st_mode & 0o777) == "0o700"
@@ -147,8 +147,8 @@ def test_a_mac_never_gets_sudo_for_the_brain(st: Stations) -> None:
 
 
 def test_install_command(st: Stations) -> None:
-    assert sapi.command("https://observatory.tail3eac32.ts.net", "abc_DEF-123", "linux") == (
-        "curl -fsSL https://observatory.tail3eac32.ts.net/node/install.sh | sudo sh -s -- https://observatory.tail3eac32.ts.net abc_DEF-123")
+    assert sapi.command("https://observatory.example-tailnet.ts.net", "abc_DEF-123", "linux") == (
+        "curl -fsSL https://observatory.example-tailnet.ts.net/node/install.sh | sudo sh -s -- https://observatory.example-tailnet.ts.net abc_DEF-123")
     assert "| sh -s --" in sapi.command("https://o", "c", "mac") and "sudo" not in sapi.command("https://o", "c", "mac")
     subprocess.run(["sh", "-n"], input=sapi.INSTALL_SH, text=True, check=True)
 
@@ -259,10 +259,10 @@ def test_node_products_hold_and_confirm(node, monkeypatch, tmp_path: pathlib.Pat
 
 def test_node_never_binds_outside_the_tailnet_and_checks_the_brain_key() -> None:
     ag = load_agent()
-    line = ag.key_line(BRAIN_KEY, "100.100.105.88")
-    assert line.startswith('from="100.100.105.88",no-agent-forwarding,no-port-forwarding,no-X11-forwarding,no-user-rc ssh-ed25519 ')
+    line = ag.key_line(BRAIN_KEY, "100.100.100.2")
+    assert line.startswith('from="100.100.100.2",no-agent-forwarding,no-port-forwarding,no-X11-forwarding,no-user-rc ssh-ed25519 ')
     with pytest.raises(SystemExit):
-        ag.key_line("ssh-rsa AAAA evil", "100.100.105.88")
+        ag.key_line("ssh-rsa AAAA evil", "100.100.100.2")
     with pytest.raises(ValueError):
         ag.key_line(BRAIN_KEY, "0.0.0.0; rm")
     assert "0.0.0.0" not in (SRC / "node" / "agent.py").read_text().split("def run(")[1].split("def _get_json")[0].replace(
@@ -275,7 +275,7 @@ def test_node_authorized_keys_replaces_its_own_line_only(tmp_path: pathlib.Path)
     ak.parent.mkdir()
     ak.write_text("ssh-ed25519 AAAAother tommy@laptop\n")
     for _ in range(2):
-        ag.add_authorized_key(ak, ag.key_line(BRAIN_KEY, "100.100.105.88"), None)
+        ag.add_authorized_key(ak, ag.key_line(BRAIN_KEY, "100.100.100.2"), None)
     lines = ak.read_text().splitlines()
     assert lines[0] == "ssh-ed25519 AAAAother tommy@laptop" and len(lines) == 2 and oct(ak.stat().st_mode & 0o777) == "0o600"
 
@@ -300,15 +300,15 @@ def test_sdr_detection_from_sysfs(monkeypatch, tmp_path: pathlib.Path) -> None:
 
 # ---- the HTTP routes
 def test_http_enrollment_round_trip(http, env, monkeypatch) -> None:
-    env.cfg.raw["stations"] = {"brain_key": BRAIN_KEY, "brain_from": "100.100.105.88", "poll": False,
-                               "starlab_url": "https://observatory.tail3eac32.ts.net"}
+    env.cfg.raw["stations"] = {"brain_key": BRAIN_KEY, "brain_from": "100.100.100.2", "poll": False,
+                               "starlab_url": "https://observatory.example-tailnet.ts.net"}
     import aobs.stations.service as svc
     monkeypatch.setattr(svc, "tailnet_peers", lambda: PEERS)
     code, body, _ = http("/v1/stations", "POST", {"hostname": "comet-1"})
     assert code == 401                                                     # not signed in
     auth = {"Authorization": "Bearer t"}
     code, body, _ = http("/v1/stations", "POST", {"hostname": "comet-1"}, auth)
-    assert code == 200 and body["command"].startswith("curl -fsSL https://observatory.tail3eac32.ts.net/node/install.sh | sudo sh -s -- ")
+    assert code == 200 and body["command"].startswith("curl -fsSL https://observatory.example-tailnet.ts.net/node/install.sh | sudo sh -s -- ")
     c = body["command"].split()[-1]
     code, script, _ = http("/node/install.sh")
     assert code == 200 and "agent.py" in script

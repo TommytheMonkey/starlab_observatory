@@ -294,8 +294,8 @@ pre.cmd { background: var(--console); color: var(--console-ink); border-radius: 
         <pre class="cmd">cd ~/starlab-dev &amp;&amp; .venv/bin/python -m aobs.stratolink gateway trust &lt;gateway-ip&gt;</pre></div>
       <div class="step"><h3>3. Check it</h3><pre class="cmd">.venv/bin/python -m aobs.stratolink gateway inspect &lt;gateway-ip&gt;</pre></div>
       <div class="step"><h3>4. Deploy the radio config and service, name and place it</h3>
-        <pre class="cmd">.venv/bin/python -m aobs.stratolink gateway deploy &lt;gateway-ip&gt; --name "Ridge" --lat 35.90 --lon -81.20 --alt 400 --dry-run
-.venv/bin/python -m aobs.stratolink gateway deploy &lt;gateway-ip&gt; --name "Ridge" --lat 35.90 --lon -81.20 --alt 400</pre>
+        <pre class="cmd">.venv/bin/python -m aobs.stratolink gateway deploy &lt;gateway-ip&gt; --name "Ridge" --lat 36.00 --lon -81.00 --alt 400 --dry-run
+.venv/bin/python -m aobs.stratolink gateway deploy &lt;gateway-ip&gt; --name "Ridge" --lat 36.00 --lon -81.00 --alt 400</pre>
         <p>It backs up the gateway, writes <code>/root/stratolink.json</code> with the gateway's own EUI, installs the procd service, disables the stock LoRaWAN services, starts, registers the station, waits for its keepalive and then for an RF packet: send a test message from a tracker. Rollback: <code>gateway rollback &lt;ip&gt;</code>.</p></div>
     </div>
   </div>
@@ -381,7 +381,7 @@ function towerIcon(online) {
 }
 function initMap() {
   if (S.map || !window.L) return;
-  S.map = L.map("map", {zoomControl: true, worldCopyJump: true}).setView([35.48, -80.83], 9);
+  S.map = L.map("map", {zoomControl: true, worldCopyJump: true}).setView([35.00, -80.00], 9);
   const base = {
     "Map": L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 19, attribution: "© OpenStreetMap contributors"}),
     "Terrain": L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", {maxZoom: 17, subdomains: "abc", attribution: "© OpenStreetMap contributors, SRTM | © OpenTopoMap (CC-BY-SA)"}),

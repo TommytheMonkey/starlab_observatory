@@ -17,7 +17,7 @@ import uvicorn
 from aobs.worldwatch import gate
 
 KEY = b"w" * 32
-ME = "tommy@takeoffmonkey.com"
+ME = "operator@example.com"
 
 
 def signer(purpose, exp):

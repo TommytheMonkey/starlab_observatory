@@ -11,8 +11,8 @@ The template for new stations comes from the gateway that is known to work. Capt
 and GPS reference fields and keeps only the radio settings.
 
 ```bash
-sl gateway trust 192.168.4.34      # ssh asks for its root password once; installs ~/.ssh/stratolink_gateway_ed25519
-sl gateway capture 192.168.4.34    # -> /data/archive/stratolink/gateway-config/reference.template.json
+sl gateway trust 192.0.2.34      # ssh asks for its root password once; installs ~/.ssh/stratolink_gateway_ed25519
+sl gateway capture 192.0.2.34    # -> /data/archive/stratolink/gateway-config/reference.template.json
 ```
 
 Until a capture exists, the built-in `deploy/stratolink/gateway/stratolink.template.json` is used (built from the
@@ -26,8 +26,8 @@ Download the image from Starlab (Ground stations → Add a ground station) and f
 ## 2. Trust, inspect
 
 ```bash
-sl gateway trust 192.168.4.77
-sl gateway inspect 192.168.4.77
+sl gateway trust 192.0.2.77
+sl gateway inspect 192.0.2.77
 ```
 
 `inspect` is read-only. It reports the board name, region, OpenWrt version, eth0 MAC and derived EUI, the
@@ -37,8 +37,8 @@ sl gateway inspect 192.168.4.77
 ## 3. Deploy
 
 ```bash
-sl gateway deploy 192.168.4.77 --name "Ridge" --lat 35.9012 --lon -81.2034 --alt 412 --dry-run
-sl gateway deploy 192.168.4.77 --name "Ridge" --lat 35.9012 --lon -81.2034 --alt 412
+sl gateway deploy 192.0.2.77 --name "Ridge" --lat 36.0012 --lon -81.0034 --alt 412 --dry-run
+sl gateway deploy 192.0.2.77 --name "Ridge" --lat 36.0012 --lon -81.0034 --alt 412
 ```
 
 The dry run prints the exact config and plan. The real run:
@@ -56,7 +56,7 @@ The dry run prints the exact config and plan. The real run:
 8. waits for its PULL_DATA keepalive, then for a CRC-valid RF packet: **send a test message from a tracker** (or any
    Meshtastic radio on LongFast). It prints the packet with RSSI and SNR.
 
-A station elsewhere (not on 192.168.4.x) reaches the observatory over a VPN: deploy with `--server <the
+A station elsewhere (not on 192.0.2.x) reaches the observatory over a VPN: deploy with `--server <the
 observatory's VPN address>`, set `udp_host` to listen there, and add the VPN range to `allowed_sources`. Never
 forward UDP 1700 from the internet.
 
@@ -65,17 +65,17 @@ forward UDP 1700 from the internet.
 `sl gateway verify <EUI> --timeout 600` repeats the check at any time. Stations show on Ground stations with status,
 temperature, acknowledgement rate, packet counts and coverage, and on the map.
 
-## The existing Observatory gateway (192.168.4.34)
+## The existing Observatory gateway (192.0.2.34)
 
 It was started by hand (`cd /usr/bin/lora && ./lora_pkt_fwd -c /root/stratolink.json`), so it does not survive a
 reboot. To make it persistent, **after reviewing the plan**:
 
 ```bash
-sl gateway trust 192.168.4.34
-sl gateway inspect 192.168.4.34
-sl gateway capture 192.168.4.34
-sl gateway deploy 192.168.4.34 --name Observatory --lat <exact> --lon <exact> --alt <m> --dry-run   # review
-sl gateway deploy 192.168.4.34 --name Observatory --lat <exact> --lon <exact> --alt <m>
+sl gateway trust 192.0.2.34
+sl gateway inspect 192.0.2.34
+sl gateway capture 192.0.2.34
+sl gateway deploy 192.0.2.34 --name Observatory --lat <exact> --lon <exact> --alt <m> --dry-run   # review
+sl gateway deploy 192.0.2.34 --name Observatory --lat <exact> --lon <exact> --alt <m>
 ```
 
 The rendered config is the captured one with the same EUI and server, plus `tx_enable: false` (receive-only) and
@@ -85,7 +85,7 @@ keepalive comes back (`sl gateway verify 2CF7F12004B70000`).
 ## Rollback
 
 ```bash
-sl gateway rollback 192.168.4.77      # stop + disable stratolink, enable + start the stock lora_pkt_fwd
+sl gateway rollback 192.0.2.77      # stop + disable stratolink, enable + start the stock lora_pkt_fwd
 ```
 
 or on the gateway: `/etc/init.d/stratolink stop; /etc/init.d/stratolink disable; /etc/init.d/lora_pkt_fwd enable;

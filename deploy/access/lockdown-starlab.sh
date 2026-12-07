@@ -7,7 +7,8 @@
 #
 # Apply:
 #   1. /etc/starlab/starlab.toml: [broker] host = "127.0.0.1" (no more LAN, docker bridge or tailnet-IP answers),
-#      [broker] serve_socket = "/run/starlab/serve.sock", [web] allowed_logins = the --login list (default Tommy's).
+#      [broker] serve_socket = "/run/starlab/serve.sock", [web] allowed_logins = the --login list (default: the
+#      logins already there, else the BlueWatch gate's; it stops if there are none).
 #      Backed up first; the installed Starlab must load the result.
 #   2. starlab.service drop-in serve-socket.conf (RuntimeDirectory /run/starlab, 0700).
 #   3. Before restarting: watches 8751 for ~70 s and stops if another computer still uses it directly (the brain
@@ -39,8 +40,12 @@ while [ $# -gt 0 ]; do
     *) die "unknown argument $1 (--help)" ;;
   esac
 done
-[ ${#LOGINS[@]} -gt 0 ] || LOGINS=("$DEFAULT_LOGIN")
 [ "$(id -u)" = 0 ] || die "run it with sudo (it reads $CONF, which only root and starlab can)"
+[ ${#LOGINS[@]} -gt 0 ] || mapfile -t LOGINS < <("$PY" -I -c 'import sys, tomllib
+print("\n".join(tomllib.load(open(sys.argv[1], "rb")).get("web", {}).get("allowed_logins", [])))' "$CONF" 2>/dev/null || true)
+[ ${#LOGINS[@]} -gt 0 ] || mapfile -t LOGINS < <(gate_logins "$GATE_LOGINS")
+[ ${#LOGINS[@]} -gt 0 ] || die "no tailnet login: $CONF has no [web] allowed_logins and $GATE_LOGINS lists none.
+    Run it again with --login you@example.com (repeatable)."
 export DRY_RUN
 
 listeners_8751() { ss -Hltn 'sport = :8751' | awk '{print $4}' | sort -u; }

@@ -172,7 +172,11 @@ devices_section || fail "devices section ended early"
 # ---------------------------------------------------------------- 4. network
 code=$(in_unit curl -s -o /dev/null -m 5 -w '%{http_code}' http://127.0.0.1:8755/ || true)
 [[ "$code" =~ ^[23] ]] && pass "inside the unit: 127.0.0.1:8755 reachable ($code)" || fail "inside the unit: 127.0.0.1:8755 gave '$code'"
-for target in https://1.1.1.1/ https://ntfy.sh/ https://api.macvendors.com/ http://192.168.4.1/ http://100.100.105.88:8443/; do
+load_site_env
+LAN_ROUTER=${LAN_ROUTER:-$(ip route show default 2>/dev/null | awk '{print $3; exit}')}
+[ -n "${BRAIN_ADDR:-}" ] || say "no BRAIN_ADDR in $SITE_ENV: the brain's address is not probed"
+for target in https://1.1.1.1/ https://ntfy.sh/ https://api.macvendors.com/ ${LAN_ROUTER:+http://$LAN_ROUTER/} \
+              ${BRAIN_ADDR:+http://$BRAIN_ADDR:8443/}; do
   outside=$(curl -s -o /dev/null -m 5 -w '%{http_code}' -k "$target" || true)
   inside=$(in_unit curl -s -o /dev/null -m 5 -w '%{http_code}' -k "$target" 2>/dev/null || true)
   if [ "$inside" = 000 ] || [ -z "$inside" ]; then pass "inside the unit: $target blocked (outside: $outside)"

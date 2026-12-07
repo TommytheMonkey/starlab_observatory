@@ -24,7 +24,7 @@ def stack(tmp_path):
                         keys_file=str(tmp_path / "k.toml"), import_paths=[], firmware_dir=str(tmp_path / "fw"))
     store = Store(s.db_path)
     store.register_tracker("!f661fb94", "Stratolink-01")
-    store.register_gateway(EUI, name="Observatory", lat=35.48, lon=-80.83)
+    store.register_gateway(EUI, name="Observatory", lat=35.00, lon=-80.00)
     ingest(store, s, KNOWN, dt.datetime.now(UTC))
     daemon = ControlServer(API(s, store, lambda: {"state": "listening"}), TOKEN, "127.0.0.1", 0)
     daemon.start()

@@ -134,10 +134,13 @@ def test_gate_listens_on_a_private_unix_socket_and_forwards_to_8755_only():
     assert GATE["RuntimeDirectory"] == ["starlab-bluewatch-gate"] and GATE["RuntimeDirectoryMode"] == ["0700"]
 
 
-def test_only_tommys_tailnet_login_by_default():
+def test_no_built_in_tailnet_login():
+    """The gate's logins come from --allow-login or the installed gate TOML; setup stops without either."""
     lib = (D / "lib.sh").read_text()
-    assert re.search(r"^DEFAULT_LOGIN=tommy@takeoffmonkey\.com\b", lib, re.M)
+    assert "DEFAULT_LOGIN" not in lib and not re.search(r"^[^#]*@[a-z0-9-]+\.[a-z]+", lib, re.M)
     setup = (D / "setup-bluewatch.sh").read_text()
+    assert "DEFAULT_LOGIN" not in setup and 'gate_logins "$GATE_LOGINS"' in setup
+    assert 'die "no tailnet login for the :8445 gate' in setup
     assert 'put_file "$GATE_LOGINS" 640 root:starlab' in setup
     assert "unix:$GATE_SOCK" in setup and "127.0.0.1:8756" not in setup
     check = (D / "check-bluewatch.sh").read_text()

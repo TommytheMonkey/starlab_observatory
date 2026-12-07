@@ -107,7 +107,7 @@ def iss_pass():
     """An overhead ISS pass predicted from the shipped sample elements, for a station near Charlotte."""
     els = predict.parse_tle(predict.SAMPLE_TLE.read_text(), "sample")
     e = els[ISS]
-    passes = predict.predict_passes(els, [ISS], 35.48, -80.83, 230, e.epoch, 36, min_elevation_deg=45)
+    passes = predict.predict_passes(els, [ISS], 35.00, -80.00, 230, e.epoch, 36, min_elevation_deg=45)
     assert passes, "no high ISS pass in the sample elements' first 36 hours"
     return e, passes[0]
 
@@ -116,7 +116,7 @@ def test_the_doppler_curve_of_a_pass(iss_pass):
     e, p = iss_pass
     rec = fmaudio.elements_record(e)
     aos = dt.datetime.fromisoformat(p["aos"])
-    t, d = fmaudio.doppler_curve(rec, 35.48, -80.83, 230, aos, p["duration_s"], 437_825_000)
+    t, d = fmaudio.doppler_curve(rec, 35.00, -80.00, 230, aos, p["duration_s"], 437_825_000)
     assert len(t) == len(d) and t[0] == 0 and t[1] == 1 and t[-1] >= p["duration_s"]   # every second of the pass
     assert 9_000 < d[0] < 11_200 and -11_200 < d[-1] < -9_000           # about ±10 kHz at 437 MHz, as heard on air
     assert np.all(np.diff(d) < 0)                                     # always falling over a pass
@@ -126,7 +126,7 @@ def test_the_doppler_curve_of_a_pass(iss_pass):
     # the same as an independent calculation: minus the time derivative of the station-satellite distance
     from skyfield.api import load, wgs84
     ts = load.timescale(builtin=True)
-    sat, obs = e.satellite(ts), wgs84.latlon(35.48, -80.83, elevation_m=230)
+    sat, obs = e.satellite(ts), wgs84.latlon(35.00, -80.00, elevation_m=230)
     for s in (30.0, tca, p["duration_s"] - 30.0):
         r = [(sat - obs).at(ts.from_datetime(aos + dt.timedelta(seconds=s + h))).distance().m for h in (-0.5, 0.5)]
         expect = -(r[1] - r[0]) / 299_792_458 * 437_825_000
@@ -268,12 +268,12 @@ def test_the_plan_uses_the_booked_downlinks_and_tracks_doppler(iss_pass):
                                                {"hz": 437_825_000, "id": "aprs-437", "mode": "APRS (FM)"}]}},
            "record_start": "2026-11-24T18:08:16+00:00"}
     first = {"path": RECORDING, "format": "cu8", "sample_rate_hz": 2_048_000, "center_frequency_hz": 437_294_000}
-    r = fmaudio.plan(rec, first, {}, ISS, e, (35.48, -80.83, 230.0), [436_000_000])
+    r = fmaudio.plan(rec, first, {}, ISS, e, (35.00, -80.00, 230.0), [436_000_000])
     assert [(t["frequency_hz"], t["source"]) for t in r["tracks"]] == [(437_550_000, "target"), (437_800_000, "known"),
                                                                        (437_825_000, "known")]  # 436.000 is out of band
     assert r["doppler"]["enabled"] and r["doppler"]["start"] == "2026-11-24T18:08:16+00:00"
     assert r["doppler"]["elements"]["norad"] == ISS
-    assert not fmaudio.plan(rec, first, {"doppler": False}, ISS, e, (35.48, -80.83, 230.0), [])["doppler"]["enabled"]
+    assert not fmaudio.plan(rec, first, {"doppler": False}, ISS, e, (35.00, -80.00, 230.0), [])["doppler"]["enabled"]
     nowhere = fmaudio.plan(rec, first, {}, ISS, e, None, [])["doppler"]
     assert not nowhere["enabled"] and "station location" in nowhere["why"]
     with pytest.raises(ValueError, match="Doppler tracking is not possible"):
@@ -305,7 +305,7 @@ def test_an_fm_pass_gets_listenable_audio_after_recording(env, tmp_path, monkeyp
     from aobs.scheduling.archive import outcome
     from aobs.scheduling.catalog import Catalog
     from test_rule_scheduler import save
-    save(env.s, "observatory", latitude=35.48, longitude=-80.83, elevation_m=230)
+    save(env.s, "observatory", latitude=35.00, longitude=-80.00, elevation_m=230)
     src = tmp_path / "src.cu8"
     synth(src, 12.0, [(2.0, 5.0)], (0, 0))
     form = {"name": "ISS audio", "norad": ISS, "receiver_id": "OBS-R02", "start": (NOW + dt.timedelta(minutes=60)).isoformat(),

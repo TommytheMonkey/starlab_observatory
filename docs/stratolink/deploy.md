@@ -6,7 +6,7 @@ Starlab's services are installed with sudo (see `docs/OPERATIONS.md`); these ste
 
 `~/.config/starlab/stratolink.toml` (from `deploy/stratolink/stratolink.example.toml`). Set the **exact** position
 of the observatory's gateway antenna (`lat`, `lon`, `alt_m`): every distance, bearing and elevation is measured from
-it. The example's 35.48, -80.83 is only accurate to about 1 km.
+it. The example's 35.00, -80.00 is a placeholder.
 
 ## 2. Code
 
@@ -36,7 +36,7 @@ ss -ulpn | grep 1700                       # shows the manual python3 receiver.p
 # stop it: Ctrl-C in its terminal (or kill <its pid>)
 sudo systemctl start starlab-stratolink
 ss -ulpn | grep 1700                       # now the Stratolink python process
-journalctl -u starlab-stratolink -n 20      # "import ... packets.jsonl", "listening for Semtech UDP on 192.168.4.66:1700"
+journalctl -u starlab-stratolink -n 20      # "import ... packets.jsonl", "listening for Semtech UDP on 192.0.2.66:1700"
 cd ~/starlab-dev && .venv/bin/python -m aobs.stratolink status
 ```
 

@@ -14,7 +14,7 @@ Offline mode runs the same planning (fmaudio.plan) and DSP (fmaudio.run) on one 
 without the database, into --out. The station location comes from --lat/--lon (the database holds it otherwise);
 without them there is no Doppler tracking:
 
-  python scripts/backfill_audio.py --offline RAW.cu8 --out ~/.cache/audio --lat 35.48 --lon -80.83
+  python scripts/backfill_audio.py --offline RAW.cu8 --out ~/.cache/audio --lat 35.00 --lon -80.00
 """
 
 from __future__ import annotations

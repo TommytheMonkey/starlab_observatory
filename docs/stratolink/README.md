@@ -23,7 +23,7 @@ flowchart LR
     T2[Tracker SL0n] -.-> G1 & G2
     G1[SenseCAP M2<br/>Observatory<br/>lora_pkt_fwd, procd] -- Semtech UDP :1700<br/>PUSH_DATA / PULL_DATA --> D
     G2[SenseCAP M2<br/>remote site] -. UDP over LAN/VPN .-> D
-    subgraph OBS[observatory 192.168.4.66]
+    subgraph OBS[observatory 192.0.2.66]
       D[starlab-stratolink<br/>python -m aobs.stratolink run<br/>receiver + decoder + store] --> DB[(stratolink.sqlite3<br/>/data/archive/stratolink)]
       D -- 127.0.0.1:8754<br/>bearer token --> B[starlab.service<br/>/stratolink page + proxy]
     end

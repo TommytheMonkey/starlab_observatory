@@ -8,7 +8,9 @@
 #
 # Refuses to start unless:
 #   - tommy has at least one key in ~tommy/.ssh/authorized_keys;
-#   - the emergency hop works with keys alone: tommy@monkeybrain -> observatory-lan (192.168.4.66), BatchMode;
+#   - /etc/starlab/access.env names the emergency hop, the brain's address and the addresses to check
+#     (deploy/access/access.example.env);
+#   - the emergency hop works with keys alone: EMERGENCY_HOP -> observatory-lan (this computer's LAN address), BatchMode;
 #   - every address tommy logged in from with a password in the last 30 days has logged in with a key since
 #     (otherwise that device would be locked out; --force skips only this check);
 #   - the brain's account (starlab-agent) is already key-only.
@@ -23,8 +25,9 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 
 DROPIN=/etc/ssh/sshd_config.d/01-starlab-keys-only.conf
 TIMER=starlab-ssh-keys-rollback
-MB=tommy@100.100.105.88
-MB_KEY=/home/tommy/.ssh/id_ed25519_monkeybrain
+load_site_env
+MB=${EMERGENCY_HOP:-}
+MB_KEY=${EMERGENCY_HOP_KEY:-/home/tommy/.ssh/id_ed25519_monkeybrain}
 WINDOW=10 MODE=apply DRY_RUN=0 FORCE=0
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -63,11 +66,13 @@ case "$MODE" in
 esac
 
 # ------------------------------------------------------------------ checks before anything changes
+[ -n "$MB" ] && [ -n "${BRAIN_ADDR:-}" ] && [ -n "${PASSWORD_CHECK_ADDRS:-}" ] \
+  || die "set EMERGENCY_HOP, BRAIN_ADDR and PASSWORD_CHECK_ADDRS in $SITE_ENV first (example: $HERE/access.example.env)"
 fail=0
 n=$(grep -cE '^[^#]*(ssh-|ecdsa-|sk-)' /home/tommy/.ssh/authorized_keys 2>/dev/null || true)
 [ "${n:-0}" -gt 0 ] && ok "tommy has $n key(s) in authorized_keys" || { warn "tommy has no key in authorized_keys"; fail=1; }
 awk '!/^#/ && NF {print "        " $NF}' /home/tommy/.ssh/authorized_keys
-hop && ok "emergency hop works with keys only (monkeybrain -> observatory-lan)" || { warn "emergency hop failed (tommy@monkeybrain -> observatory-lan, BatchMode)"; fail=1; }
+hop && ok "emergency hop works with keys only ($MB -> observatory-lan)" || { warn "emergency hop failed ($MB -> observatory-lan, BatchMode)"; fail=1; }
 
 # password logins in the last 30 days, per address, and whether a key login from there came after the last one
 mapfile -t locked < <(journalctl -q -u ssh --since "-30 days" -o short-unix --no-pager 2>/dev/null | awk '
@@ -81,7 +86,7 @@ done
 [ ${#locked[@]} = 0 ] && ok "every device that used a password in 30 days has used a key since"
 [ ${#locked[@]} -gt 0 ] && [ "$FORCE" = 0 ] && fail=1
 
-sshd -T -C user=starlab-agent,host=monkeybrain,addr=100.100.105.88 2>/dev/null | grep -qx 'authenticationmethods publickey' \
+sshd -T -C user=starlab-agent,host=brain,addr=$BRAIN_ADDR 2>/dev/null | grep -qx 'authenticationmethods publickey' \
   && ok "the brain's account (starlab-agent) is already key-only" || { warn "starlab-agent is not key-only"; fail=1; }
 say "sshd offers tommy now: $(offered)"
 [ $fail = 0 ] || die "not turning passwords off (see above)"
@@ -102,7 +107,7 @@ act "reload sshd (open sessions stay)"; systemctl reload ssh; sleep 1
 
 bad=0
 [ "$(offered)" = publickey ] && ok "sshd now offers tommy: publickey only" || { warn "sshd still offers: $(offered)"; bad=1; }
-for addr in 192.168.4.49 100.116.17.105; do
+for addr in $PASSWORD_CHECK_ADDRS; do
   sshd -T -C "user=tommy,host=x,addr=$addr" | grep -qx 'passwordauthentication no' || { warn "sshd -T: passwords still on for $addr"; bad=1; }
 done
 hop && ok "emergency hop still works" || { warn "emergency hop failed after the change"; bad=1; }

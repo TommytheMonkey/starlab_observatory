@@ -29,9 +29,10 @@ class Settings:
 
     # Semtech UDP. Bound to the observatory's LAN address only (never 0.0.0.0), and datagrams are accepted only from
     # allowed_sources (addresses or CIDR blocks: each ground station's address, or the VPN range remote ones use).
-    udp_host: str = "192.168.4.66"
+    # Both are this station's own, so neither has a default: stratolink.toml must set them.
+    udp_host: str = ""
     udp_port: int = 1700
-    allowed_sources: list = field(default_factory=lambda: ["192.168.4.34"])
+    allowed_sources: list = field(default_factory=list)
     rebind_retry_s: float = 10.0
 
     # Ground stations known at first start (more are added with `gateway register` or from the page). Location is
@@ -96,7 +97,10 @@ class Settings:
         return any(a in n for n in self.networks())
 
     def validate(self) -> None:
-        if self.udp_host in ("0.0.0.0", "::", ""):
+        if not self.udp_host:
+            raise ValueError("udp_host: set it in stratolink.toml to this computer's LAN address (the one the "
+                             "ground stations send to)")
+        if self.udp_host in ("0.0.0.0", "::"):
             raise ValueError("udp_host must be the observatory's LAN address, not every interface")
         if not 1 <= int(self.udp_port) <= 65535:
             raise ValueError("udp_port must be 1-65535")

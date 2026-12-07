@@ -74,7 +74,12 @@ MESHNODE_REPLUG_UNIT=/etc/systemd/system/starlab-meshnode-replug.service
 GATE_SECRET=/etc/bluewatch/gate.secret  # the login gate's transmit key (root 0600; both units get it as a credential)
 GATE_LOGINS=/etc/starlab/bluewatch-gate.toml
 GATE_SOCK=/run/starlab-bluewatch-gate/gate.sock
-DEFAULT_LOGIN=tommy@takeoffmonkey.com      # the only tailnet login allowed through the :8445 gate (Tommy, 2026-12-03)
+# This station's own addresses (emergency hop, brain, LAN), kept out of the repo: see deploy/access/access.example.env
+SITE_ENV=/etc/starlab/access.env
+load_site_env() { if [ -r "$SITE_ENV" ]; then . "$SITE_ENV"; fi; }
+# Tailnet logins for the gates come from --allow-login/--login or the gate TOML already installed: no built-in default.
+# gate_logins FILE: the logins listed in FILE, one per line (nothing if it is missing or unreadable)
+gate_logins() { [ -r "$1" ] && { grep -oE '"[^"]+@[^"]+"' "$1" || true; } | tr -d '"' || true; }
 
 forkgit() { git -c safe.directory="$FORK" -C "$FORK" "$@"; }
 

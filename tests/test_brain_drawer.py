@@ -17,7 +17,7 @@ from fastapi.responses import HTMLResponse  # noqa: E402
 
 from aobs.web import brain_drawer as bd  # noqa: E402
 
-ORIGIN = "https://monkeybrain.tail3eac32.ts.net:8444"
+ORIGIN = "https://monkeybrain.example-tailnet.ts.net:8444"
 
 
 def cfg(brain: dict[str, Any] | None) -> Any:

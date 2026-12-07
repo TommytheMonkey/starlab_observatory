@@ -35,7 +35,7 @@ url = "https://monkeybrain.example.ts.net:8444"
 """
 
 LOCK = {"broker.host": "127.0.0.1", "broker.serve_socket": "/run/starlab/serve.sock",
-        "web.allowed_logins": ["tommy@takeoffmonkey.com"]}
+        "web.allowed_logins": ["operator@example.com"]}
 
 
 def test_lockdown_edit_touches_only_its_keys():
@@ -43,7 +43,7 @@ def test_lockdown_edit_touches_only_its_keys():
     c = tomllib.loads(out)
     assert c["broker"]["host"] == "127.0.0.1" and c["site"]["host"] == "observatory"
     assert c["broker"]["serve_socket"] == "/run/starlab/serve.sock"
-    assert c["web"] == {"allowed_logins": ["tommy@takeoffmonkey.com"]}
+    assert c["web"] == {"allowed_logins": ["operator@example.com"]}
     assert c["broker"]["receivers"] == ["OBS-R05", "OBS-R08"] and c["brain"]["url"].endswith(":8444")
     assert "# the site's name, not the listen address" in out and out.startswith("# Starlab\n")
     # the new key sits in [broker], before [brain]
@@ -54,7 +54,7 @@ def test_lockdown_edit_touches_only_its_keys():
 def test_existing_web_section_and_multiline_value_are_replaced():
     text = LIVE_LIKE + '\n[web]\nallowed_logins = [\n  "old@example.com",\n]\ntheme = "dark"\n'
     c = tomllib.loads(toml_set.apply(text, LOCK))
-    assert c["web"] == {"allowed_logins": ["tommy@takeoffmonkey.com"], "theme": "dark"}
+    assert c["web"] == {"allowed_logins": ["operator@example.com"], "theme": "dark"}
 
 
 def test_cli_writes_to_stdout_only(tmp_path):

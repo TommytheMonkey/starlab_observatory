@@ -25,8 +25,8 @@ def test_public_and_unknown_clients_are_refused(ip):
 
 
 def test_custom_networks_any_and_bad_entries():
-    r = AccessRules(["192.168.4.0/24"])
-    assert r.allows("192.168.4.20") and not r.allows("192.168.5.20") and r.allows("127.0.0.1")   # loopback always
+    r = AccessRules(["192.168.1.0/24"])
+    assert r.allows("192.168.1.20") and not r.allows("192.168.5.20") and r.allows("127.0.0.1")   # loopback always
     assert r.private_only and AccessRules().private_only
     assert AccessRules("any").allows("8.8.8.8") and not AccessRules("any").private_only
     assert not AccessRules(["203.0.113.0/24"]).private_only

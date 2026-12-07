@@ -18,7 +18,7 @@ import uvicorn
 from aobs.bluetoothwatch import gate
 
 KEY = b"k" * 32
-ME = "tommy@takeoffmonkey.com"
+ME = "operator@example.com"
 LOGINS = (ME,)
 SECRET = "g" * 48
 
@@ -154,7 +154,7 @@ def test_origin_matches_the_served_host():
     assert gate.origin_ok(R({"origin": "https://h:8445"}), "https://h:8445")
     assert not gate.origin_ok(R({"origin": "https://h:8445", "host": "h:8445"}), "https://other:8445")
     # behind Serve's unix: proxy Host is not the public name: the browser's own same-origin marker counts
-    assert gate.origin_ok(R({"host": "localhost", "origin": "https://observatory.tail3eac32.ts.net:8445",
+    assert gate.origin_ok(R({"host": "localhost", "origin": "https://observatory.example-tailnet.ts.net:8445",
                              "sec-fetch-site": "same-origin"}), None)
     assert not gate.origin_ok(R({**served, "origin": "https://observatory.tail1234.ts.net:8445",
                                  "sec-fetch-site": "cross-site"}), None)
@@ -184,7 +184,7 @@ def test_bluewatch_down_is_a_clear_503():
 
 
 def test_upstream_must_be_local_http():
-    for bad in ("https://127.0.0.1:8755", "http://192.168.4.66:8755", "http://example.com"):
+    for bad in ("https://127.0.0.1:8755", "http://192.0.2.66:8755", "http://example.com"):
         with pytest.raises(ValueError):
             gate.build_app(signer, LOGINS, bad)
 
@@ -210,8 +210,8 @@ def test_gate_refuses_to_start_without_logins(tmp_path):
     assert gate.load_logins(str(f)) == (ME,)
 
 
-@pytest.mark.parametrize("login", ["leah@takeoffmonkey.com", "rakesh02@takeoff-monkey.com", "", None,
-                                   "TOMMY@takeoffmonkey.com", ME + " ", "tagged-devices"])
+@pytest.mark.parametrize("login", ["someone-else@example.com", "operator@example.org", "", None,
+                                   "OPERATOR@example.com", ME + " ", "tagged-devices"])
 def test_other_tailnet_users_are_refused_even_with_a_starlab_session(stack, login):
     if login == ME + " ":        # surrounding space is trimmed: still me
         assert call(stack, "/", headers={"Cookie": cookie()}, login=login)[0] == 200
