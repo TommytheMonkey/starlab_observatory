@@ -6,7 +6,7 @@ It runs on a single Linux box with RTL-SDR, SDRplay and Airspy receivers, a few 
 
 > **Status:** beta (recommended version 0.9.0b1). Installable on Ubuntu, Debian and Raspberry Pi OS with one installer, a first-run setup wizard, and a simulation mode for trying it without any receiver. What is and isn't tested: **[release readiness](docs/release-readiness.md)**.
 >
-> Featured on [Hackster](https://www.hackster.io/tommy-lather/starlab-observatory-6b2d6f) and Hackaday (Nov 2026). <!-- TODO: add the Hackaday article URL -->
+> Featured on [Hackaday](https://hackaday.com/2026/11/18/remarkable-observatory-receives-orbital-radio/) and [Hackster](https://www.hackster.io/tommy-lather/starlab-observatory-6b2d6f) (Nov 2026).
 
 ---
 
