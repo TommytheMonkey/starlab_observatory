@@ -14,7 +14,7 @@ import time
 import pytest
 from fastapi import FastAPI
 
-from aobs.subghz import cc1111, config, control, daemon, detect, store
+from aobs.subghz import bands, cc1111, config, control, daemon, detect, explain, store
 from aobs.web import subghz_proxy
 from test_piratewatch_proxy import _call, _serve, ui_auth
 
@@ -437,11 +437,35 @@ def test_proxy(stack):
     assert code == 404 and body["installed"] is False
 
 
+def test_explanations_through_the_api_and_proxy(stack, monkeypatch):
+    call, s, w, srv, sec, unit = stack
+    seen = []
+    monkeypatch.setattr(explain, "decode", lambda b: seen.append(b["id"]) or {"tool": "rtl_433", "ran": True,
+                                                                               "decodes": [], "error": None})
+    for k in range(40):
+        w.store.put_spectrum(T0 + dt.timedelta(minutes=k), 0, 391.5e6, 150e3, 4, [-95, -70, -95, -95], [-96] * 4)
+    code, body, _ = call("/v1/subghz/peaks?from=2026-12-07T11:00:00Z&to=2026-12-07T13:00:00Z", headers=COOKIE)
+    assert code == 200 and len(body["peaks"]) == 1 and body["peaks"][0]["freq_hz"] == 391.65e6
+    assert body["peaks"][0]["busy_share"] == 1.0 and body["peaks"][0]["kind"] == "constant"
+    assert any(a["name"] == "433.92 MHz ISM" for a in call("/v1/subghz/bands", headers=COOKIE)[1]["allocations"])
+    code, body, _ = call("/v1/subghz/bursts?from=2026-12-07T11:00:00Z&to=2026-12-07T13:00:00Z", headers=COOKIE)
+    bid = body["bursts"][0]["id"]
+    assert body["bursts"][0]["explain"]["band"]["name"] == "433.92 MHz ISM"
+    assert call(f"/v1/subghz/bursts/{bid}", headers=COOKIE)[1]["explain"]["read_bytes"] == 29
+    for _ in range(2):                                          # the second answer comes from the cache
+        code, body, _ = call(f"/v1/subghz/bursts/{bid}/decode", headers=COOKIE)
+        assert code == 200 and body["ran"] is True and body["id"] == bid
+    assert seen == [bid]
+    assert call("/v1/subghz/bursts/999/decode", headers=COOKIE)[0] == 404
+    assert call(f"/v1/subghz/bursts/{bid}/decodex", headers=COOKIE)[0] == 404
+
+
 def test_page_sidebar_and_deploy():
     page = (ROOT / "src/aobs/web/subghz.html").read_text()
     paths = set(re.findall(r"/v1/subghz(?:/[a-z]+)?", page))
     assert paths <= {"/v1/subghz", "/v1/subghz/mode", "/v1/subghz/listen", "/v1/subghz/summary", "/v1/subghz/spectrum",
-                     "/v1/subghz/bursts"}
+                     "/v1/subghz/bursts", "/v1/subghz/peaks", "/v1/subghz/bands"}
+    assert "What am I looking at?" in page and "/decode`" in page
     shell = (ROOT / "src/aobs/web/shell.js").read_text()
     assert 'key: "watches/subghz"' in shell and 'probe("/v1/subghz")' in shell
     assert "subghz_proxy.register(app, ui_auth, api_token" in (ROOT / "src/aobs/coordination/api.py").read_text()
@@ -453,3 +477,87 @@ def test_page_sidebar_and_deploy():
     conf = tomllib.loads((ROOT / "deploy/subghz/subghz.toml").read_text())["subghz"]
     config.Settings(**conf).validate()
     assert "pyusb" in (ROOT / "pyproject.toml").read_text()
+
+
+# ------------------------------------------------------------------ plain English: bands, peaks, bursts, rtl_433
+def test_allocations_narrowest_first():
+    assert bands.allocations(433.92e6)[0]["name"] == "433.92 MHz ISM"
+    assert [a["name"] for a in bands.allocations(433.92e6)][1] == "70 cm ham"
+    assert bands.allocations(908.42e6)[0]["name"] == "Z-Wave 908.42"
+    assert "key fobs" in bands.allocations(315e6)[0]["use"]
+    assert bands.allocations(370e6) == []
+    assert bands.on_clock_harmonic(312.0e6, 100e3) and bands.on_clock_harmonic(420.03e6, 150e3)
+    assert not bands.on_clock_harmonic(816.13e6, 300e3) and not bands.on_clock_harmonic(315e6, 100e3)
+
+
+def spectrum_minutes(n_minutes, lo=300.5e6, step=100e3, n=200, extra=lambda k, levels: None):
+    rows = []
+    for k in range(n_minutes):
+        peak = [-95.0] * n
+        extra(k, peak)
+        rows.append({"seg": 0, "lo_hz": lo, "step_hz": step, "n": n, "peak": peak, "mean": [-96.0] * n})
+    return rows
+
+
+def test_find_peaks_labels_spurs_constants_and_devices():
+    def extra(k, peak):
+        peak[115] = -70.0                       # 312.0 MHz, every minute: on a 12 MHz multiple
+        peak[50] = -72.0                        # 305.5 MHz, every minute
+        if k % 5 == 0:
+            peak[145] = -60.0                   # 315.0 MHz, a fifth of the minutes
+        for b in range(170, 190):
+            peak[b] = -80.0                     # 317.5-319.4 MHz, a wide hump, every minute
+    got = {round(p["freq_hz"] / 1e6, 2): p for p in bands.find_peaks(spectrum_minutes(60, extra=extra))}
+    assert got[312.0]["kind"] == "spur" and "spur" in got[312.0]["label"]
+    assert got[305.5]["kind"] == "constant" and got[305.5]["label"].startswith("Always there")
+    assert got[315.0]["kind"] == "sometimes" and got[315.0]["busy_share"] == 0.2
+    assert got[315.0]["label"].startswith("Probably car key fobs") and got[315.0]["over_floor_db"] == 36.0
+    hump = [p for p in got.values() if 317.5 <= p["freq_hz"] / 1e6 <= 319.4]
+    assert len(hump) == 1 and hump[0]["kind"] == "constant" and "broadband" in hump[0]["label"]
+    assert len(got) == 4
+    assert bands.find_peaks(spectrum_minutes(60)) == []
+    few = bands.find_peaks(spectrum_minutes(10, extra=lambda k, p: p.__setitem__(50, -60.0)))
+    assert few[0]["kind"] != "constant"                       # 10 minutes are too few to call it "always"
+
+
+def test_describe_a_burst():
+    b = {"freq_hz": 433.92e6, "modulation": "ook", "baud": 4795.07, "handups": 3, "ones": 0.93,
+         "shape": {"pulses": 3, "high_us": [834, 2920, 33368], "gap_us": [209], "sample_us": 209}}
+    x = explain.describe(b)
+    assert x["headline"] == "Unknown, 3 pulses" and x["band"]["name"] == "433.92 MHz ISM"
+    assert x["pulses"] == "most common on-times 834 µs, 2.9 ms, 33.4 ms; gaps 209 µs"
+    assert any("93 %" in n for n in x["notes"]) and any("209 µs" in n for n in x["notes"])
+    assert any("3 reads of 48 ms" in n for n in x["notes"]) and x["read_bytes"] == 29
+    fsk = explain.describe({**b, "modulation": "2fsk", "baud": 38400, "shape": None, "ones": 0.5, "freq_hz": 915e6})
+    assert fsk["headline"] == "Unknown, 2FSK signal" and fsk["band"]["name"] == "Utility meters"
+    assert explain.read_bytes(38400) == 240 and explain.read_bytes(600) == 16
+
+
+def test_pulse_data_for_rtl_433():
+    text = explain.pulse_data("0f0f00", 1e6 / 200, 433.92e6)      # 200 µs a sample
+    assert text.splitlines() == [";pulse data", ";version 1", ";timescale 1us", ";freq1 433920000",
+                                 "800 800", "800 1600", ";end"]
+    assert explain.pulse_data("0f0f", 1e6 / 200, 433.92e6).splitlines()[-2] == "800 10000"
+    assert explain.pulse_data("0000", 4800, 433.92e6) is None
+
+
+def test_decode_runs_rtl_433_on_a_file(tmp_path):
+    fake = tmp_path / "rtl_433"
+    fake.write_text("""#!/bin/sh
+# args: -F json -r FILE
+head -1 "$4" | grep -q '^;pulse data' || exit 3
+echo 'rtl_433 banner'
+echo '{"time": "x", "model": "Acurite-606TX", "id": 23, "channel": 1, "temperature_C": 17.2, "mic": "CHECKSUM"}'
+""")
+    fake.chmod(0o755)
+    b = {"modulation": "ook", "bits": "0f0f00", "baud": 5000.0, "freq_hz": 433.92e6}
+    r = explain.decode(b, binary=str(fake))
+    assert r["ran"] and r["error"] is None and len(r["decodes"]) == 1
+    d = r["decodes"][0]
+    assert d["key"] == "Acurite-606TX:23:1" and d["fields"]["temperature_C"] == 17.2 and "time" not in d["fields"]
+    assert explain.decode(b, binary=str(tmp_path / "missing"))["error"].startswith("rtl_433 is not installed")
+    assert "OOK" in explain.decode({**b, "modulation": "2fsk"}, binary=str(fake))["error"]
+    assert explain.decode({**b, "bits": "00"}, binary=str(fake))["error"] == "No pulses to decode."
+    fake.write_text("#!/bin/sh\necho 'usb_open error' >&2\nexit 1\n")
+    assert explain.decode(b, binary=str(fake))["error"] == "usb_open error"
+    assert explain.device_key({"model": "SCMplus", "id": 5}) == "SCMplus:5"

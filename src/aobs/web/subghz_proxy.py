@@ -4,7 +4,7 @@ endpoint (127.0.0.1:8763) takes the broker token, added here; only the paths bel
 
   GET  /watches/subghz, /watches/subghz/<tab>          the page
   GET  /v1/subghz                                      status (404 until installed: the sidebar shows it only then)
-  GET  /v1/subghz/{spectrum,summary,bursts,bursts/<id>}
+  GET  /v1/subghz/{spectrum,summary,peaks,bands,bursts,bursts/<id>,bursts/<id>/decode}
   POST /v1/subghz/mode, /v1/subghz/listen
 
 Receive only: there is no transmit path here or in the watch. [subghz] url in the Starlab config overrides where the
@@ -31,7 +31,7 @@ PAGE = pathlib.Path(__file__).resolve().parent / "subghz.html"
 UNIT = pathlib.Path("/etc/systemd/system/starlab-subghz.service")
 DOWN = ("The Sub-GHz watch is not answering at {url}. It may be stopped (systemctl status starlab-subghz) or "
         "restarting.")
-GET_PATHS = re.compile(r"(spectrum|summary|bursts|bursts/\d{1,12})")
+GET_PATHS = re.compile(r"(spectrum|summary|peaks|bands|bursts|bursts/\d{1,12}(/decode)?)")
 POST_PATHS = re.compile(r"(mode|listen)")
 
 

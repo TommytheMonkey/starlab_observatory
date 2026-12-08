@@ -72,6 +72,34 @@ There is no transmit path anywhere in it:
   −37 dBm), and the sweep shows its carrier at −27 dBm.
 - **Self-spurs.** Peaks that are always present (e.g. 440.003 MHz) are probably the dongle's own.
 
+## What the page explains (2026-12-08)
+
+- **"What am I looking at?"** at the top of the Live and Bursts tabs explains monitor vs listen, bursts, squelch, reads
+  (the code's "hand-ups") and pulse lengths. It stays open or closed per browser.
+- **Band labels** (`aobs/subghz/bands.py`): `ALLOCATIONS` lists what each tunable frequency is used for in the US. The
+  graphs draw wide bands as a strip under the axis and single frequencies (315, 433.92, Z-Wave 908.42, ...) as shaded
+  columns. `/v1/subghz/peaks` finds the peaks of the last 24 h from the per-minute spectrum. A bin is busy in a minute
+  when its peak is 10 dB over the segment's typical floor. Each peak gets a label:
+  - **likely spur:** narrow, and on a multiple of 12 MHz (24 MHz crystal and USB clock harmonics: 312, 336, 396, 420
+    and 444 MHz on 2026-12-08).
+  - **always on:** busy in at least 95 % of minutes. Narrow peaks are a spur or a constant carrier; wide ones are
+    broadband noise.
+  - **probably ...:** the narrowest allocation the peak falls in.
+  - **unidentified:** none of the above.
+- **Bursts in plain English** (`aobs/subghz/explain.py`): "Unknown, N pulses", the usual users of the frequency, the
+  most common on-times and gaps in µs/ms, and notes when the capture is too coarse:
+  - the output was on for at least 80 % of the burst;
+  - one sample every 209 µs at 4.8 kBd;
+  - the gaps between the ~48 ms reads are not recorded.
+- **Click a burst:** an on/off plot over time, with dashed lines at the read boundaries, zoom ×4/×16 and pulse lengths
+  on hover. It also shows `/v1/subghz/bursts/<id>/decode`, which writes the burst as rtl_433 pulse data and runs
+  `rtl_433 -F json -r FILE`. That is a file input, so no SDR is opened. Results are cached per burst.
+- **Why nothing decodes:** on 2026-12-08 all 5,194 stored 433-ook bursts gave 0 rtl_433 decodes. Inverted polarity gave
+  85, all false: Secplus-v1, which isn't a 433 MHz protocol, plus single checksum hits on noise. A synthetic EV1527 burst
+  decodes through the same pulse-data path.
+- **Devices heard:** a placeholder panel for now. A decode carries the RF observatory's device key
+  (`model:id[:channel]`), so a later list can merge YS1 and OBS-R09 sightings of the same device.
+
 ## Install
 
 ```

@@ -6,6 +6,10 @@ aobs.web.subghz_proxy with the usual sign-in; nothing else listens.
   GET  /v1/subghz/summary           ?range | from&to                      peak and floor per bin over the window
   GET  /v1/subghz/bursts            ?range | from&to, preset, before, limit
   GET  /v1/subghz/bursts/<id>       one burst with all its bits
+  GET  /v1/subghz/bursts/<id>/decode   rtl_433 over the burst's pulses (a file input: no SDR is opened)
+  GET  /v1/subghz/peaks             ?range | from&to   band-monitor peaks with a plain-English label
+  GET  /v1/subghz/bands             what the tunable frequencies are used for
+Bursts carry "explain": plain English for the burst (explain.describe).
   POST /v1/subghz/mode    {"mode": "both" | "monitor" | "listen" | "off"}
   POST /v1/subghz/listen  {"preset": key | "custom", "custom": {freq_mhz, modulation, baud, bandwidth_khz,
                                                                 deviation_khz}, "squelch_db": 2-40}
@@ -19,10 +23,12 @@ import json
 import logging
 import re
 import threading
+from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
+from . import bands, explain
 from .config import MODES, PRESETS, Settings, listen_config, read_control, write_control
 from .daemon import Watch
 from .store import Store, iso, parse
@@ -54,12 +60,19 @@ def snapshot(s: Settings, watch: Watch, store: Store) -> dict[str, Any]:
     return {"status": watch.status(), "control": ctl, "modes": list(MODES),
             "presets": {k: v for k, v in PRESETS.items()},
             "segments": s.segments, "cycle": {"sweep_s": s.sweep_s, "listen_s": s.listen_s},
-            "bursts_24h": store.burst_counts(now - dt.timedelta(hours=24)), "last_burst": store.last_burst(),
+            "bursts_24h": store.burst_counts(now - dt.timedelta(hours=24)), "last_burst": explained(lb) if (lb := store.last_burst()) else None,
             "retention": {"spectrum_days": s.spectrum_days, "bursts_days": s.bursts_days}, "now": iso(now),
             "receive_only": True}
 
 
+def explained(b: dict[str, Any]) -> dict[str, Any]:
+    return {**b, "explain": explain.describe(b)}
+
+
 def make_handler(s: Settings, token: str, watch: Watch, store: Store) -> type[BaseHTTPRequestHandler]:
+    decoded: OrderedDict[int, dict[str, Any]] = OrderedDict()      # burst id -> rtl_433 result (bursts don't change)
+    decode_lock = threading.Lock()
+
     class Handler(BaseHTTPRequestHandler):
         server_version = "starlab-subghz"
         sys_version = ""
@@ -116,11 +129,28 @@ def make_handler(s: Settings, token: str, watch: Watch, store: Store) -> type[Ba
                     before = int((q.get("before") or ["0"])[0] or 0)
                     limit = max(1, min(500, int((q.get("limit") or ["100"])[0] or 100)))
                     return self._send(200, {"from": iso(frm), "to": iso(to),
-                                            "bursts": store.bursts(frm, to, preset, before, limit)})
-                m = re.fullmatch(r"/v1/subghz/bursts/(\d{1,12})", u.path)
+                                            "bursts": [explained(b) for b in
+                                                       store.bursts(frm, to, preset, before, limit)]})
+                if u.path == "/v1/subghz/peaks":
+                    frm, to = window(q, now, "24h")
+                    return self._send(200, {"from": iso(frm), "to": iso(to), "busy_db": bands.BUSY_DB,
+                                            "peaks": bands.find_peaks(store.spectrum_rows(frm, to))})
+                if u.path == "/v1/subghz/bands":
+                    return self._send(200, {"allocations": bands.allocations(0, 2e9)})
+                m = re.fullmatch(r"/v1/subghz/bursts/(\d{1,12})(/decode)?", u.path)
                 if m:
-                    b = store.burst(int(m.group(1)))
-                    return self._send(200, b) if b else self._send(404, {"detail": "no such burst"})
+                    bid = int(m.group(1))
+                    b = store.burst(bid)
+                    if not b:
+                        return self._send(404, {"detail": "no such burst"})
+                    if not m.group(2):
+                        return self._send(200, explained(b))
+                    with decode_lock:                                 # one rtl_433 at a time
+                        if bid not in decoded:
+                            decoded[bid] = explain.decode(b)
+                            while len(decoded) > 256:
+                                decoded.popitem(last=False)
+                        return self._send(200, {"id": bid, **decoded[bid]})
             except ValueError as exc:
                 return self._send(400, {"detail": str(exc)})
             self._send(404, {"detail": "not found"})

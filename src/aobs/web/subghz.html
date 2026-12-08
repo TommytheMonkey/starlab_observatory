@@ -116,6 +116,7 @@ pre.json { background: var(--panel-2); border-radius: 8px; padding: 8px 10px; ma
 .pk tr.open td { background: var(--panel-2); }
 .pkx td { background: var(--panel-2); }
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.grid2 > div { min-width: 0; }
 .card { background: var(--panel-2); border-radius: 8px; padding: 10px 12px; display: grid; gap: 4px; min-width: 0; }
 .sensor { gap: 6px; } .sensor .big { font-size: 30px; font-weight: 650; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .sensor .reads { display: flex; flex-wrap: wrap; gap: 4px 14px; } .sensor .reads span { white-space: nowrap; }
@@ -141,12 +142,38 @@ pre.json { background: var(--panel-2); border-radius: 8px; padding: 8px 10px; ma
 .meter { position: relative; height: 14px; background: var(--panel-2); border-radius: 4px; overflow: hidden; }
 .meter i { position: absolute; top: 0; bottom: 0; left: 0; background: var(--accent); }
 .meter b { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--warn); }
-.bitstrip { width: 100%; height: 34px; display: block; background: var(--panel-2); border-radius: 6px; }
 .ctl { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: end; }
 .ctl label { display: grid; gap: 2px; font-size: 12px; color: var(--ink-2); }
 .ctl select, .ctl input { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 5px 8px; min-height: 34px; }
 .ctl input[type=number] { width: 110px; }
 .bits { font: 12px/1.5 var(--mono); overflow-wrap: anywhere; background: var(--panel-2); border-radius: 8px; padding: 8px 10px; max-height: 180px; overflow-y: auto; }
+.trace .spot { fill: var(--acc-bg); opacity: .8; }
+.trace .alloc rect { fill: var(--panel-2); stroke: var(--line); }
+.trace .alloc text { font-size: 10px; }
+.trace .pm circle { stroke: var(--panel); stroke-width: 2; fill: var(--accent); }
+.trace .pm.spur circle, .trace .pm.constant circle { fill: var(--unk); }
+.trace .pm.unknown circle { fill: var(--warn); }
+.trace .pm text { fill: #fff; font: 600 10px system-ui, sans-serif; text-anchor: middle; }
+.pkl { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 3px; font-size: 12.5px; }
+.pkl li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 6px; align-items: start; }
+.pkl li > div { min-width: 0; overflow-wrap: anywhere; }
+.pn { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: #fff;
+  font-size: 10px; font-weight: 600; }
+.pn.spur, .pn.constant { background: var(--unk); } .pn.unknown { background: var(--warn); }
+details.help > summary { cursor: pointer; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-2);
+  font-weight: 650; list-style-position: inside; }
+details.help[open] > summary { margin-bottom: 8px; }
+.help .grid2 { align-items: start; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); } .help h3 { font-size: 14px; margin: 4px 0; } .help p, .help ul { margin: 0 0 8px; font-size: 13px; }
+.help ul { padding-left: 18px; } .help dl.kv { font-size: 13px; }
+.what b { font-weight: 600; } .what .muted { display: block; }
+.pplot { overflow-x: auto; background: var(--panel-2); border-radius: 6px; position: relative; }
+.pplot svg { display: block; height: 96px; }
+.pplot .wave { fill: none; stroke: var(--accent); stroke-width: 1.3; vector-effect: non-scaling-stroke; }
+.pplot .gapline { stroke: var(--warn); stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+.pplot text { fill: var(--ink-2); font: 10px var(--mono); }
+.pplot .tip { position: sticky; left: 0; }
+.ptip { font: 12px var(--mono); color: var(--ink-2); min-height: 18px; margin-top: 4px; }
+ul.notes { margin: 4px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--ink-2); }
 </style>
 </head>
 <body>
@@ -170,7 +197,8 @@ const MODE_LABEL = {both: "Monitor + listen", monitor: "Band monitor", listen: "
 const store = {get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
                set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } }};
 const S = {route: null, timer: null, gen: 0, snap: null, wfRange: store.get("starlab.subghz.wf") || "6h",
-           bRange: store.get("starlab.subghz.br") || "24h", bPreset: "", open: new Set(), editing: false};
+           bRange: store.get("starlab.subghz.br") || "24h", bPreset: "", open: new Set(), editing: false,
+           help: store.get("starlab.subghz.help") !== "0", detail: {}, decode: {}, zoom: {}, pkts: null};
 
 // ------------------------------------------------------------------ helpers
 async function api(path, opts = {}) {
@@ -205,14 +233,36 @@ const byteDbm = (x) => x / 2 - 140;
 
 // ------------------------------------------------------------------ the spectrum trace (SVG, per tuning range)
 // lines: [{cls, segs: [{lo_hz, step_hz, levels}]}]
-function trace(range, lines, y0 = -110, y1 = -30) {
-  const [lo, hi, label] = range, W = 600, H = 150, L = 34, B = 18;
-  const x = (mhzv) => L + (mhzv - lo) / (hi - lo) * (W - L - 4);
-  const y = (v) => 4 + (1 - (Math.max(y0, Math.min(y1, v)) - y0) / (y1 - y0)) * (H - B - 4);
+// ann (optional): {allocs: [{lo_mhz, hi_mhz, name, use}], peaks: [numbered peaks from chartPeaks()]}: what the bands are
+// used for (narrow ones shaded, wide ones as a strip under the axis) and numbered markers on the labelled peaks.
+function trace(range, lines, y0 = -110, y1 = -30, ann = null) {
+  const [lo, hi, label] = range, W = 600, PH = 150, L = 34, B = 18;
+  const x = (mhzv) => L + (Math.max(lo, Math.min(hi, mhzv)) - lo) / (hi - lo) * (W - L - 4);
+  const y = (v) => 4 + (1 - (Math.max(y0, Math.min(y1, v)) - y0) / (y1 - y0)) * (PH - B - 4);
+  const inR = (a) => a.hi_mhz > lo && a.lo_mhz < hi;
+  const wide = ann ? ann.allocs.filter((a) => inR(a) && a.hi_mhz - a.lo_mhz >= 2).sort((a, b) => (b.hi_mhz - b.lo_mhz) - (a.hi_mhz - a.lo_mhz)) : [];
+  const rows = [];                         // pack the wide allocations into strip rows without overlaps
+  for (const a of wide) {
+    let r = rows.findIndex((row) => row.every((o) => a.lo_mhz >= o.hi_mhz || a.hi_mhz <= o.lo_mhz));
+    if (r < 0) { if (rows.length >= 3) continue; rows.push([]); r = rows.length - 1; }
+    rows[r].push(a);
+  }
+  const H = PH + (rows.length ? rows.length * 13 + 2 : 0);
   let g = "";
+  if (ann) {
+    for (const a of ann.allocs.filter((a) => inR(a) && a.hi_mhz - a.lo_mhz < 2)) {
+      const x0 = x(a.lo_mhz), x1 = Math.max(x0 + 2, x(a.hi_mhz));
+      g += `<rect class="spot" x="${x0.toFixed(1)}" y="4" width="${(x1 - x0).toFixed(1)}" height="${PH - B - 4}"><title>${esc(a.name)}: ${esc(a.use)}</title></rect>`;
+    }
+    rows.forEach((row, ri) => row.forEach((a) => {
+      const x0 = x(a.lo_mhz), x1 = x(a.hi_mhz), yy = PH + 1 + ri * 13, w = x1 - x0;
+      const fits = a.name.length * 6.2 < w - 6;
+      g += `<g class="alloc"><title>${esc(a.name)} (${a.lo_mhz}–${a.hi_mhz} MHz): ${esc(a.use)}</title><rect x="${x0.toFixed(1)}" y="${yy}" width="${w.toFixed(1)}" height="11" rx="2"/>${fits ? `<text x="${(x0 + 3).toFixed(1)}" y="${yy + 9}">${esc(a.name)}</text>` : ""}</g>`;
+    }));
+  }
   for (let v = y0; v <= y1; v += 20) g += `<line class="axis" x1="${L}" x2="${W - 4}" y1="${y(v)}" y2="${y(v)}"/><text x="2" y="${y(v) + 4}">${v}</text>`;
   const step = (hi - lo) > 100 ? 20 : 10;
-  for (let f = Math.ceil(lo / step) * step; f <= hi; f += step) g += `<text x="${x(f) - 12}" y="${H - 4}">${f}</text>`;
+  for (let f = Math.ceil(lo / step) * step; f <= hi; f += step) g += `<text x="${x(f) - 12}" y="${PH - 4}">${f}</text>`;
   for (const ln of lines) {
     for (const s of ln.segs) {
       const f0 = s.lo_hz / 1e6, df = s.step_hz / 1e6;
@@ -221,8 +271,91 @@ function trace(range, lines, y0 = -110, y1 = -30) {
       g += `<polyline class="${ln.cls}" points="${pts}"/>`;
     }
   }
-  return `<div><div class="muted small">${esc(label)}</div><svg class="trace" viewBox="0 0 ${W} ${H}" role="img" aria-label="Signal level across ${esc(label)}">${g}</svg></div>`;
+  for (const p of (ann && ann.peaks) || []) {
+    const cx = x(p.freq_hz / 1e6), cy = Math.max(12, y(p.max_dbm) - 10);
+    g += `<g class="pm ${p.kind}"><title>${p.n}. ${(p.freq_hz / 1e6).toFixed(2)} MHz: ${esc(p.label)}</title><circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="8"/><text x="${cx.toFixed(1)}" y="${(cy + 3.5).toFixed(1)}">${p.n}</text></g>`;
+  }
+  const list = ann && ann.peaks.length ? `<ol class="pkl">${ann.peaks.map((p) => `<li><span class="pn ${p.kind}">${p.n}</span><div>
+      <b>${(p.freq_hz / 1e6).toFixed(2)} MHz</b> <span class="tag ${KIND[p.kind][1]}">${esc(KIND[p.kind][0])}</span> ${esc(p.label)}
+      <span class="muted">· in ${Math.round(p.busy_share * 100)} % of minutes · up to +${Math.round(p.over_floor_db)} dB</span></div></li>`).join("")}</ol>` : "";
+  return `<div><div class="muted small">${esc(label)}</div><svg class="trace" viewBox="0 0 ${W} ${H}" role="img" aria-label="Signal level across ${esc(label)}">${g}</svg>${list}</div>`;
 }
+
+// ------------------------------------------------------------------ what the peaks are (/v1/subghz/peaks, 24 h)
+const KIND = {spur: ["likely spur", ""], constant: ["always on", ""], often: ["often", "acc"], sometimes: ["now and then", "acc"],
+              unknown: ["unidentified", "warn"]};
+const PK = {at: 0, peaks: [], allocs: [], minutes: 0};
+async function loadPeaks() {
+  if (Date.now() - PK.at < 300000) return;
+  const [p, a] = await Promise.all([api("/v1/subghz/peaks?range=24h"), PK.allocs.length ? {allocations: PK.allocs} : api("/v1/subghz/bands")]);
+  PK.at = Date.now(); PK.peaks = p.peaks || []; PK.allocs = a.allocations || [];
+  PK.minutes = Math.max(0, ...PK.peaks.map((x) => x.minutes));
+}
+// The peaks worth a marker on one chart: the busiest few (and every spur / always-on one), numbered by frequency.
+function chartPeaks(range, max = 8) {
+  const [lo, hi] = range;
+  return PK.peaks.filter((p) => p.freq_hz / 1e6 >= lo && p.freq_hz / 1e6 <= hi && (p.busy_share >= 0.05 || p.kind === "spur" || p.kind === "constant"))
+    .sort((a, b) => b.busy_share - a.busy_share).slice(0, max)
+    .sort((a, b) => a.freq_hz - b.freq_hz).map((p, i) => ({...p, n: i + 1}));
+}
+
+// ------------------------------------------------------------------ "What am I looking at?"
+function helpPanel() {
+  return `<details class="panel help" id="help" ${S.help ? "open" : ""}><summary>What am I looking at?</summary>
+  <div class="grid2">
+    <div>
+      <h3>The radio</h3>
+      <p>The YARD Stick One is a small radio receiver (a CC1111 chip). It tunes 300–348, 391–464 and 782–928 MHz, where garage
+        remotes, key fobs, weather and alarm sensors, utility meters and smart-home gadgets talk. Starlab only receives with it, never transmits.</p>
+      <h3>Monitor and listen</h3>
+      <p>In “Monitor + listen” it takes turns, once a minute:</p>
+      <ul><li><b>Band monitor</b> (20 s): sweeps all three ranges and measures the signal level on each channel. That is the
+        three graphs and the Waterfall tab.</li>
+        <li><b>Listen</b> (40 s): sits on one frequency (433.92 MHz unless you pick another preset) and waits. Each time something
+        transmits there, it records a <b>burst</b>: the moment, how strong it was, and the on/off pattern.</li></ul>
+      <p>It listens for about two-thirds of each minute, so it misses whatever transmits while it is sweeping.</p>
+    </div>
+    <div>
+      <h3>The graphs</h3>
+      <ul><li><b>Blue</b>: the latest sweep. <b>Amber</b>: the strongest level each channel reached in the last hour.
+        <b>Grey dashed</b>: the usual background noise (the floor).</li>
+        <li>The strips under each graph name the band and what it is used for. Thin shaded columns mark single frequencies
+          such as 315 or 433.92 MHz. Hover over them for details.</li>
+        <li>Numbered dots are the peaks of the last 24 hours, with a best guess listed under the graph. <b>Grey dots</b> are
+          there all the time. They are almost certainly the dongle's own interference (a “spur”) or a nearby noise source,
+          not a device.</li></ul>
+    </div>
+    <div>
+      <h3>The numbers</h3>
+      <dl class="kv">
+        <dt>dBm</dt><dd>Signal level. About −95 is the quiet background here and −60 a strong, nearby transmitter. 10 dB is ten
+          times the power. The YS1's levels are approximate.</dd>
+        <dt>Floor</dt><dd>The background level when nothing is transmitting.</dd>
+        <dt>+N dB</dt><dd>How far a signal rose above the floor.</dd>
+        <dt>Squelch</dt><dd>How far above the floor something must rise to count as a burst (8 dB by default). Higher: fewer,
+          stronger bursts. Lower: more, including noise.</dd>
+        <dt>Reads</dt><dd>The radio hands its data over in reads of about 50 ms (the code calls them hand-ups). A burst
+          lasts at least two reads.</dd>
+        <dt>Pulses</dt><dd>Most remotes and sensors send by switching their signal on and off. The lengths of the “on” pulses
+          and of the gaps between them carry the message. A burst shows the three most common of each: “on-times 2.9, 3.8 ms”
+          means most pulses lasted 2.9 or 3.8 thousandths of a second.</dd>
+      </dl>
+    </div>
+    <div>
+      <h3>Why it doesn't name devices</h3>
+      <p>Naming a device means matching its pulses to a known protocol; rtl_433 knows about 250. In this listen mode the YS1
+        samples only every 209 µs, while most sensors use pulses of 200–500 µs. At full gain its output also stays “on”
+        through most of a burst, and the gaps between reads aren't recorded. Every burst you open is still given to
+        rtl_433, and you see the result. On 8 Dec none of the 5,194 bursts recorded so far matched a protocol.</p>
+      <p>So bursts show as “Unknown, N pulses”, with the usual users of that frequency as a hint. OBS-R09 (rtl_433 on an RTL-SDR)
+        is the receiver that names devices: see <a href="/watches/rf/overview">RF devices</a>.</p>
+    </div>
+  </div></details>`;
+}
+document.addEventListener("toggle", (e) => {
+  if (e.target.id !== "help") return;
+  S.help = e.target.open; store.set("starlab.subghz.help", S.help ? "1" : "0");
+}, true);
 
 // ------------------------------------------------------------------ routing
 function parseRoute(path) {
@@ -272,6 +405,7 @@ VIEWS.live = async (gen) => {
   const draw = async () => {
     const snap = await api("/v1/subghz");
     if (Date.now() - sumAt > 60000) { summary = await api("/v1/subghz/summary?range=1h").catch(() => null); sumAt = Date.now(); }
+    await loadPeaks().catch(() => {});
     if (gen !== S.gen) return;
     S.snap = snap;
     const st = snap.status, ctl = snap.control, li = st.listen;
@@ -281,14 +415,14 @@ VIEWS.live = async (gen) => {
     const charts = RANGES_MHZ.map((r) => trace(r, [
       {cls: "floor", segs: sumSegs.map((s) => ({lo_hz: s.lo_hz, step_hz: s.step_hz, levels: s.floor}))},
       {cls: "peak", segs: sumSegs.map((s) => ({lo_hz: s.lo_hz, step_hz: s.step_hz, levels: s.peak}))},
-      {cls: "now", segs: latest}])).join("");
+      {cls: "now", segs: latest}], -110, -30, {allocs: PK.allocs, peaks: chartPeaks(r)})).join("");
     const counts = snap.bursts_24h || {}, total = Object.values(counts).reduce((a, b) => a + b, 0);
     const lb = snap.last_burst;
     const meter = li && li.level != null ? (() => {
       const pct = (v) => Math.max(0, Math.min(100, (v + 120) / 80 * 100));
       return `<div class="meter" title="level ${dbm(li.level)} · threshold ${dbm(li.threshold)}"><i style="width:${pct(li.level)}%"></i>${li.threshold != null ? `<b style="left:${pct(li.threshold)}%"></b>` : ""}</div>`;
     })() : "";
-    const html = `
+    const html = `${helpPanel()}
     <div class="panel"><h2>YARD Stick One <span class="tag ${stKind}">${esc(stLabel)}</span><span class="spacer"></span>
       <span class="muted small">${st.phase === "sweep" ? "sweeping the bands" : st.phase === "listen" ? "listening" : ""}</span></h2>
       <div class="stats">
@@ -304,24 +438,36 @@ VIEWS.live = async (gen) => {
       <span><i style="background:var(--accent)"></i>latest sweep</span><span><i style="background:var(--c3)"></i>peak, last hour</span>
       <span><i style="background:var(--unk)"></i>typical floor, last hour</span></span></h2>
       ${latest.length ? `<div class="cols">${charts}</div>` : `<div class="empty">No sweep yet${ctl.mode === "listen" ? ": the mode is Listen only" : ""}.</div>`}
-      <p class="note">Levels are approximate dBm from the CC1111's RSSI (datasheet offset). A peak that is always there may be the
-        dongle's own spur. See the Waterfall tab for when things transmit.</p>
+      <p class="note">Levels are approximate dBm from the CC1111's RSSI (datasheet offset). The numbered peaks and their labels
+        come from the last 24 hours${PK.minutes ? ` (${fmtN(PK.minutes)} minutes of sweeps)` : ""}; a label is a best guess from the
+        frequency and how often it is busy, not a decode. See the Waterfall tab for when things transmit.</p>
     </div>
     <div class="panel"><h2>Listen</h2>
       ${li ? `<dl class="kv">
         <dt>Preset</dt><dd>${esc(li.label)}</dd>
         <dt>Tuned</dt><dd>${mhz(li.freq_hz)} · ${esc(li.modulation.toUpperCase())} · ${fmtN(Math.round(li.baud))} Bd · ${fmtN(Math.round(li.bandwidth_hz / 1000))} kHz filter</dd>
         <dt>Level</dt><dd>${st.phase === "listen" ? `${dbm(li.level)} (floor ${dbm(li.floor)}, burst above ${dbm(li.threshold)})` : `<span class="muted">not listening right now</span>`}</dd>
-        <dt>This round</dt><dd>${fmtN(li.handups)} hand-ups, ${fmtN(li.bursts)} bursts since ${fmtHM(li.since)}</dd></dl>
+        <dt>This round</dt><dd>${fmtN(li.bursts)} burst${li.bursts === 1 ? "" : "s"} since ${fmtHM(li.since)}
+          <span class="muted">(${fmtN(li.handups)} reads of about 50 ms)</span></dd></dl>
         ${st.phase === "listen" ? meter : ""}` : `<div class="empty">Not listening${ctl.mode === "monitor" ? ": the mode is Band monitor only" : " yet"}.</div>`}
-      ${lb ? `<p class="note">Last burst: ${fmtT(lb.at)} on ${mhz(lb.freq_hz)} · ${esc(lb.summary)} · <a data-go href="${BASE}/bursts">all bursts</a></p>` : ""}
-    </div>`;
+      ${lb ? `<p class="note">Last burst: ${fmtT(lb.at)} on ${mhz(lb.freq_hz)} · ${esc(lb.explain ? lb.explain.headline : lb.summary)}${lb.explain && lb.explain.pulses ? ` (${esc(lb.explain.pulses)})` : ""} · <a data-go href="${BASE}/bursts">all bursts</a></p>` : ""}
+    </div>
+    ${devicesPanel()}`;
     if (!S.editing) $("view").innerHTML = html;
     $("updated").textContent = `updated ${new Date().toLocaleTimeString()}`;
   };
   await draw();
   every(3000, draw, gen);
 };
+
+// "Devices heard": filled from rtl_433 decodes of bursts (explain.decode gives each one the RF observatory's device key,
+// model:id[:channel], so one device heard by both OBS-R09 and the YS1 stays one device). In the current listen mode
+// nothing decodes, so for now it says so and points to RF devices.
+function devicesPanel() {
+  return `<div class="panel"><h2>Devices heard</h2>
+    <div class="empty">None named yet. The YARD Stick One's bursts don't decode in its current listen mode (see “What am I looking at?”).
+      Devices that OBS-R09 decodes are on <a href="/watches/rf/overview">RF devices</a>.</div></div>`;
+}
 
 function controls(snap) {
   const ctl = snap.control, c = ctl.custom || {};
@@ -433,18 +579,52 @@ document.addEventListener("click", (e) => {
 });
 
 // ------------------------------------------------------------------ bursts
-function bitstrip(hex, maxBits = 1600) {
-  const W = 800, bits = [];
-  for (let i = 0; i < hex.length && bits.length < maxBits; i += 2) { const v = parseInt(hex.substr(i, 2), 16); for (let k = 7; k >= 0; k--) bits.push((v >> k) & 1); }
-  if (!bits.length) return "";
-  let d = `M0 28`, prev = 0;
-  bits.forEach((b, i) => { const x = (i / bits.length * W).toFixed(1); if (b !== prev) { d += ` L${x} ${prev ? 6 : 28} L${x} ${b ? 6 : 28}`; prev = b; } });
-  d += ` L${W} ${prev ? 6 : 28}`;
-  return `<svg class="bitstrip" viewBox="0 0 ${W} 34" preserveAspectRatio="none" aria-label="Demodulated bits"><path d="${d}" fill="none" stroke="var(--accent)" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg>`;
+// The burst's demodulated bits as an on/off plot over time. The bits are stored read after read (rb bytes each); the
+// short gaps between reads were not recorded, so each read boundary gets a dashed line. Zoom widens the plot (it scrolls).
+function bitsOf(hex) {
+  const bits = [];
+  for (let i = 0; i < hex.length; i += 2) { const v = parseInt(hex.substr(i, 2), 16); for (let k = 7; k >= 0; k--) bits.push((v >> k) & 1); }
+  return bits;
 }
+function pulsePlot(b, zoom = 1) {
+  const bits = bitsOf(b.bits), us = 1e6 / b.baud, rb = (b.explain && b.explain.read_bytes) || 0;
+  if (!bits.length) return `<div class="empty">No bits stored.</div>`;
+  const W = 800 * zoom, H = 96, top = 10, bot = 62, L = 4, x = (i) => L + i / bits.length * (W - 2 * L);
+  let d = `M${L} ${bits[0] ? top : bot}`, prev = bits[0];
+  bits.forEach((v, i) => { if (v !== prev) { d += ` H${x(i).toFixed(1)} V${v ? top : bot}`; prev = v; } });
+  d += ` H${x(bits.length).toFixed(1)}`;
+  let g = "";
+  if (rb) for (let i = rb * 8; i < bits.length; i += rb * 8) g += `<line class="gapline" x1="${x(i).toFixed(1)}" x2="${x(i).toFixed(1)}" y1="2" y2="${bot + 4}"><title>Read boundary: a short gap here was not recorded</title></line>`;
+  const total = bits.length * us / 1000, step = [1, 2, 5, 10, 20, 50, 100, 200, 500].find((s) => total / s <= 8 * zoom) || 1000;
+  for (let t = 0; t <= total; t += step) g += `<text x="${Math.min(W - 40, x(t * 1000 / us)).toFixed(1)}" y="${H - 6}">${t} ms</text>`;
+  return `<div class="pplot" data-plot="${b.id}"><svg viewBox="0 0 ${W} ${H}" width="${zoom === 1 ? "100%" : W}" preserveAspectRatio="none"
+      role="img" aria-label="On/off pattern of the burst"><text x="${L}" y="8">on</text><text x="${L}" y="${bot + 10}">off</text>
+      ${g}<path class="wave" d="${d}"/></svg></div><div class="ptip" id="pt${b.id}">Hover over the plot to read a pulse's length.</div>`;
+}
+document.addEventListener("mousemove", (e) => {
+  const pl = e.target.closest(".pplot[data-plot]");
+  if (!pl) return;
+  const b = S.detail[pl.dataset.plot];
+  if (!b) return;
+  const bits = b._bits || (b._bits = bitsOf(b.bits)), us = 1e6 / b.baud, svg = pl.querySelector("svg"), rc = svg.getBoundingClientRect();
+  const W = svg.viewBox.baseVal.width, vx = (e.clientX - rc.left) / rc.width * W;      // L = 4, as in pulsePlot()
+  const i = Math.max(0, Math.min(bits.length - 1, Math.floor((vx - 4) / (W - 8) * bits.length)));
+  let a = i, z = i;
+  while (a > 0 && bits[a - 1] === bits[i]) a--;
+  while (z < bits.length - 1 && bits[z + 1] === bits[i]) z++;
+  const len = (z - a + 1) * us;
+  $(`pt${b.id}`).textContent = `${bits[i] ? "on" : "off"} for ${len >= 1000 ? (len / 1000).toFixed(2) + " ms" : Math.round(len) + " µs"} (${z - a + 1} sample${z > a ? "s" : ""}), starting at ${(a * us / 1000).toFixed(2)} ms`;
+});
 function r09Matches(b, pkts) {
   const t = new Date(b.at).getTime(), t1 = t + b.duration_s * 1000;
   return pkts.filter((p) => { const pt = new Date(p.at).getTime(); return pt >= t - 3000 && pt <= t1 + 3000 && (p.freq_mhz == null || Math.abs(p.freq_mhz - b.freq_hz / 1e6) < 2); });
+}
+function whatCell(b) {
+  const x = b.explain || {};
+  const stuck = b.modulation === "ook" && b.ones >= 0.8;
+  return `<b>${esc(x.headline || b.summary)}</b>${stuck ? ` <span class="tag" title="The receiver's output was on for most of the burst, so the pulse pattern is mostly lost">on ${Math.round(b.ones * 100)} %</span>` : ""}
+    ${x.band ? `<span class="muted small">${esc(x.band.name)}: ${esc(x.band.use)}</span>` : ""}
+    ${x.pulses ? `<span class="muted small">${esc(x.pulses)}</span>` : ""}`;
 }
 VIEWS.bursts = async (gen) => {
   const q = new URLSearchParams({range: S.bRange, limit: "200"});
@@ -460,39 +640,63 @@ VIEWS.bursts = async (gen) => {
     const m = pkts ? r09Matches(b, pkts) : [];
     const open = S.open.has(b.id);
     return `<tr class="click" data-burst="${b.id}"><td class="nw">${fmtT(b.at)}</td><td class="nw">${mhz(b.freq_hz)}</td>
-      <td class="num">${b.duration_s < 1 ? Math.round(b.duration_s * 1000) + " ms" : b.duration_s.toFixed(1) + " s"}</td>
-      <td class="num">${dbm(b.rssi_max)}${b.floor != null ? `<span class="muted small"> +${(b.rssi_max - b.floor).toFixed(0)} dB</span>` : ""}</td>
-      <td>${b.shape ? esc(b.summary) : `<span class="muted">no pulse shape (${esc(b.modulation.toUpperCase())})</span>`}</td>
+      <td class="num nw">${b.duration_s < 1 ? Math.round(b.duration_s * 1000) + " ms" : b.duration_s.toFixed(1) + " s"}</td>
+      <td class="num nw">${dbm(b.rssi_max)}${b.floor != null ? `<span class="muted small"> +${(b.rssi_max - b.floor).toFixed(0)} dB</span>` : ""}</td>
+      <td class="what">${whatCell(b)}</td>
       <td>${pkts == null ? `<span class="muted">–</span>` : m.length ? m.map((p) => `<span class="tag ok">${esc(p.model)}</span>`).join(" ") : `<span class="muted">none</span>`}</td></tr>
       ${open ? `<tr class="pkx"><td colspan="6" id="bx${b.id}"><span class="muted">Loading…</span></td></tr>` : ""}`;
   }).join("");
-  $("view").innerHTML = `<div class="panel"><h2>Bursts<span class="spacer"></span>
+  $("view").innerHTML = `${helpPanel()}<div class="panel"><h2>Bursts<span class="spacer"></span>
       <label class="small muted" style="text-transform:none;letter-spacing:0;font-weight:400">Preset <select id="bp" style="max-width:260px;border:1px solid var(--line);border-radius:8px;padding:3px 6px;background:var(--panel)"><option value="">all</option>${opts}<option value="custom" ${S.bPreset === "custom" ? "selected" : ""}>Custom</option></select></label>
       <span class="seg" id="brr">${rangeBtns}</span></h2>
-    ${d.bursts.length ? `<div class="tablewrap"><table class="pk"><thead><tr><th>Time</th><th>Frequency</th><th class="num">Length</th><th class="num">Peak</th><th>Shape</th>
+    ${d.bursts.length ? `<div class="tablewrap"><table class="pk"><thead><tr><th>Time</th><th>Frequency</th><th class="num">Length</th><th class="num">Peak</th><th>What it was</th>
       <th title="rtl_433 decodes on OBS-R09 within 3 s, near the same frequency">R09 decoded</th></tr></thead><tbody>${rows}</tbody></table></div>`
       : `<div class="empty">No bursts in this window. Bursts are logged while listening (“Monitor + listen” or “Listen” mode).</div>`}
-    <p class="note">A burst is a stretch of signal above the squelch on the listen frequency. The YARD Stick One does not decode protocols;
-      the “R09 decoded” column shows what rtl_433 on OBS-R09 decoded at the same moment${pkts == null ? " (the RF observatory is not answering, so it is empty)" : ""}.
-      Pulse and gap widths (OOK only) are counted in demodulator samples: 1/baud, about 208 µs at 4.8 kBd.</p></div>`;
+    <p class="note">A burst is a stretch of signal above the squelch on the listen frequency. Click one to see its on/off pattern and
+      rtl_433's attempt to decode it. “Unknown” means no protocol matched; the hint under it is who normally uses that frequency.
+      The “R09 decoded” column shows what rtl_433 on OBS-R09 decoded at the same moment${pkts == null ? " (the RF observatory is not answering, so it is empty)" : ""}.</p></div>`;
+  S.pkts = pkts;
   for (const id of S.open) openBurst(id, pkts);
 };
 async function openBurst(id, pkts) {
   const cell = $(`bx${id}`);
   if (!cell) return;
   try {
-    const b = await api(`/v1/subghz/bursts/${id}`);
-    const sh = b.shape, m = pkts ? r09Matches(b, pkts) : [];
-    cell.innerHTML = `<div class="grid2"><div><dl class="kv">
+    const b = S.detail[id] || (S.detail[id] = await api(`/v1/subghz/bursts/${id}`));
+    const x = b.explain || {}, m = pkts ? r09Matches(b, pkts) : [], zoom = S.zoom[id] || 1;
+    const zooms = [1, 4, 16].map((z) => `<button type="button" data-zoom="${z}" data-id="${id}" class="${zoom === z ? "on" : ""}">${z === 1 ? "whole burst" : "×" + z}</button>`).join("");
+    cell.innerHTML = `<div class="grid2"><div>
+        <h3>${esc(x.headline || "Burst")}</h3>
+        ${x.likely ? `<p class="small" style="margin:0 0 6px">${esc(x.likely)}</p>` : ""}
+        <dl class="kv">
         <dt>Preset</dt><dd>${esc((S.snap && S.snap.presets[b.preset] || {}).label || b.preset)}</dd>
-        <dt>Tuned</dt><dd>${mhz(b.freq_hz)} · ${esc(b.modulation.toUpperCase())} · ${fmtN(Math.round(b.baud))} Bd</dd>
-        <dt>Level</dt><dd>peak ${dbm(b.rssi_max)}, floor ${dbm(b.floor)}</dd>
-        <dt>Hand-ups</dt><dd>${fmtN(b.handups)} · ${(b.ones * 100).toFixed(1)} % carrier bits</dd>
-        ${sh ? `<dt>Pulses</dt><dd>${fmtN(sh.pulses)} · high ${esc(sh.high_us.join(" / ") || "–")} µs · gaps ${esc(sh.gap_us.join(" / ") || "–")} µs (sample ${sh.sample_us} µs)</dd>` : ""}
-        <dt>R09</dt><dd>${pkts == null ? "RF observatory not answering" : m.length ? m.map((p) => `${esc(p.model)} at ${fmtT(p.at)}`).join("<br>") : "no decode within 3 s"}</dd></dl></div>
-      <div>${b.modulation === "ook" ? bitstrip(b.bits) : ""}<div class="bits">${esc(b.bits)}</div></div></div>`;
+        <dt>Tuned</dt><dd>${mhz(b.freq_hz)} · ${esc(b.modulation.toUpperCase())} · ${fmtN(Math.round(b.baud))} Bd (one sample every ${fmtN(Math.round(x.sample_us || 1e6 / b.baud))} µs)</dd>
+        <dt>Level</dt><dd>peak ${dbm(b.rssi_max)}, floor ${dbm(b.floor)}${b.floor != null ? ` (+${(b.rssi_max - b.floor).toFixed(0)} dB)` : ""}</dd>
+        <dt>Length</dt><dd>${Math.round(b.duration_s * 1000)} ms in ${fmtN(b.handups)} reads · on ${(b.ones * 100).toFixed(0)} % of the time</dd>
+        ${x.pulses ? `<dt>Pulses</dt><dd>${fmtN(b.shape.pulses)}: ${esc(x.pulses)}</dd>` : ""}
+        <dt>rtl_433</dt><dd id="dx${id}"><span class="muted">trying…</span></dd>
+        <dt>R09</dt><dd>${pkts == null ? "RF observatory not answering" : m.length ? m.map((p) => `${esc(p.model)} at ${fmtT(p.at)}`).join("<br>") : "no decode within 3 s"}</dd></dl>
+        ${x.notes && x.notes.length ? `<ul class="notes">${x.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}</div>
+      <div>${b.modulation === "ook" ? `<div class="legend" style="justify-content:space-between;align-items:center;margin-bottom:4px"><span>On/off pattern · dashed: gap between reads (not recorded)</span>
+          <span class="seg">${zooms}</span></div>${pulsePlot(b, zoom)}` : `<div class="empty">FSK bursts have no on/off pattern to plot.</div>`}
+        <details style="margin-top:8px"><summary class="small muted">Raw bits (hex)</summary><div class="bits">${esc(b.bits)}</div></details></div></div>`;
+    const dx = S.decode[id] || (S.decode[id] = await api(`/v1/subghz/bursts/${id}/decode`).catch((e) => ({error: e.message, decodes: []})));
+    const el = $(`dx${id}`);
+    if (el) el.innerHTML = dx.decodes && dx.decodes.length
+      ? dx.decodes.map((d) => `<span class="tag ok">${esc(d.model)}</span> id ${esc(d.id ?? "–")}${d.channel != null ? ` ch ${esc(d.channel)}` : ""}
+          <span class="muted small">${esc(Object.entries(d.fields).filter(([k]) => !["model", "id", "channel", "mod", "freq", "rssi", "snr", "noise"].includes(k)).map(([k, v]) => `${k} ${v}`).join(" · "))}</span>`).join("<br>")
+        + `<div class="muted small">Check it: this capture is coarse, so a match can be a coincidence.</div>`
+      : dx.error ? `<span class="muted">${esc(dx.error)}</span>`
+      : `no protocol matched <span class="muted small">(its ~250 decoders were tried on these pulses)</span>`;
   } catch (e) { cell.textContent = e.message; }
 }
+document.addEventListener("click", (e) => {
+  const z = e.target.closest("button[data-zoom]");
+  if (!z) return;
+  e.stopPropagation();
+  S.zoom[z.dataset.id] = +z.dataset.zoom;
+  openBurst(+z.dataset.id, S.pkts);
+}, true);
 document.addEventListener("click", (e) => {
   const tr = e.target.closest("tr[data-burst]");
   if (!tr) return;

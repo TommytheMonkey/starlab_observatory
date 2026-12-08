@@ -108,6 +108,12 @@ class Store:
                         "minutes": len(s["means"]), "peak": dec(s["peak"] or b""), "floor": dec(bytes(floor))})
         return out
 
+    def spectrum_rows(self, frm: dt.datetime, to: dt.datetime) -> list[dict[str, Any]]:
+        """Every stored minute in the window, levels decoded (for bands.find_peaks)."""
+        rows = self.q("SELECT seg, lo_hz, step_hz, n, peak, mean FROM spectrum WHERE minute>=? AND minute<? "
+                      "ORDER BY minute", [iso(frm), iso(to)])
+        return [{**r, "peak": dec(r["peak"]), "mean": dec(r["mean"])} for r in rows]
+
     # ------------------------------------------------ bursts
     def add_burst(self, at: dt.datetime, freq_hz: float, preset: str, modulation: str, baud: float,
                   b: dict[str, Any]) -> int:
