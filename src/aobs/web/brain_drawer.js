@@ -8,6 +8,7 @@
   const origin = new URL(BRAIN).origin;
   const css = `#brain-tab{position:fixed;right:14px;bottom:14px;z-index:9000;border:0;border-radius:22px;padding:9px 14px;
     font:600 13px system-ui,sans-serif;background:#2f6fdf;color:#fff;box-shadow:0 2px 10px rgba(0,0,0,.25);cursor:pointer}
+    #brain-tab.away{display:none}
     #brain-dock{position:fixed;top:0;right:0;bottom:0;width:min(460px,100vw);z-index:9001;background:#fff;
     box-shadow:-4px 0 18px rgba(0,0,0,.25);transform:translateX(105%);transition:transform .18s;display:flex;flex-direction:column}
     #brain-dock.open{transform:none}#brain-dock iframe{flex:1;border:0;width:100%}
@@ -63,6 +64,43 @@
     dock.classList.toggle("open", open); dock.setAttribute("aria-hidden", String(!open)); tab.style.display = open ? "none" : "";
     if (open) tell();
   }
+  // Keep the tab off other panels' buttons (e.g. a drawer's Save in its bottom-right corner): beside an open drawer,
+  // dialog or lab panel it moves to that panel's left; with no room there (phone width, full-screen dialogs) it hides
+  // until the panel closes.
+  const PANELS = ".drawer.open, .lab.open, .pkd.open, .lbox.open, .dlg > .box, dialog[open], [aria-modal='true']";
+  const GAP = 14;
+  let size = null;
+  function dodge() {
+    let away = false, right = "";
+    if (!dock.classList.contains("open")) {
+      if (tab.offsetWidth) size = {w: tab.offsetWidth, h: tab.offsetHeight};
+      if (size) {
+        // where the tab sits when nothing is open (right:14px; bottom:14px)
+        const t = {left: innerWidth - GAP - size.w, right: innerWidth - GAP, top: innerHeight - GAP - size.h, bottom: innerHeight - GAP};
+        let edge = null;
+        for (const p of document.querySelectorAll(PANELS)) {
+          if (dock.contains(p)) continue;
+          const r = p.getBoundingClientRect();
+          if (!r.width || !r.height || r.left >= innerWidth || r.right <= 0) continue;     // closed or slid off screen
+          if (r.left < t.right + GAP && r.right > t.left - GAP && r.top < t.bottom + GAP && r.bottom > t.top - GAP)
+            edge = edge === null ? r.left : Math.min(edge, r.left);
+        }
+        if (edge !== null) {
+          if (edge - size.w - 2 * GAP < 0 || edge < innerWidth * 0.25) away = true;
+          else right = Math.round(innerWidth - edge + GAP) + "px";
+        }
+      }
+    }
+    if (tab.classList.contains("away") !== away) tab.classList.toggle("away", away);
+    if (tab.style.right !== right) tab.style.right = right;
+  }
+  let queued = false;
+  const later = () => { if (!queued) { queued = true; setTimeout(() => { queued = false; dodge(); }, 0); } };
+  new MutationObserver(ms => { if (ms.some(m => m.target !== tab)) later(); }).observe(document.body, {subtree: true, childList: true, attributes: true,
+    attributeFilter: ["class", "open", "aria-hidden", "aria-modal", "hidden", "style"]});
+  window.addEventListener("resize", later);
+  document.addEventListener("transitionend", later, true);   // drawers slide in; measure again once they have arrived
+  later();                                                    // a panel may already be open (a link straight to one)
   tab.onclick = () => toggle(true);
   dock.querySelector(".bh button").onclick = () => toggle(false);
   document.addEventListener("keydown", e => { if (e.key === "Escape" && dock.classList.contains("open")) toggle(false); });

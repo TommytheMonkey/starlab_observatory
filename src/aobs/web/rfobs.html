@@ -78,7 +78,11 @@ th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line
 th { color: var(--ink-2); font-weight: 600; font-size: 12px; white-space: nowrap; }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 tr.click { cursor: pointer; } tr.click:hover td { background: var(--panel-2); }
-.tablewrap { overflow-x: auto; }
+/* scrolls inside its card when it can't fit; the edge shadows show there is more to either side */
+.tablewrap { overflow-x: auto; background: linear-gradient(to right, var(--panel) 30%, transparent) left / 24px 100% no-repeat local,
+  linear-gradient(to left, var(--panel) 30%, transparent) right / 24px 100% no-repeat local,
+  radial-gradient(farthest-side at 0 50%, rgba(0,0,0,.18), transparent) left / 10px 100% no-repeat scroll,
+  radial-gradient(farthest-side at 100% 50%, rgba(0,0,0,.18), transparent) right / 10px 100% no-repeat scroll; }
 .filters { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; margin-bottom: 10px; }
 .filters label { display: grid; gap: 2px; font-size: 12px; color: var(--ink-2); }
 .filters select, .filters input, .form input, .form select, .form textarea { border: 1px solid var(--line); background: var(--panel);
@@ -104,8 +108,13 @@ pre.json { background: var(--panel-2); border-radius: 8px; padding: 8px 10px; ma
 .bar .track { background: var(--panel-2); border-radius: 3px; height: 12px; overflow: hidden; }
 .bar .fill { background: var(--accent); height: 100%; border-radius: 3px; }
 .bar .v { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink-2); }
-.tl { display: grid; gap: 0; }
-.tl .ev { display: grid; grid-template-columns: 92px 1fr auto; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); align-items: start; }
+.tl { display: grid; gap: 0; container-type: inline-size; }
+.tl .ev { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); align-items: start; }
+.tl .ev > div { min-width: 0; overflow-wrap: anywhere; }
+.tl .ev .acts { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+/* a narrow card puts the buttons on their own line under the text (and the date on its own line when narrower still) */
+@container (max-width: 520px) { .tl .ev { grid-template-columns: 92px minmax(0, 1fr); row-gap: 6px; } .tl .ev .acts { grid-column: 2; } }
+@container (max-width: 380px) { .tl .ev { grid-template-columns: minmax(0, 1fr); row-gap: 4px; } .tl .ev .acts { grid-column: 1; } }
 .tl .ev.done { opacity: .6; }
 .tl .ev .t { color: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
 .sev-critical { color: var(--bad); } .sev-warning { color: var(--warn); } .sev-notice { color: var(--accent); }
@@ -113,6 +122,10 @@ pre.json { background: var(--panel-2); border-radius: 8px; padding: 8px 10px; ma
 .dot.active { background: var(--ok); } .dot.recent { background: var(--warn); }
 .pk td { font-variant-numeric: tabular-nums; }
 .pk td:nth-child(-n+2), .pk td.nw { white-space: nowrap; }
+.pk td.dec { min-width: 140px; overflow-wrap: anywhere; }
+.pkwrap { container-type: inline-size; }
+/* a narrow card drops the columns the device name and the packet's details already give */
+@container (max-width: 720px) { .pk .c-cat, .pk .c-mod { display: none; } }
 .pk tr.open td { background: var(--panel-2); }
 .pkx td { background: var(--panel-2); }
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
@@ -126,7 +139,7 @@ pre.json { background: var(--panel-2); border-radius: 8px; padding: 8px 10px; ma
   padding: 8px 14px; border-radius: 8px; z-index: 60; }
 .empty { padding: 18px; text-align: center; color: var(--ink-2); }
 @media (max-width: 640px) { .wrap { padding: 12px; gap: 12px; } .panel { padding: 12px; } .top { padding: 8px 12px; }
-  .cols { grid-template-columns: 1fr; } .tl .ev { grid-template-columns: 1fr; } .bar { grid-template-columns: 90px 1fr 48px; } }
+  .cols { grid-template-columns: 1fr; } .bar { grid-template-columns: 90px 1fr 48px; } }
 </style>
 </head>
 <body>
@@ -400,9 +413,9 @@ VIEWS.overview = async (gen) => {
       <div class="panel"><h2>Decoded packets, last 24 hours</h2>
         ${columns(o.strip.map((x) => ({label: x.hour.slice(11) + "h", value: x.packets, title: `${new Date(x.hour + ":00:00Z").toLocaleString([], {hour: "2-digit", minute: "2-digit"})}`})), {every: 3, label: "packets per hour"})}
         <p class="note">UTC hours. Decoded packets only: what the receiver heard while tuned to each band.</p></div>
-      <div class="panel"><h2>Strongest signals, last hour</h2>${o.strongest.length ? `<table>
+      <div class="panel"><h2>Strongest signals, last hour</h2>${o.strongest.length ? `<div class="tablewrap"><table>
         <tr><th>Device</th><th>Category</th><th class="num">Level</th><th class="num">Heard</th></tr>
-        ${o.strongest.map((x) => `<tr><td>${devLink(x)} ${ownTag(x)}</td><td>${esc(x.category_label)}</td><td class="num">${dbfs(x.rssi_last)}</td><td class="num">${ago(x.last_seen)}</td></tr>`).join("")}</table>`
+        ${o.strongest.map((x) => `<tr><td>${devLink(x)} ${ownTag(x)}</td><td>${esc(x.category_label)}</td><td class="num">${dbfs(x.rssi_last)}</td><td class="num">${ago(x.last_seen)}</td></tr>`).join("")}</table></div>`
         : `<div class="empty small">Nothing heard in the last hour.</div>`}
         <p class="note">Received level below the receiver's full scale. It depends on the antenna, gain and the sender's power
         and is not a measure of distance.</p></div>
@@ -587,8 +600,8 @@ function bindEdit(d) {
 // ---- packets (table, inspector, compare)
 function packetTable(rows, o = {}) {
   if (!rows || !rows.length) return `<div class="empty small">No packets.</div>`;
-  return `<div class="tablewrap"><table class="pk">
-    <tr>${o.compare ? "<th></th>" : ""}<th>Time</th><th>Device</th><th>Category</th><th class="num">Frequency</th><th>Mod.</th><th class="num">Level</th><th>Receiver</th><th>Decoded</th></tr>
+  return `<div class="tablewrap pkwrap"><table class="pk">
+    <tr>${o.compare ? "<th></th>" : ""}<th>Time</th><th>Device</th><th class="c-cat">Category</th><th class="num">Frequency</th><th class="c-mod">Mod.</th><th class="num">Level</th><th>Receiver</th><th>Decoded</th></tr>
     ${rows.map((p) => pkRow(p, o)).join("")}</table></div>
     ${o.compare ? `<p class="note">Tick two packets to compare their fields.</p><div id="cmp"></div>` : ""}`;
 }
@@ -601,9 +614,9 @@ function pkRow(p, o = {}) {
   const d = {id: p.device_id, name: p.device_name, model: p.model, native_id: (p.raw || {}).id, channel: (p.raw || {}).channel, ownership: p.ownership};
   return `<tr class="click ${open ? "open" : ""}" data-pk="${p.id}">${o.compare ? `<td><input type="checkbox" data-cmp="${p.id}" ${S.compare.includes(p.id) ? "checked" : ""} aria-label="compare"></td>` : ""}
     <td title="${esc(p.at)}">${fmtTs(p.at)}${p.repeat ? ` <span class="tag" title="Same device within 2 s: a repeat inside one transmission">repeat</span>` : ""}</td>
-    <td>${p.device_id ? devLink(d) : esc(p.model)} ${p.owned ? `<span class="tag ok">yours</span>` : ""}</td><td>${esc(p.category_label)}</td>
-    <td class="num">${p.freq_mhz != null ? esc(Number(p.freq_mhz).toFixed(3)) : "–"}</td><td>${esc(p.modulation || "")}</td>
-    <td class="num">${p.rssi != null ? esc(p.rssi) : "–"}</td><td class="nw">${esc(p.receiver || "")}</td><td class="small">${summaryOf(p.raw)}</td></tr>
+    <td>${p.device_id ? devLink(d) : esc(p.model)} ${p.owned ? `<span class="tag ok">yours</span>` : ""}</td><td class="c-cat">${esc(p.category_label)}</td>
+    <td class="num">${p.freq_mhz != null ? esc(Number(p.freq_mhz).toFixed(3)) : "–"}</td><td class="c-mod">${esc(p.modulation || "")}</td>
+    <td class="num">${p.rssi != null ? esc(p.rssi) : "–"}</td><td class="nw">${esc(p.receiver || "")}</td><td class="small dec">${summaryOf(p.raw)}</td></tr>
     ${open && !o.compact ? `<tr class="pkx"><td colspan="${o.compare ? 9 : 8}">${inspect(p)}</td></tr>` : ""}`;
 }
 function inspect(p) {
@@ -611,6 +624,7 @@ function inspect(p) {
   const tel = Object.entries(raw).filter(([k]) => !["time", "model", "mic", "mod", "freq", "freq1", "freq2", "rssi", "snr", "noise", "_redacted"].includes(k));
   return `<div class="cols"><div><b class="small">Normalized</b><dl class="kv" style="margin-top:4px">
       <dt>Protocol</dt><dd class="mono">${esc(p.model)}</dd><dt>Band</dt><dd>${esc(p.band || "outside the bands")}</dd>
+      <dt>Category</dt><dd>${esc(p.category_label || "–")}</dd><dt>Modulation</dt><dd>${esc(p.modulation || "–")}</dd>
       <dt>Frequency</dt><dd>${mhz(p.freq_mhz)}</dd><dt>Level / SNR / noise</dt><dd>${esc(p.rssi ?? "–")} dBFS / ${esc(p.snr ?? "–")} dB / ${esc(p.noise ?? "–")} dBFS</dd>
       ${tel.map(([k, v]) => `<dt class="mono">${esc(k)}</dt><dd>${fval(v, UNIT_OF(k))}</dd>`).join("")}
       ${raw._redacted ? `<dt>Hidden</dt><dd>${esc(raw._redacted.join(", "))} (meter readings of a meter not marked yours)</dd>` : ""}</dl></div>
@@ -899,7 +913,7 @@ function evRow(e) {
     <div><b class="sev-${esc(e.severity)}">${esc(e.title)}</b> <span class="tag">${esc(e.category)}</span> <span class="tag ${e.severity === "critical" ? "bad" : e.severity === "warning" ? "warn" : e.severity === "notice" ? "acc" : ""}">${esc(e.severity)}</span>
       ${e.resolved_at ? `<span class="tag ok">resolved ${fmtT(e.resolved_at)}</span>` : ""}
       <div class="small muted">${esc(e.detail || "")}${e.device_id ? ` · <a data-go href="${BASE}/device/${e.device_id}">device</a>` : ""}</div></div>
-    <span style="display:flex;gap:4px">${e.state === "new" ? `<button class="btn small" data-evset="ack">Acknowledge</button><button class="btn small" data-evset="dismissed">Dismiss</button>`
+    <span class="acts">${e.state === "new" ? `<button class="btn small" data-evset="ack">Acknowledge</button><button class="btn small" data-evset="dismissed">Dismiss</button>`
       : `<span class="muted small">${esc(e.state === "ack" ? "acknowledged" : "dismissed")}</span><button class="btn small" data-evset="new" title="Mark as new again">↺</button>`}</span></div>`;
 }
 function bindEvents() {
