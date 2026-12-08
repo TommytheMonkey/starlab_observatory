@@ -563,6 +563,93 @@ def cmd_receiver_serial(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_receiver_rename(args: argparse.Namespace) -> int:
+    """Give a web-added receiver a new ID everywhere Starlab names it (inventory.rename). Run it with Starlab
+    stopped; without --yes it only shows what would change."""
+    from .db import make_engine
+    from .db import migrate as m
+    from .devtools import assert_dev_safe
+    from .inventory.rename import rename_receiver
+    from .inventory.store import InventoryError
+    config = load_config(args.config)
+    assert_dev_safe(config)
+    engine = make_engine(config.database_url)
+    if args.yes:
+        running = _broker_running()
+        if running:
+            print(f"the broker is running (pid {', '.join(map(str, running))}); stop it first "
+                  "(sudo systemctl stop starlab), rename, then start it", file=sys.stderr)
+            return 1
+    try:
+        if args.yes:
+            print(f"backup: {m.backup(engine, 'manual')}")
+        out = rename_receiver(engine, args.receiver, args.new_id, "starlab receiver-rename", apply=args.yes,
+                              merge=args.merge)
+    except InventoryError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(out, indent=2))
+    if not args.yes:
+        print("dry run: nothing changed; add --yes to apply (with Starlab stopped)")
+    return 0
+
+
+def cmd_rf_chain(args: argparse.Namespace) -> int:
+    """Set one receiver's signal path in the RF layout (what the /rf editor does by drag and drop), optionally
+    making parts converters with their LO. A new layout version; run it with Starlab stopped (the broker keeps the
+    layout in memory). Without --yes it only validates and shows the warnings."""
+    import copy
+    from .db import make_engine
+    from .devtools import assert_dev_safe
+    from .scheduling.rflayout import RfLayout, validate
+    from .scheduling.store import Scheduler
+    config = load_config(args.config)
+    assert_dev_safe(config)
+    if args.yes:
+        running = _broker_running()
+        if running:
+            print(f"the broker is running (pid {', '.join(map(str, running))}); stop it first "
+                  "(sudo systemctl stop starlab), then start it again", file=sys.stderr)
+            return 1
+    s = Scheduler(config, make_engine(config.database_url))
+    rf = RfLayout(s)
+    cur = rf.load()
+    layout = copy.deepcopy(cur["layout"])
+    comps = layout["components"]
+    if args.receiver not in layout["receivers"]:
+        print(f"error: {args.receiver} has no lane in the layout (receivers: {', '.join(sorted(layout['receivers']))})",
+              file=sys.stderr)
+        return 1
+    for spec in args.converter or []:
+        cid, _, rest = spec.partition(":")
+        lo, _, mixing = rest.partition(":")
+        if cid not in comps:
+            print(f"error: no part {cid!r}", file=sys.stderr)
+            return 1
+        comps[cid].update(kind="converter", lo_mhz=float(lo), mixing=mixing or "up")
+    missing = [c for c in args.parts if c not in comps]
+    if missing:
+        print(f"error: no part(s) {missing}; parts: {', '.join(sorted(comps))}", file=sys.stderr)
+        return 1
+    for rid, r in layout["receivers"].items():          # a part is in one path at a time: take it from any other
+        if rid != args.receiver:
+            r["chain"] = [c for c in r.get("chain") or [] if c not in args.parts]
+    layout["receivers"][args.receiver]["chain"] = list(args.parts)
+    norm, errors, warns = validate(layout, s)
+    rf_moves = {rid: r["chain"] for rid, r in norm["receivers"].items()
+                if r["chain"] != (cur["layout"]["receivers"].get(rid) or {}).get("chain")}
+    print(json.dumps({"layout_version": cur["version"], "chains_changed": rf_moves, "errors": errors,
+                      "warnings": warns}, indent=2))
+    if errors:
+        return 1
+    if not args.yes:
+        print("dry run: nothing changed; add --yes to save (with Starlab stopped)")
+        return 0
+    new = rf._insert(norm, "starlab rf-chain", f"{args.receiver}: {' > '.join(args.parts)}")
+    print(f"saved layout version {new['version']}")
+    return 0
+
+
 def cmd_db(args: argparse.Namespace) -> int:
     """Database status, backups and restore. `status` and `list` never migrate or write."""
     from .db import make_engine
@@ -695,6 +782,20 @@ def main(argv: list[str] | None = None) -> int:
     rs.add_argument("receiver", help="receiver id, e.g. OBS-R07")
     rs.add_argument("serial", help="the new serial, as rtl_test lists it")
     rs.add_argument("--yes", action="store_true", help="apply (takes a database backup first)")
+    rn = sub.add_parser("receiver-rename", help="Give a web-added receiver a new ID everywhere Starlab names it "
+                        "(Starlab stopped; dry run without --yes)")
+    rn.add_argument("receiver", help="current receiver id, e.g. OBS-R08")
+    rn.add_argument("new_id", help="the new id, e.g. OBS-R05")
+    rn.add_argument("--yes", action="store_true", help="apply (takes a database backup first)")
+    rn.add_argument("--merge", action="store_true", help="the new id already names records of this same device: "
+                    "join them")
+    rc = sub.add_parser("rf-chain", help="Set a receiver's signal path in the RF layout, antenna first "
+                        "(Starlab stopped; dry run without --yes)")
+    rc.add_argument("receiver", help="receiver id, e.g. OBS-R05")
+    rc.add_argument("parts", nargs="+", help="part ids, antenna side first, e.g. MLA-30-LOOP HAMITUP-125")
+    rc.add_argument("--converter", action="append", metavar="PART:LO_MHZ[:MIXING]",
+                    help="make PART a converter with this LO (mixing up|down|inverting, default up)")
+    rc.add_argument("--yes", action="store_true", help="save the new layout version")
     wl = sub.add_parser("web-link", help="Print a sign-in link for the web pages")
     wl.add_argument("--base-url", help="how browsers reach this server, e.g. http://starlab.local:8751")
     wl.add_argument("--first", action="store_true", help="print only the best link, with nothing else")
@@ -702,7 +803,8 @@ def main(argv: list[str] | None = None) -> int:
     setup_logging(json_output=args.json_logs or args.cmd in ("run", "broker"), level=logging.INFO)
     handlers = {"inventory": cmd_inventory, "forecast": cmd_forecast, "readiness": cmd_readiness,
                 "sync-once": cmd_sync_once, "run": cmd_run, "calendar": cmd_calendar, "broker": cmd_broker,
-                "schedule": cmd_schedule, "db": cmd_db, "receiver-serial": cmd_receiver_serial, "web-link": cmd_web_link}
+                "schedule": cmd_schedule, "db": cmd_db, "receiver-serial": cmd_receiver_serial,
+                "receiver-rename": cmd_receiver_rename, "rf-chain": cmd_rf_chain, "web-link": cmd_web_link}
     return handlers[args.cmd](args)
 
 

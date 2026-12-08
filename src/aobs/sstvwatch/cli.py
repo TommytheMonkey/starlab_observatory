@@ -1,4 +1,4 @@
-"""python -m aobs.sstvwatch {run,status,release,resume,images,plan,decode}"""
+"""python -m aobs.sstvwatch {run,status,release,resume,images,plan,decode,lo-check}"""
 
 from __future__ import annotations
 
@@ -51,13 +51,25 @@ def cmd_status(s: config.Settings, a: argparse.Namespace) -> int:
 
 def cmd_release(s: config.Settings, a: argparse.Namespace) -> int:
     until = iso(dt.datetime.now(UTC) + a.duration) if a.duration else None
+    if a.receiver:                                  # just this receiver; the other watchers keep listening
+        held = dict(read_control(s).get("released_receivers") or {})
+        held[a.receiver] = until
+        write_control(s, released_receivers=held)
+        print(f"{a.receiver} released{' until ' + until if until else '; run `resume --receiver` to restart'}")
+        return 0
     write_control(s, released=True, until=until, at=iso(dt.datetime.now(UTC)))
     print(f"released{' until ' + until if until else '; run `resume` to restart'}")
     return 0
 
 
 def cmd_resume(s: config.Settings, a: argparse.Namespace) -> int:
-    write_control(s, released=False, until=None)
+    if a.receiver:
+        held = dict(read_control(s).get("released_receivers") or {})
+        held.pop(a.receiver, None)
+        write_control(s, released_receivers=held)
+        print(f"{a.receiver}: resume requested")
+        return 0
+    write_control(s, released=False, until=None, released_receivers={})
     print("resume requested")
     return 0
 
@@ -116,6 +128,23 @@ def cmd_decode(s: config.Settings, a: argparse.Namespace) -> int:
     return 0 if res.get("status") == "decoded" else 1
 
 
+def cmd_lo_check(s: config.Settings, a: argparse.Namespace) -> int:
+    """Hear WWV through a watcher's converter chain and save the spectra (locheck)."""
+    from . import locheck
+    w = next((x for x in s.watchers if x.receiver == a.receiver), None)
+    if w is None:
+        print(f"no watcher for {a.receiver} in the settings ({', '.join(x.receiver for x in s.watchers)})",
+              file=sys.stderr)
+        return 2
+    lo = int(a.lo) if a.lo is not None else w.lo_offset_hz
+    if not lo:
+        print(f"{a.receiver} has no lo_offset_hz; pass --lo 125e6 to check the converter before setting it")
+    rep = locheck.run(s, w, lo, tuple(int(f) for f in a.freq) if a.freq else locheck.WWV_HZ, a.seconds,
+                      pathlib.Path(a.out) if a.out else None, a.gain)
+    print(rep["verdict"] + f"; plots and lo-check.json in {rep['dir']}")
+    return 0 if any(r["found"] for r in rep["results"]) else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m aobs.sstvwatch", description="SSTV watch (HF calling frequencies, ISS)")
     ap.add_argument("--config", type=pathlib.Path, help=f"settings file (default {config.DEFAULT_CONFIG})")
@@ -125,7 +154,16 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--json", action="store_true")
     p = sub.add_parser("release", help="stop the radio and free the receivers")
     p.add_argument("duration", nargs="?", type=_duration, help="auto-resume after this long (e.g. 2h)")
-    sub.add_parser("resume", help="take the receivers back after a release")
+    p.add_argument("--receiver", help="only this receiver (e.g. OBS-R05); the others keep listening")
+    p = sub.add_parser("resume", help="take the receivers back after a release")
+    p.add_argument("--receiver", help="only this receiver")
+    p = sub.add_parser("lo-check", help="hear WWV through a watcher's converter (pauses only that receiver)")
+    p.add_argument("--receiver", default="OBS-R05")
+    p.add_argument("--lo", type=float, help="LO offset in Hz (default: the watcher's lo_offset_hz), e.g. 125e6")
+    p.add_argument("--freq", type=float, action="append", help="WWV frequency in Hz (default 5, 10 and 15 MHz)")
+    p.add_argument("--seconds", type=float, default=8.0)
+    p.add_argument("--gain", type=float, help="tuner gain dB (default: the watcher's, AGC when unset)")
+    p.add_argument("--out", help="directory for the plots (default <data_dir>/lo-check/<time>)")
     p = sub.add_parser("images", help="the newest archived images")
     p.add_argument("--all", action="store_true", help="include noise and failed decodes")
     p.add_argument("--band")
@@ -144,7 +182,7 @@ def main(argv: list[str] | None = None) -> int:
         logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
         return run_daemon(s)
     return {"status": cmd_status, "release": cmd_release, "resume": cmd_resume, "images": cmd_images,
-            "plan": cmd_plan, "decode": cmd_decode}[a.cmd](s, a)
+            "plan": cmd_plan, "decode": cmd_decode, "lo-check": cmd_lo_check}[a.cmd](s, a)
 
 
 if __name__ == "__main__":

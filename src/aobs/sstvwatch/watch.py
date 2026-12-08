@@ -16,7 +16,12 @@ Loop, per HF watcher (OBS-R10 by default), the pirate watch's way:
 ISS passes (145.800 / 437.550 FM) are recorded and decoded by the broker on the receiver that has them; the watch
 imports those images into its gallery (iss.py-style scan of the broker's results), and the broker posts them.
 
-`release` / `resume` (control.json) stop and restart the radio like the pirate watch's.
+`release` / `resume` (control.json) stop and restart the radio like the pirate watch's. The lease says it yields, so
+the Test Lab (Verify, Test) books over it and the watcher pauses for the run like for a recording (2026-12-08).
+
+A watcher with a converter in front (lo_offset_hz: the Ham It Up on the NESDR) tunes channel + offset; images, logs
+and the gallery keep the channel's real frequency, and the tuned one is kept in each image's details. When the RF
+layout's path for the receiver has converters, their LO is checked against lo_offset_hz once per lease.
 """
 
 from __future__ import annotations
@@ -59,6 +64,18 @@ class Interrupted(Exception):
     pass
 
 
+def receiver_held_back(ctl: dict[str, Any], receiver: str, now: dt.datetime) -> str | None:
+    """Why this one receiver is released (control.json "released_receivers": {receiver: until or null}, written by
+    `release --receiver` and lo-check), or None. The whole-watch release is separate (released())."""
+    entry = (ctl.get("released_receivers") or {}).get(receiver, False)
+    if entry is False:
+        return None
+    if entry is None:
+        return "released; run `resume --receiver " + receiver + "` to restart"
+    until = dt.datetime.fromisoformat(str(entry).replace("Z", "+00:00"))
+    return f"released until {entry}" if until > now else None
+
+
 class Station:
     """What the watchers share: the archive, the planner, the decode queue, notifications, status."""
 
@@ -67,7 +84,7 @@ class Station:
                  send: Callable[[str, dict[str, Any]], None] | None = None,
                  decoder: Callable[[dict[str, Any], pathlib.Path], dict[str, Any]] | None = None,
                  clock: Callable[[], dt.datetime] = lambda: dt.datetime.now(UTC),
-                 iss_roots: tuple[str, ...] = ISS_ROOTS):
+                 iss_roots: tuple[str, ...] = ISS_ROOTS, chain: Callable[[str], int | None] | None = None):
         self.s, self.clock, self.iss_roots = s, clock, iss_roots
         s.root.mkdir(parents=True, exist_ok=True)
         os.chmod(s.root, 0o755)                        # the broker (another account) reads thumbnails for the gallery
@@ -78,6 +95,8 @@ class Station:
         self.stopping = threading.Event()
         self._token: str | None = None
         self.keeper_for = keeper or self._keeper
+        # the RF layout's converter offset per receiver; a station with its own keepers (tests) never asks the broker
+        self.chain_offset_hz = chain or (self._chain_offset_hz if keeper is None else (lambda receiver: None))
         self.source_for = source or open_source
         self.notifier = Notifier(send if send is not None else self._send, s.batch_window_s, s.batch_max, s.timezone,
                                  clock)
@@ -99,7 +118,24 @@ class Station:
 
     def _keeper(self, w: Watcher) -> LeaseKeeper:
         return LeaseKeeper(self.client(), w.receiver, self.s.lease_owner, w.lease_port, self.s.lease_ttl_s,
-                           self.s.renew_every_s, purpose="SSTV watch (HF calling frequencies)")
+                           self.s.renew_every_s, purpose="SSTV watch (HF calling frequencies)", yields=True)
+
+    def _chain_offset_hz(self, receiver: str) -> int | None:
+        """The LO offset of the receiver's RF-layout path (sum of its converters), None when the layout can't say
+        (no lane under this name, an inverting converter, the broker unreachable)."""
+        try:
+            conv = ((self.client().call("GET", "/v1/rf").get("derived") or {}).get(receiver) or {}).get("converters")
+        except (LeaseError, OSError, ValueError, AttributeError) as exc:   # no broker, no token file: nothing to check
+            LOG.debug("RF layout not read: %s", exc)
+            return None
+        if conv is None:
+            return None
+        total = 0.0
+        for c in conv:
+            if c.get("mixing") not in ("up", "down", None) or c.get("lo_mhz") is None:
+                return None
+            total += float(c["lo_mhz"]) * (-1 if c.get("mixing") == "down" else 1)
+        return int(round(total * 1e6))
 
     def _send(self, text: str, data: dict[str, Any]) -> None:
         if self.s.notify:
@@ -126,14 +162,16 @@ class Station:
         d.mkdir(parents=True, exist_ok=True)
         return d
 
-    def submit(self, tx: Transmission, ch: Channel, receiver: str) -> int:
-        """Archive one transmission's audio and IQ and queue its decode. Returns its row id."""
+    def submit(self, tx: Transmission, ch: Channel, receiver: str, lo_offset_hz: int = 0) -> int:
+        """Archive one transmission's audio and IQ and queue its decode. Returns its row id. `freq_hz` is the
+        channel's real frequency; with a converter the receiver's tuned frequency goes in the details."""
         snr = audio_snr_db(tx.audio[int(tx.header_offset_s * tx.audio_rate):], tx.audio_rate)
+        via = {"lo_offset_hz": lo_offset_hz, "tuned_hz": ch.hz + lo_offset_hz} if lo_offset_hz else {}
         iid = self.store.add(source="watch", status="decoding", start_utc=iso(tx.start), end_utc=iso(tx.end),
                              freq_hz=ch.hz, band=ch.band, channel=ch.name, sideband=ch.mode, receiver=receiver,
                              vis=tx.vis, mode=tx.mode, snr_db=snr,
                              extra={"truncated": tx.truncated, "mode_known": tx.mode_known,
-                                    "seconds": round(len(tx.audio) / tx.audio_rate, 1)})
+                                    "seconds": round(len(tx.audio) / tx.audio_rate, 1), **via})
         d = self.day_dir(tx.start)
         stem = f"{iid:06d}"
         wav = d / f"{stem}.wav"
@@ -292,6 +330,7 @@ class HFWatcher(threading.Thread):
         self.state, self.detail = "starting", ""
         self.channel: Channel | None = None
         self.dwell_until: dt.datetime | None = None
+        self.chain_warning = ""
         self._ctl_at = 0.0                 # control.json is read at most once a second (not on every IQ block)
 
     def set_state(self, state: str, detail: str = "") -> None:
@@ -305,6 +344,9 @@ class HFWatcher(threading.Thread):
                 "channel": self.channel.name if self.channel else None,
                 "freq_hz": self.channel.hz if self.channel else None,
                 "sideband": self.channel.mode if self.channel else None,
+                "lo_offset_hz": self.w.lo_offset_hz,
+                "tuned_hz": self.w.tuned_hz(self.channel.hz) if self.channel else None,
+                "chain_warning": self.chain_warning or None,
                 "dwell_until": iso(self.dwell_until), "lease_held": bool(k and k.held),
                 "lease_expires": iso(k.expires_at) if k and k.expires_at else None}
 
@@ -315,7 +357,8 @@ class HFWatcher(threading.Thread):
             raise Interrupted(f"lease lost: {self.keeper.lost_reason}")
         if time.monotonic() - self._ctl_at >= 1.0:
             self._ctl_at = time.monotonic()
-            if released(read_control(self.s), self.st.clock()):
+            ctl = read_control(self.s)
+            if released(ctl, self.st.clock()) or receiver_held_back(ctl, self.w.receiver, self.st.clock()):
                 raise Interrupted("released for live use")
 
     def run(self) -> None:
@@ -336,6 +379,11 @@ class HFWatcher(threading.Thread):
             return
         if ctl.get("released"):
             write_control(self.s, released=False, until=None)
+        why = receiver_held_back(ctl, self.w.receiver, self.st.clock())
+        if why:
+            self.set_state("released", f"{self.w.receiver} {why}")
+            self.st.stopping.wait(2)
+            return
         self.keeper = self.st.keeper_for(self.w)
         try:
             self.keeper.acquire()
@@ -343,6 +391,7 @@ class HFWatcher(threading.Thread):
             self.set_state("waiting", f"no lease: {exc}")
             self.st.stopping.wait(self.s.retry_lease_s)
             return
+        self.check_chain()
         src: Source | None = None
         try:
             src = self.st.source_for(self.w)
@@ -372,17 +421,36 @@ class HFWatcher(threading.Thread):
             self.set_state("waiting", f"lease ended ({self.keeper.lost_reason}); back after the booking")
             self.st.stopping.wait(self.s.retry_lease_s)
 
+    def check_chain(self) -> None:
+        """Warn (log + status) when the RF layout's converters and lo_offset_hz disagree: the watch would be tuning
+        the wrong frequencies. The setting wins; the layout is the owner's documentation of the wiring."""
+        chain = self.st.chain_offset_hz(self.w.receiver)
+        warning = ""
+        if chain is not None and chain != self.w.lo_offset_hz:
+            warning = (f"the RF layout's path for {self.w.receiver} has converters adding {chain / 1e6:g} MHz, but "
+                       f"lo_offset_hz is {self.w.lo_offset_hz / 1e6:g} MHz; update whichever is wrong")
+        if warning and warning != self.chain_warning:
+            LOG.warning("%s: %s", self.w.receiver, warning)
+        self.chain_warning = warning
+
+    def _where(self, ch: Channel) -> str:
+        text = f"{ch.name} {ch.hz / 1e6:.3f} MHz {ch.mode.upper()}"
+        if self.w.lo_offset_hz:
+            text += f" (tuned {self.w.tuned_hz(ch.hz) / 1e6:.3f} MHz, LO {self.w.lo_offset_hz / 1e6:g} MHz)"
+        return text
+
     def listen(self, src: Source, ch: Channel, seconds: float) -> None:
-        """One dwell on one channel; extended while a transmission is being captured."""
-        center = ch.hz - TUNE_BELOW_HZ
+        """One dwell on one channel; extended while a transmission is being captured. The receiver tunes the
+        channel moved by the watcher's converter LO; everything else uses the channel's own frequency."""
+        center = self.w.tuned_hz(ch.hz) - TUNE_BELOW_HZ
         src.tune(center)
-        demod = ChannelDemod(src.rate, ch.hz - center, ch.mode, self.s.audio_rate, self.s.ssb_low_hz, self.s.ssb_high_hz)
+        demod = ChannelDemod(src.rate, TUNE_BELOW_HZ, ch.mode, self.s.audio_rate, self.s.ssb_low_hz, self.s.ssb_high_hz)
         det = Detector(self.s.audio_rate, self.s.detect_every_s, self.s.detect_window_s, self.s.pre_vis_s,
                        self.s.post_image_s, self.s.max_transmission_s)
         self.channel = ch
         t0 = self.st.clock()
         self.dwell_until = t0 + dt.timedelta(seconds=seconds)
-        self.set_state("listening", f"{ch.name} {ch.hz / 1e6:.3f} MHz {ch.mode.upper()} for {seconds / 60:.0f} min")
+        self.set_state("listening", f"{self._where(ch)} for {seconds / 60:.0f} min")
         n = 0
         try:
             while True:
@@ -392,17 +460,17 @@ class HFWatcher(threading.Thread):
                 n += len(block)
                 base, audio = demod(block)
                 for tx in det.feed(base, audio, at):
-                    self.st.submit(tx, ch, self.w.receiver)
+                    self.st.submit(tx, ch, self.w.receiver, self.w.lo_offset_hz)
                 if det.busy and self.state != "receiving":
                     self.set_state("receiving", f"SSTV on {ch.name} {ch.hz / 1e6:.3f} MHz")
                 elif not det.busy and self.state == "receiving":
-                    self.set_state("listening", f"{ch.name} {ch.hz / 1e6:.3f} MHz {ch.mode.upper()}")
+                    self.set_state("listening", self._where(ch))
                 if n / src.rate >= seconds and not det.busy:
                     return
         except Interrupted as why:
             tx = det.flush(str(why))
             if tx is not None:
-                self.st.submit(tx, ch, self.w.receiver)
+                self.st.submit(tx, ch, self.w.receiver, self.w.lo_offset_hz)
             raise
 
 

@@ -69,6 +69,9 @@ class Lease:
     adsb_was_active: bool = False
     ops: int = 0
     port_corrections: int = 0
+    # The holder gives the receiver up for a Verify/Test run the way it does for a recording (its renewal is refused
+    # 30 s before the booking; it comes back after). The Test Lab books over such a lease instead of refusing.
+    yields: bool = False
 
     def public(self) -> dict[str, Any]:
         d = asdict(self)
@@ -146,7 +149,7 @@ class Broker:
 
     # ------------------------------------------------------------ leases
     def lease(self, owner: str, purpose: str = "", ttl_s: int = 600, receiver: str | None = None,
-              port: int | None = None) -> dict[str, Any]:
+              port: int | None = None, yields: bool = False) -> dict[str, Any]:
         if receiver is None:                  # callers that name no receiver get the only lendable one
             if len(self.receivers) != 1:
                 raise BrokerError(f"name the receiver to lease (lendable: {self.receivers or 'none'})", 400)
@@ -165,7 +168,7 @@ class Broker:
             coord_token = self.hw.coordinator_reserve(receiver, f"aobs-broker:{owner}", ttl_s + 60, purpose)
             lease = Lease(receiver=receiver, token=secrets.token_urlsafe(18), owner=owner, purpose=purpose,
                           created_at=iso(self.clock()), expires_at=iso(self.clock() + dt.timedelta(seconds=ttl_s)),
-                          coord_token=coord_token)
+                          coord_token=coord_token, yields=bool(yields))
             self._leases[receiver] = lease
             self._save()  # persist before touching hardware so a crash mid-way still gets undone
             try:

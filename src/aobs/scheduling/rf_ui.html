@@ -378,10 +378,11 @@ const ICON = {
   rotator: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M13 8a5 5 0 1 1-1.5-3.6"/><path d="M12 1.5v3h-3"/></svg>',
   receiver: '<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.5" y="4.5" width="13" height="8" rx="1.5"/><path d="M4 8.5h4M11 8.5h.01" stroke-linecap="round"/></svg>'
 };
-const KIND_LABEL = {antenna: "Antennas", filter: "Filters", amplifier: "Amplifiers / LNAs", switch: "Switches", splitter: "Splitters",
+const KIND_LABEL = {antenna: "Antennas", filter: "Filters", amplifier: "Amplifiers / LNAs", converter: "Converters", switch: "Switches", splitter: "Splitters",
   attenuator: "Attenuators", cable: "Cables", connector: "Connectors & adapters", rotator: "Rotators", other: "Other"};
-const KIND_ONE = {antenna: "Antenna", filter: "Filter", amplifier: "Amplifier / LNA", switch: "Switch", splitter: "Splitter",
+const KIND_ONE = {antenna: "Antenna", filter: "Filter", amplifier: "Amplifier / LNA", converter: "Converter (up/down)", switch: "Switch", splitter: "Splitter",
   attenuator: "Attenuator", cable: "Cable", connector: "Connector / adapter", rotator: "Rotator", other: "Other"};
+const MIXING_LABEL = {up: "Up: out = in + LO", down: "Down: out = in − LO", inverting: "Inverting: out = LO − in"};
 const FILTER_LABEL = {other: "Not specified", bandpass: "Bandpass", notch: "Notch (band stop)", lowpass: "Low-pass", highpass: "High-pass"};
 const POL_LABEL = {unknown: "Not specified", rhcp: "RHCP", lhcp: "LHCP", vertical: "Linear, vertical", horizontal: "Linear, horizontal", linear: "Linear", dual: "Dual"};
 const MOUNT_LABEL = {unknown: "Not specified", fixed: "Fixed", rotatable: "Rotatable"};
@@ -768,6 +769,7 @@ function chip(cid, extra = "") {
   const sub = [c.kind === "filter" && c.filter_type && c.filter_type !== "other" ? FILTER_LABEL[c.filter_type] : "",
     c.kind === "antenna" && c.polarization && c.polarization !== "unknown" ? POL_LABEL[c.polarization] : "", c.model,
     c.kind === "amplifier" && c.gain_db != null ? `+${c.gain_db} dB` : "", c.kind === "splitter" ? `${c.outputs || 2} outputs` : "",
+    c.kind === "converter" && c.lo_mhz != null ? `LO ${c.lo_mhz} MHz${c.mixing && c.mixing !== "up" ? " " + c.mixing : ""}` : "",
     c.power !== "none" ? POWER_LABEL[c.power] : ""].filter(Boolean).join(" · ");
   return `<button class="chip k-${c.kind} ${c.status} ${S.sel?.type === "part" && S.sel.id === cid ? "sel" : ""}" data-chip="${esc(cid)}" ${extra} title="${esc(c.name)} — ${STATUS_LABEL[c.status]}">
     ${ICON[c.kind] || ICON.other}<span class="txt"><span class="nm">${esc(c.name)}</span>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}</span><span class="dot ${c.status}"></span></button>`;
@@ -839,7 +841,7 @@ function bin() {
   const loose = Object.values(comps()).filter((c) => where(c.id).type === "bin");
   const groups = {};
   for (const c of loose) (groups[c.kind] ||= []).push(c);
-  const order = ["antenna", "filter", "amplifier", "switch", "splitter", "attenuator", "cable", "connector", "rotator", "other"];
+  const order = ["antenna", "filter", "amplifier", "converter", "switch", "splitter", "attenuator", "cable", "connector", "rotator", "other"];
   const body = order.filter((k) => groups[k]).map((k) => `<div class="group">${KIND_LABEL[k]}</div><div class="chips">${groups[k].sort((a, b) => a.name.localeCompare(b.name)).map((c) => chip(c.id)).join("")}</div>`).join("");
   return `<aside class="panel bin" data-drop="bin"><h2>Parts bin</h2>
     ${body || `<div class="muted" style="font-size:13px">Everything is connected. Drag a part here to disconnect it.</div>`}
@@ -912,6 +914,7 @@ function rangeLabels(c) {
     lowpass: ["(not used)", "Cutoff (MHz)"], highpass: ["Cutoff (MHz)", "(not used)"]}[c.filter_type] || ["From (MHz)", "To (MHz)"];
   if (c.kind === "antenna") return ["Works from (MHz)", "to (MHz)"];
   if (c.kind === "amplifier") return ["Rated from (MHz)", "to (MHz)"];
+  if (c.kind === "converter") return ["Input from (MHz)", "to (MHz)"];
   return ["From (MHz)", "To (MHz)"];
 }
 function partFields(c) {
@@ -936,6 +939,10 @@ function partFields(c) {
     const f = fedBy(c.id), own = ownerOf(c.id);
     kindSpecific = `<div class="field"><label>Outputs</label><input data-f="outputs" type="number" min="2" max="${O().max_ports || 16}" value="${c.outputs || 2}"></div>
       <div class="evidence">${own ? `In ${esc(own)}'s path. ` : "In the parts bin. "}${f.length ? `Also feeds ${f.map(esc).join(", ")}.` : "To feed another receiver from it, open that receiver and choose this splitter under “Fed from”."} Uses ${own ? 1 + f.length : 0} of ${c.outputs || 2} outputs.</div>`;
+  } else if (c.kind === "converter") {
+    kindSpecific = `<div class="row2"><div class="field"><label>LO (MHz)</label><input data-f="lo_mhz" inputmode="decimal" value="${c.lo_mhz ?? ""}"></div>
+      <div class="field"><label>Mixing</label>${sel("mixing", O().mixing || ["up"], c.mixing || "up", MIXING_LABEL)}</div></div>
+      <div class="evidence">Everything after it is moved by the LO: bookings and tests on this receiver are at the receiver's frequency, and the parts before it are checked at the frequency they really see. Watchers that tune by the antenna frequency need the same LO in their own settings (the SSTV watch: <code>lo_offset_hz</code>).</div>`;
   } else if (c.kind === "cable") {
     kindSpecific = `<div class="field"><label>Length (m)</label><input data-f="length_m" inputmode="decimal" value="${c.length_m ?? ""}"></div>`;
   } else if (c.kind === "switch" && c.id !== SW()) {
@@ -1276,7 +1283,7 @@ document.addEventListener("change", (e) => {
   if (t.matches("[data-f]") && S.sel.type === "part") {
     const f = t.dataset.f, c = comps()[S.sel.id];
     let v = t.value;
-    if (["min_mhz", "max_mhz", "gain_db", "outputs", "port_count", "length_m"].includes(f)) v = v.trim() === "" ? null : Number(v);
+    if (["min_mhz", "max_mhz", "gain_db", "outputs", "port_count", "length_m", "lo_mhz"].includes(f)) v = v.trim() === "" ? null : Number(v);
     if (["rotator", "selected_port"].includes(f) && v === "") v = null;
     if (f === "rotator" && v) c.mount = "rotatable";
     if (f === "kind" && ["antenna", "switch"].includes(v) !== isHead(c.id) && where(c.id).type !== "bin") { toast("Move it to the bin before changing to or from an antenna"); t.value = c.kind; return; }

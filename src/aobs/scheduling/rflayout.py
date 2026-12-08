@@ -25,6 +25,10 @@ nothing here guesses how hardware is wired. Discovery adds receivers with an emp
   receivers name it as their `feed`; their own chain holds only the parts after their splitter output.
   full_chain() gives the whole path for any receiver.
 * A rotator is not in a signal path; an antenna names the rotator that turns it.
+* A converter (an upconverter such as the Ham It Up, or an LNB) moves every frequency after it by its LO: `lo_mhz`
+  and `mixing` ("up": out = in + LO; "down": out = in - LO; "inverting": out = LO - in, spectrum flipped). Bookings
+  and tests on its receiver are at the receiver's frequency; parts before the converter are checked at the
+  frequency they really see (chain_frequencies).
 """
 
 from __future__ import annotations
@@ -46,13 +50,15 @@ from .store import SchedulerError
 
 LOG = logging.getLogger("aobs.rflayout")
 
-KINDS = ("antenna", "filter", "amplifier", "switch", "splitter", "attenuator", "cable", "connector", "rotator", "other")
+KINDS = ("antenna", "filter", "amplifier", "converter", "switch", "splitter", "attenuator", "cable", "connector", "rotator",
+         "other")
 PATH_KINDS = tuple(k for k in KINDS if k != "rotator")
 STATUSES = ("working", "suspect", "broken", "unknown")
 POWER = ("none", "external", "bias_tee")
 SUPPLY = ("unknown", "connected", "missing")          # for parts with their own power supply
 DC_PASS = ("unknown", "yes", "no")                    # does the part let bias-tee DC through?
 FILTER_TYPES = ("other", "bandpass", "notch", "lowpass", "highpass")
+MIXING = ("up", "down", "inverting")                  # converter: out = in + LO | in - LO | LO - in
 POLARIZATIONS = ("unknown", "rhcp", "lhcp", "vertical", "horizontal", "linear", "dual")
 MOUNTS = ("unknown", "fixed", "rotatable")
 RX_BIAS_TEE = ("unknown", "none", "switchable", "always_on")   # documentation-only receivers
@@ -161,19 +167,69 @@ def _rng(c: dict[str, Any]) -> tuple[float | None, float | None]:
     return c.get("min_mhz"), c.get("max_mhz")
 
 
-def freq_problems(layout: dict[str, Any], chain: list[str], freq_hz: float, antenna: dict[str, Any] | None) -> list[str]:
-    """Why a signal at freq_hz may not get through this path, from the ranges the owner entered."""
+def converted(c: dict[str, Any], in_mhz: float) -> float:
+    """What a converter part puts out for a signal of in_mhz."""
+    lo, mixing = float(c.get("lo_mhz") or 0), c.get("mixing") or "up"
+    return in_mhz - lo if mixing == "down" else lo - in_mhz if mixing == "inverting" else in_mhz + lo
+
+
+def unconverted(c: dict[str, Any], out_mhz: float) -> float:
+    """The input frequency a converter part turns into out_mhz."""
+    lo, mixing = float(c.get("lo_mhz") or 0), c.get("mixing") or "up"
+    return out_mhz + lo if mixing == "down" else lo - out_mhz if mixing == "inverting" else out_mhz - lo
+
+
+def chain_converters(layout: dict[str, Any], chain: list[str]) -> list[dict[str, Any]]:
+    comps = layout["components"]
+    return [comps[c] for c in chain if (comps.get(c) or {}).get("kind") == "converter"]
+
+
+def to_receiver_mhz(layout: dict[str, Any], chain: list[str], antenna_mhz: float) -> float:
+    """The frequency the receiver must tune for a signal the antenna hears at antenna_mhz."""
+    for c in chain_converters(layout, chain):
+        antenna_mhz = converted(c, antenna_mhz)
+    return antenna_mhz
+
+
+def chain_frequencies(layout: dict[str, Any], chain: list[str], freq_hz: float) -> tuple[float, list[float]]:
+    """For a receiver tuned to freq_hz: (MHz at the antenna, MHz at each part's input along the chain). Without a
+    converter every entry is freq_hz; a converter's own entry is its input frequency."""
     comps = layout["components"]
     mhz = freq_hz / 1e6
-    f = f"{mhz:.4f}".rstrip("0").rstrip(".") + " MHz"
+    at = [0.0] * len(chain)
+    for i in range(len(chain) - 1, -1, -1):
+        c = comps.get(chain[i]) or {}
+        if c.get("kind") == "converter":
+            mhz = unconverted(c, mhz)
+        at[i] = mhz
+    return mhz, at
+
+
+def _mhz_text(mhz: float) -> str:
+    return f"{mhz:.4f}".rstrip("0").rstrip(".") + " MHz"
+
+
+def freq_problems(layout: dict[str, Any], chain: list[str], freq_hz: float, antenna: dict[str, Any] | None) -> list[str]:
+    """Why a signal at freq_hz (the receiver's frequency) may not get through this path, from the ranges the owner
+    entered. Parts before a converter are checked at the frequency they see."""
+    comps = layout["components"]
+    rx_f = _mhz_text(freq_hz / 1e6)
+    ant_mhz, at = chain_frequencies(layout, chain, freq_hz)
     out: list[str] = []
+
+    def label(m: float) -> str:
+        return _mhz_text(m) if _mhz_text(m) == rx_f else f"{_mhz_text(m)} ({rx_f} at the receiver)"
     if antenna is not None:
         lo, hi = _rng(antenna)
-        if (lo is not None and mhz < lo) or (hi is not None and mhz > hi):
-            out.append(f"{f} is outside {antenna['name']}'s range ({_range_text(lo, hi)})")
-    for cid in chain:
+        if (lo is not None and ant_mhz < lo) or (hi is not None and ant_mhz > hi):
+            out.append(f"{label(ant_mhz)} is outside {antenna['name']}'s range ({_range_text(lo, hi)})")
+    if ant_mhz <= 0:
+        out.append(f"{rx_f} at the receiver is no real frequency at the antenna through "
+                   f"{', '.join(c['name'] for c in chain_converters(layout, chain))}")
+    for cid, mhz in zip(chain, at):
         c = comps.get(cid) or {}
         lo, hi = _rng(c)
+        f = label(mhz)
         if c.get("kind") == "filter":
             t = c.get("filter_type")
             if t == "bandpass" and ((lo is not None and mhz < lo) or (hi is not None and mhz > hi)):
@@ -184,8 +240,10 @@ def freq_problems(layout: dict[str, Any], chain: list[str], freq_hz: float, ante
                 out.append(f"{f} is above {c['name']}'s cutoff ({hi:g} MHz)")
             elif t == "highpass" and lo is not None and mhz < lo:
                 out.append(f"{f} is below {c['name']}'s cutoff ({lo:g} MHz)")
-        elif c.get("kind") == "amplifier" and ((lo is not None and mhz < lo) or (hi is not None and mhz > hi)):
-            out.append(f"{f} is outside {c['name']}'s rated range ({_range_text(lo, hi)})")
+        elif c.get("kind") in ("amplifier", "converter") and ((lo is not None and mhz < lo) or
+                                                                (hi is not None and mhz > hi)):
+            out.append(f"{f} is outside {c['name']}'s {'input' if c['kind'] == 'converter' else 'rated'} range "
+                       f"({_range_text(lo, hi)})")
     return out
 
 
@@ -406,6 +464,11 @@ def _component(cid: str, c: dict[str, Any], errors: list[str]) -> dict[str, Any]
             errors.append(f"{cid}: a splitter has 2-{MAX_PORTS} outputs")
     elif kind == "cable":
         out["length_m"] = _num(c, "length_m", cid, errors)
+    elif kind == "converter":
+        out["lo_mhz"] = _num(c, "lo_mhz", cid, errors)
+        out["mixing"] = _choice(c.get("mixing"), MIXING)
+        if out["lo_mhz"] is None or out["lo_mhz"] <= 0:
+            errors.append(f"part {cid}: a converter needs its LO frequency (MHz, above 0)")
     elif kind == "switch":
         raw_ports = c.get("ports") or {}
         if cid == SWITCH_ID:
@@ -614,7 +677,7 @@ def _bias(r: dict[str, Any], rx: Any) -> tuple[bool | None, bool | None]:
 def _power_warnings(rid: str, r: dict[str, Any], chain: list[dict[str, Any]], rx: Any) -> list[str]:
     out: list[str] = []
     can, fixed = _bias(r, rx)
-    ext = [c for c in chain if c["power"] == "external" and c["kind"] == "amplifier"]
+    ext = [c for c in chain if c["power"] == "external" and c["kind"] in ("amplifier", "converter")]
     needs = [c for c in chain if c["power"] == "bias_tee"]
     if fixed is True and ext:
         out.append(f"{rid}'s bias tee is permanently on and its DC would reach "
@@ -645,16 +708,26 @@ def _freq_warnings(layout: dict[str, Any], rid: str, r: dict[str, Any], ids: lis
         rlo, rhi = r.get("min_mhz"), r.get("max_mhz")
     if ant is not None:
         alo, ahi = _rng(ant)
-        if None not in (alo, ahi, rlo, rhi) and (ahi < rlo or alo > rhi):
-            out.append(f"{rid}: {ant['name']} ({_range_text(alo, ahi)}) and the receiver ({_range_text(rlo, rhi)}) "
+        conv = chain_converters(layout, ids)
+        # the antenna's range as the receiver sees it, through any converters
+        if conv and None not in (alo, ahi):
+            ends = sorted(to_receiver_mhz(layout, ids, m) for m in (alo, ahi))
+            slo, shi, via = ends[0], ends[1], f" ({_range_text(*ends)} after {', '.join(c['name'] for c in conv)})"
+        else:
+            slo, shi, via = alo, ahi, ""
+        if None not in (slo, shi, rlo, rhi) and (shi < rlo or slo > rhi):
+            out.append(f"{rid}: {ant['name']} ({_range_text(alo, ahi)}){via} and the receiver ({_range_text(rlo, rhi)}) "
                        "have no frequencies in common")
+        flo, fhi = alo, ahi                     # the antenna's range as each part sees it
         for cid in ids:
             c = comps[cid]
             lo, hi = _rng(c)
-            if c["kind"] == "filter" and c.get("filter_type") == "bandpass" and None not in (lo, hi, alo, ahi) \
-                    and (hi < alo or lo > ahi):
+            if c["kind"] == "filter" and c.get("filter_type") == "bandpass" and None not in (lo, hi, flo, fhi) \
+                    and (hi < flo or lo > fhi):
                 out.append(f"{rid}: {c['name']}'s passband ({_range_text(lo, hi)}) is outside {ant['name']}'s range "
-                           f"({_range_text(alo, ahi)})")
+                           f"({_range_text(flo, fhi)}{' at that point' if (flo, fhi) != (alo, ahi) else ''})")
+            if c["kind"] == "converter" and None not in (flo, fhi):
+                flo, fhi = sorted((converted(c, flo), converted(c, fhi)))
     if rx is not None and rx.auto.get("enabled"):
         try:
             radio = auto_radio(rx)
@@ -1039,7 +1112,10 @@ class RfLayout:
 
     def _derived(self, layout: dict[str, Any]) -> dict[str, Any]:
         return {rid: {**{k: (list(v) if isinstance(v, tuple) else v) for k, v in derive(layout, rid).items()},
-                      "full_chain": full_chain(layout, rid)}
+                      "full_chain": full_chain(layout, rid),
+                      # converters on the path: what the receiver tunes is the antenna frequency moved by their LOs
+                      "converters": [{k: c.get(k) for k in ("id", "name", "lo_mhz", "mixing")}
+                                     for c in chain_converters(layout, full_chain(layout, rid))]}
                 for rid in layout["receivers"]}
 
     def view(self) -> dict[str, Any]:
@@ -1049,6 +1125,7 @@ class RfLayout:
                 "kinds": list(KINDS), "statuses": list(STATUSES), "powers": list(POWER), "switch_id": SWITCH_ID,
                 "switch_receiver": _switch_receiver(self.s), "warnings": validate(cur["layout"], self.s)[2],
                 "options": {"supply": list(SUPPLY), "dc_pass": list(DC_PASS), "filter_types": list(FILTER_TYPES),
+                            "mixing": list(MIXING),
                             "polarizations": list(POLARIZATIONS), "mounts": list(MOUNTS), "rx_bias_tee": list(RX_BIAS_TEE),
                             "gain_modes": list(GAIN_MODES), "max_ports": MAX_PORTS}}
 

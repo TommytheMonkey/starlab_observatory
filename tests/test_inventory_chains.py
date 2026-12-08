@@ -284,3 +284,40 @@ def test_a_recording_through_a_splitter_keeps_its_whole_path(rf, env):
     assert snap["text"] == "Discone > Nooelec LaNA > 2-way splitter > OBS-R02"
     assert not any(c.get("shared") for c in snap["chain"])
     assert lay == rf.current["layout"]
+
+
+def test_a_converter_moves_the_frequencies_after_it(rf, env):
+    """The Ham It Up between the MLA-30 and the NESDR (2026-12-08): the receiver tunes the HF frequency + 125 MHz."""
+    lay = owner_layout(rf)
+    part(lay, "MLA-30-LOOP", "MLA-30 loop", "antenna", min_mhz=0.1, max_mhz=30)
+    part(lay, "HAMITUP-125", "Ham It Up", "converter", power="external", supply="connected", lo_mhz=125)
+    lay["components"]["DISCONE"].update(min_mhz=0.1, max_mhz=20)               # without a converter: no overlap
+    lay["receivers"]["OBS-R02"]["chain"] = ["MLA-30-LOOP", "HAMITUP-125"]
+    lay["components"].pop("LANA", None)
+    w = warnings(rf, lay)
+    assert not any(x.startswith("OBS-R02:") and "no frequencies in common" in x for x in w), w
+    rf.save(lay, rf.current["version"], "owner (web)")
+    view = rf.view()
+    assert view["derived"]["OBS-R02"]["converters"] == [{"id": "HAMITUP-125", "name": "Ham It Up", "lo_mhz": 125.0,
+                                                         "mixing": "up"}]
+    chain = ["MLA-30-LOOP", "HAMITUP-125"]
+    assert rflayout.chain_frequencies(rf.current["layout"], chain, 135_000_000) == (10.0, [10.0, 10.0])
+    assert rflayout.to_receiver_mhz(rf.current["layout"], chain, 14.23) == pytest.approx(139.23)
+    ant = rf.current["layout"]["components"]["MLA-30-LOOP"]
+    assert rflayout.freq_problems(rf.current["layout"], chain, 139_230_000, ant) == []           # 20 m, converted
+    assert rflayout.freq_problems(rf.current["layout"], chain, 14_230_000, ant) == [
+        "-110.77 MHz (14.23 MHz at the receiver) is outside MLA-30 loop's range (0.1–30 MHz)",
+        "14.23 MHz at the receiver is no real frequency at the antenna through Ham It Up"]
+
+
+def test_converter_mixing_and_lo_are_checked(rf):
+    lay = owner_layout(rf)
+    part(lay, "LNB", "LNB", "converter", lo_mhz=9750, mixing="down")
+    part(lay, "BAD", "No LO", "converter")
+    res = rf.save(lay, rf.current["version"], "owner (web)", dry_run=True)
+    assert "part BAD: a converter needs its LO frequency (MHz, above 0)" in res["errors"]
+    c = {"lo_mhz": 9750, "mixing": "down"}
+    assert rflayout.converted(c, 10489.5) == pytest.approx(739.5)
+    assert rflayout.unconverted(c, 739.5) == pytest.approx(10489.5)
+    inv = {"lo_mhz": 10600, "mixing": "inverting"}
+    assert rflayout.unconverted(inv, rflayout.converted(inv, 10700)) == pytest.approx(10700)

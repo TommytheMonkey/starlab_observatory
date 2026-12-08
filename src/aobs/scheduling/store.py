@@ -647,7 +647,8 @@ class Scheduler:
 
     def next_reservation(self, receiver_id: str, after: dt.datetime) -> dt.datetime | None:
         """Start of the next holding reservation on this physical device (for capping ad-hoc leases). The broker names
-        receivers by serial, which is not the receiver ID for one added in the web UI (OBS-R08 has serial OBS-R05)."""
+        receivers by serial, which is not the receiver ID for one added in the web UI (an ID chosen there, e.g. OBS-R08 for
+        the dongle with serial OBS-R05 until `starlab receiver-rename` on 2026-12-08)."""
         rx = self.receivers.get(receiver_id) or next(
             (r for r in self.receivers.values() if r.serial == receiver_id and not r.remote), None)
         if rx is None:

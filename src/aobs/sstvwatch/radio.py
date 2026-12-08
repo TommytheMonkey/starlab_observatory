@@ -43,6 +43,15 @@ class SoapySource:
             self.sdr = SoapySDR.Device(args)
         except Exception as exc:  # noqa: BLE001
             raise RadioError(f"cannot open {args}: {exc}") from None
+        if driver == "rtlsdr":
+            # Never direct sampling (the RTL-SDR Blog driver switches it on by itself below 24 MHz; with an
+            # upconverter in front the receiver never tunes there anyway) and never the bias tee: the MLA-30 has its
+            # own injector and DC would reach the converter's input (2026-12-08).
+            for key, value in (("direct_samp", "0"), ("biastee", "false")):
+                try:
+                    self.sdr.writeSetting(key, value)
+                except Exception:  # noqa: BLE001 - a SoapyRTLSDR without the setting has nothing to turn off
+                    pass
         self.sdr.setSampleRate(SOAPY_SDR_RX, 0, rate)
         got = self.sdr.getSampleRate(SOAPY_SDR_RX, 0)
         if abs(got - rate) > 1:

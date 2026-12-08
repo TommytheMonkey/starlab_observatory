@@ -189,15 +189,23 @@ class TestLab:
             reasons.append(f"{rid} (serial {rx.serial}) is not on USB: {presence.detail}")
         elif presence.connected is None:
             reasons.append(f"cannot confirm {rid} (serial {rx.serial}) is on USB right now: {presence.detail}")
+        leases = (self.broker_state().get("leases") or {}) if callable(self.broker_state) else {}
+        lease = leases.get(rid) or leases.get(rx.serial)
+        # A watcher that yields (the SSTV watch) holds the device open: the booking makes it stop, the way it stops
+        # for a scheduled recording, so neither its lease nor its open device keeps the test from starting.
+        yielding = bool(lease and lease.get("yields"))
+        notes: list[str] = []
+        if yielding:
+            notes.append(f"{lease.get('owner')} has {rid} now and will pause for this test, then come back")
         hw = getattr(getattr(self.svc, "runner", None), "hw", None)
-        if hw is not None and presence.connected is not False:
+        if hw is not None and presence.connected is not False and not yielding:
             try:
                 busy = hw.busy(rx)
             except Exception as exc:  # noqa: BLE001
                 busy = [f"could not check ({exc})"]
             if busy:
                 reasons.append(f"{rid} is open in another program right now: {', '.join(map(str, busy))}")
-        if rx.driver != "sdrplay" and presence.connected is not False:
+        if rx.driver != "sdrplay" and presence.connected is not False and not yielding:
             u = self.s.usb_usage(rx)
             if u and u["claimed"] and not u["holders"]:
                 reasons.append(f"{rid}'s USB interface is claimed by another program right now ({u['detail']})")
@@ -208,8 +216,7 @@ class TestLab:
                     reasons.append(f"{rx.legacy_unit or 'a recorder'} is writing an RSP1B recording right now")
             except Exception:  # noqa: BLE001
                 pass
-        lease = (self.broker_state().get("leases") or {}).get(rid) if callable(self.broker_state) else None
-        if lease:
+        if lease and not yielding:
             reasons.append(f"{rid} is leased to {lease.get('owner')} ({lease.get('purpose') or 'no purpose given'})")
         for sess in self.s.session_conflicts(rx.serial, now, end):
             reasons.append(f"{rid} is in an SDR++ session ({sess['created_by']}, until {fmt_clock(sess['ends_at'])}); "
@@ -230,7 +237,8 @@ class TestLab:
                 else:
                     reasons.append(f"{what} reserves {rid} from {fmt_clock(nxt['reservation_start'], seconds=True)}; a {duration_s} s "
                                    f"test would end too close to it. Try after {fmt_clock(nxt['reservation_end'])}")
-        return {"available": not reasons, "reasons": reasons, "presence": presence.as_dict(), "next_reservation": next_res,
+        return {"available": not reasons, "reasons": reasons, "notes": notes, "presence": presence.as_dict(),
+                "next_reservation": next_res,
                 "would_start": start.isoformat(), "would_end": end.isoformat(), "checked_at": now.isoformat()}
 
     # ================================================================ starting a test

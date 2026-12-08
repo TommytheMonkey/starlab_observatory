@@ -137,6 +137,15 @@ def test_second_owner_is_refused_and_same_owner_renews(setup):
     assert broker.lease("agent")["token"] == first["token"]
 
 
+def test_a_yielding_lease_says_so_and_loses_its_renewal_to_a_booking(setup):
+    broker, _, clock = setup
+    lease = broker.lease("sstv-watch", "SSTV watch", ttl_s=120, yields=True)
+    assert lease["yields"] and broker.state()["leases"]["OBS-R05"]["yields"]
+    broker.reservation_guard = lambda rx, now: clock.now + dt.timedelta(seconds=25)    # a Verify run, just booked
+    with pytest.raises(BrokerError, match="reserved for a scheduled recording"):
+        broker.renew(lease["token"], 120)
+
+
 def test_unlisted_receiver_and_empty_port_refused(setup):
     broker, _, _ = setup
     with pytest.raises(BrokerError):

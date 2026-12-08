@@ -72,9 +72,10 @@ def _parse(ts: str) -> dt.datetime:
 class LeaseKeeper:
     def __init__(self, client: BrokerClient, receiver: str, owner: str, port: int | None, ttl_s: int,
                  renew_every_s: float, clock: Callable[[], dt.datetime] = lambda: dt.datetime.now(UTC),
-                 margin_s: float = 15.0, purpose: str = "satcom pirate watch (243-270 MHz)"):
+                 margin_s: float = 15.0, purpose: str = "satcom pirate watch (243-270 MHz)", yields: bool = False):
         self.client = client
         self.purpose = purpose
+        self.yields = yields      # the broker may book Verify/Test runs over this lease (it ends like for a recording)
         self.receiver = receiver
         self.owner = owner
         self.port = port
@@ -97,6 +98,8 @@ class LeaseKeeper:
     def acquire(self) -> dict[str, Any]:
         body = {"owner": self.owner, "purpose": self.purpose, "ttl_s": self.ttl_s,
                 "receiver": self.receiver, "port": self.port}
+        if self.yields:
+            body["yields"] = True
         lease = self.client.call("POST", "/v1/lease", body)
         self.token = lease["token"]
         self.expires_at = _parse(lease["expires_at"])

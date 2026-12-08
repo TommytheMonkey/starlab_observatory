@@ -75,6 +75,14 @@ class Watcher:
     # The channel names this watcher may take (None = every channel). A receiver that can't tune some of them (an
     # RTL-SDR has nothing below ~24 MHz) lists the ones it can; the rotation still never puts two watchers together.
     channels: list[str] | None = None
+    # A converter between the antenna and the receiver (the Ham It Up upconverter on the NESDR, 2026-12-08: output =
+    # input + 125 MHz): the receiver tunes channel + lo_offset_hz, and everything is still logged and labelled with
+    # the channel's real frequency. 0 = no converter. A downconverter that subtracts its LO is a negative offset.
+    lo_offset_hz: int = 0
+
+    def tuned_hz(self, hz: int) -> int:
+        """Where the receiver tunes for a signal at `hz` at the antenna."""
+        return int(hz) + int(self.lo_offset_hz)
 
     def may_take(self, channel: str) -> bool:
         return self.channels is None or channel in self.channels
@@ -172,6 +180,11 @@ class Settings:
                 unknown = [n for n in w.channels if n not in names]
                 if unknown:
                     raise ValueError(f"{w.receiver}: unknown channel(s) {unknown}; the channels are {names}")
+            if isinstance(w.lo_offset_hz, bool) or not isinstance(w.lo_offset_hz, int):
+                raise ValueError(f"{w.receiver}: lo_offset_hz must be a whole number of Hz, e.g. 125_000_000")
+            low = [c.name for c in self.channels if w.may_take(c.name) and w.tuned_hz(c.hz) <= 0]
+            if low:
+                raise ValueError(f"{w.receiver}: lo_offset_hz {w.lo_offset_hz} would tune {low} below 0 Hz")
             if self.audio_rate and w.sample_rate_hz % self.audio_rate:
                 raise ValueError(f"{w.receiver}: sample_rate_hz {w.sample_rate_hz} must be a multiple of "
                                  f"audio_rate {self.audio_rate}")

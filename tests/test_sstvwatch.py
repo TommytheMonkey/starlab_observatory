@@ -455,3 +455,111 @@ def test_settings_file_is_checked(tmp_path):
     with pytest.raises(ValueError, match="mode must be one of"):
         cfgmod.load(p)
     assert cfgmod.load(tmp_path / "missing.toml").watchers[0].receiver == "OBS-R10"
+
+
+def test_a_converter_offset_tunes_above_the_channel_but_files_the_real_frequency(tmp_path):
+    """The Ham It Up in front of the NESDR (2026-12-08): tune 14.230 + 125 MHz, label 14.230 MHz."""
+    sent = Sent()
+    keeper = FakeKeeper()
+    holder: dict[str, Any] = {}
+    src = FakeSource(ssb_iq(sstv_audio("Robot 36")), lambda: holder["st"].stopping.set())
+    s = settings(tmp_path, dwell_s=60, min_dwell_s=60)
+    s.watchers[0].lo_offset_hz = 125_000_000
+    s.validate()
+    st = Station(s, keeper=lambda w: keeper, source=lambda w: src, send=sent, decoder=inline, clock=lambda: T0,
+                 iss_roots=(), chain=lambda rx: 125_000_000)
+    holder["st"] = st
+    w = st.watchers[0]
+    w.cycle()
+    st.jobs.put(None)
+    st.decode_loop()
+    assert src.tuned[0] == 139_230_000 - TUNE_BELOW_HZ
+    rows = st.store.images()
+    assert rows[0]["freq_hz"] == 14_230_000 and rows[0]["band"] == "20m"
+    assert rows[0]["extra"]["tuned_hz"] == 139_230_000 and rows[0]["extra"]["lo_offset_hz"] == 125_000_000
+    assert "14.230 MHz USB" in sent[0][0] and "139" not in sent[0][0]
+    assert w.status()["lo_offset_hz"] == 125_000_000 and not w.chain_warning
+
+
+def test_a_layout_that_disagrees_with_the_offset_is_warned(tmp_path):
+    s = settings(tmp_path)
+    st = Station(s, keeper=lambda w: FakeKeeper(), source=lambda w: None, iss_roots=(), chain=lambda rx: 125_000_000)
+    w = st.watchers[0]
+    w.check_chain()
+    assert "converters adding 125 MHz, but lo_offset_hz is 0 MHz" in w.chain_warning
+    st.chain_offset_hz = lambda rx: None                      # no lane / no broker: nothing to say
+    w.check_chain()
+    assert w.chain_warning == ""
+
+
+def test_lo_offset_is_checked(tmp_path):
+    s = settings(tmp_path)
+    s.watchers[0].lo_offset_hz = -20_000_000                  # would put 80 m and 40 m below 0 Hz
+    with pytest.raises(ValueError, match="below 0 Hz"):
+        s.validate()
+    s.watchers[0].lo_offset_hz = 125.5e6
+    with pytest.raises(ValueError, match="whole number"):
+        s.validate()
+
+
+def test_the_watch_lease_yields_to_tests(tmp_path):
+    st = Station(settings(tmp_path), iss_roots=())
+    st._token = "x"
+    assert st._keeper(st.s.watchers[0]).yields
+
+
+def test_releasing_one_receiver_leaves_the_others_listening(tmp_path):
+    from aobs.sstvwatch.watch import receiver_held_back, write_control
+    s = settings(tmp_path)
+    write_control(s, released_receivers={"OBS-R05": None, "OBS-R07": "2026-01-01T00:00:00Z"})
+    ctl = __import__("aobs.sstvwatch.watch", fromlist=["read_control"]).read_control(s)
+    assert "resume --receiver OBS-R05" in receiver_held_back(ctl, "OBS-R05", T0)
+    assert receiver_held_back(ctl, "OBS-R07", T0) is None                     # expired
+    assert receiver_held_back(ctl, "OBS-R10", T0) is None
+    st = Station(s, keeper=lambda w: FakeKeeper(), source=lambda w: None, clock=lambda: T0, iss_roots=())
+    write_control(s, released_receivers={"OBS-R10": None})
+    st.watchers[0].cycle()
+    assert st.watchers[0].state == "released"
+
+
+def test_lo_check_finds_the_wwv_carrier_through_the_converter(tmp_path):
+    from aobs.sstvwatch import locheck
+    s = settings(tmp_path)
+    w = s.watchers[0]
+    calls: list[tuple[str, str]] = []
+
+    class Client:
+        def call(self, method: str, path: str, body: Any = None) -> dict[str, Any]:
+            calls.append((method, path))
+            return {"token": "lt"} if path == "/v1/lease" else {}
+
+    class Carrier:                                  # a carrier 40 Hz off, where WWV + LO should be, in noise
+        rate = RATE
+
+        def __init__(self) -> None:
+            self.center = 0
+            self.n = 0
+
+        def tune(self, hz: int) -> None:
+            self.center = hz
+
+        def read(self) -> np.ndarray:
+            t = (self.n + np.arange(8192)) / RATE
+            self.n += 8192
+            f = 135_000_040 - self.center if self.center < 136_000_000 else 1e9
+            rng = np.random.default_rng(self.n)
+            noise = (rng.normal(size=8192) + 1j * rng.normal(size=8192)) * 0.01
+            return (0.1 * np.exp(2j * np.pi * f * t) + noise).astype(np.complex64)
+
+        def close(self) -> None:
+            pass
+
+    rep = locheck.run(s, w, 125_000_000, (10_000_000, 15_000_000), 2.0, tmp_path / "out",
+                      source=lambda ww, g: Carrier(), client=Client(), say=lambda m: None)
+    ten, fifteen = rep["results"]
+    assert ten["found"] and abs(ten["peak_offset_hz"] - 40) < 15 and ten["tuned_center_hz"] == 135_000_000 - RATE // 4
+    assert not fifteen["found"]
+    assert pathlib.Path(ten["plot"]).is_file() and "works: 1 of 2" in rep["verdict"]
+    assert calls[0] == ("POST", "/v1/lease") and calls[-1] == ("DELETE", "/v1/lease/lt")
+    from aobs.sstvwatch.watch import read_control
+    assert read_control(s).get("released_receivers") == {}                  # handed back

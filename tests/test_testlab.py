@@ -181,6 +181,20 @@ def test_busy_or_leased_receivers_are_refused(env, lab):
     assert "leased to slack-agent" in lab.availability("OBS-R02")["reasons"][0]
 
 
+def test_a_watcher_that_yields_is_booked_over_and_the_booking_ends_its_lease(env, lab):
+    """Verify/Test on the SSTV watch's receiver (2026-12-08): its lease yields, so the test is booked; the broker's
+    reservation guard then refuses the watch's next renewal, and it lets go like it does for a recording."""
+    lab.hw.busy_with = ["pid 4242 (python)"]                   # the watch has the dongle open
+    lab.leases["OBS-R02"] = {"owner": "sstv-watch", "purpose": "SSTV watch", "yields": True}
+    av = lab.availability("OBS-R02", 10)
+    assert av["available"], av["reasons"]
+    assert "sstv-watch has OBS-R02 now and will pause for this test" in av["notes"][0]
+    t = lab.start("OBS-R02", BASE, "owner (web)")
+    rx = env.s.receivers["OBS-R02"]
+    nxt = env.s.next_reservation(rx.serial, env.s.clock())
+    assert nxt is not None and (nxt - env.s.clock()).total_seconds() < 60 and t["test_id"]
+
+
 @pytest.mark.parametrize("over, message", [
     ({"gain_db": 21}, "tuner's steps"),
     ({"duration_s": 3}, "duration"),

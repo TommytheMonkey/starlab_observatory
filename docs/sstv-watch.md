@@ -78,9 +78,24 @@ for ISS the pass recording.
 ## Notes
 
 - Each watcher can be limited to the channels its receiver can tune (`channels = [...]` in its `[[sstvwatch.watchers]]`
-  table; default all). RTL-SDRs hear nothing below ~24 MHz: tested 2026-12-07, the NESDR SMArt v5 (OBS-R08) in direct
+  table; default all). RTL-SDRs hear nothing below ~24 MHz: tested 2026-12-07, the NESDR SMArt v5 (OBS-R05) in direct
   sampling showed only its own 128 kHz-spaced spurs at 3.8-14.2 MHz, with or without the RTL's digital AGC. On the
-  MLA-30 it takes 10 m (28.680 USB), 6 m (50.680 USB) and the ISS (145.800 FM); see deploy/sstvwatch.example.toml.
+  MLA-30 alone it takes 10 m (28.680 USB), 6 m (50.680 USB) and the ISS (145.800 FM); see deploy/sstvwatch.example.toml.
+- A converter in front of a receiver (2026-12-08: the Nooelec Ham It Up, output = input + 125 MHz, between the MLA-30
+  and the NESDR): `lo_offset_hz = 125_000_000` in that watcher's table. The receiver tunes channel + offset; images,
+  logs, notifications and the gallery keep the real HF frequency (the tuned one is in each image's details). Taking the
+  converter out is that one line back to 0. Direct sampling and the bias tee are always off on an RTL watcher. Mark the
+  part as a Converter (LO 125 MHz) in the RF editor, in the receiver's path: the watch compares the path's LO with
+  `lo_offset_hz` at every lease and warns (log, status) when they differ. An inverting converter (out = LO - in) is
+  not supported by the watch.
+- `python -m aobs.sstvwatch lo-check [--receiver OBS-R05] [--lo 125e6]` checks a converter chain: it pauses only that
+  receiver, leases it as `sstv-lo-check`, tunes WWV 5/10/15 MHz + LO, and writes a spectrum plot per frequency and
+  lo-check.json under `<data_dir>/lo-check/<time>/`, then hands the receiver back. A carrier 10+ dB above the floor
+  within 5 kHz of where it should be = the chain works; its offset is the combined LO and dongle error.
+- `release --receiver OBS-R05` / `resume --receiver OBS-R05` pause one watcher; the others keep listening.
+- Verify and Test on the receivers the watch holds: its lease says it yields, so the Test Lab books the run instead
+  of refusing ("in use"); the booking makes the broker refuse the watch's next renewal (30 s before it, as for a
+  recording), the watcher closes the dongle, and it takes the receiver back after the run (within retry_lease_s).
 - OBS-R10 needs an HF antenna on its HF input; it is not behind ANTSW-01 (whose MA-30 loop on port 8 serves the
   switch's own receiver).
 - Tests (`tests/test_sstvwatch.py`) generate Robot 36, Martin 1, Scottie 1 and PD 120 with pysstv (an encoder only),

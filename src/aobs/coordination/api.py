@@ -25,6 +25,7 @@ class LeaseIn(BaseModel):
     ttl_s: int = 600
     receiver: str | None = None          # default: the broker's only lendable receiver
     port: int | None = None
+    yields: bool = False                 # the holder pauses for Verify/Test runs (it stops when a renewal is refused)
 
 
 class NotifyIn(BaseModel):
@@ -253,7 +254,7 @@ def create_app(broker: Broker, api_token: str, watchdog_s: float = 5.0,
 
     @app.post("/v1/lease", dependencies=deps)
     def lease(body: LeaseIn) -> dict[str, Any]:
-        return broker.lease(body.owner, body.purpose, body.ttl_s, body.receiver, body.port)
+        return broker.lease(body.owner, body.purpose, body.ttl_s, body.receiver, body.port, body.yields)
 
     @app.post("/v1/lease/{token}/renew", dependencies=deps)
     def renew(token: str, body: RenewIn) -> dict[str, Any]:
