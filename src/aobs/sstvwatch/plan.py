@@ -35,15 +35,17 @@ class Planner:
         self.s = s
         self.credit: dict[str, float] = {c.name: 0.0 for c in s.channels}
 
-    def next(self, now: dt.datetime, busy: set[str] = frozenset()) -> Dwell | None:
-        """The next dwell, avoiding channels in `busy` (held by another watcher). None if nothing is open."""
+    def next(self, now: dt.datetime, busy: set[str] = frozenset(),
+             allowed: set[str] | None = None) -> Dwell | None:
+        """The next dwell, avoiding channels in `busy` (held by another watcher) and, when `allowed` is given, any
+        channel outside it (the ones this watcher's receiver can tune). None if nothing is open."""
         day = is_daytime(self.s, now)
         open_ = [(c, c.weight(day)) for c in self.s.channels if c.weight(day) > 0]
         if not open_:
             return None
         for c, w in open_:
             self.credit[c.name] = self.credit.get(c.name, 0.0) + w
-        free = [(c, w) for c, w in open_ if c.name not in busy]
+        free = [(c, w) for c, w in open_ if c.name not in busy and (allowed is None or c.name in allowed)]
         if not free:
             return None
         # most credit first; ties to the heavier channel, then the order in the settings (20 m first)

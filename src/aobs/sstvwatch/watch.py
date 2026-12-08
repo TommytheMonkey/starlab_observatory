@@ -106,10 +106,10 @@ class Station:
             self.client().call("POST", "/v1/notifications", {"kind": "sstv", "text": text, "data": data})
 
     # ------------------------------------------------------------ channels
-    def take(self, receiver: str, now: dt.datetime):
+    def take(self, receiver: str, now: dt.datetime, allowed: set[str] | None = None):
         with self.lock:
             busy = {c for r, c in self.on.items() if r != receiver}
-            d = self.planner.next(now, busy)
+            d = self.planner.next(now, busy, allowed)
             if d is not None:
                 self.on[receiver] = d.channel.name
             else:
@@ -348,7 +348,8 @@ class HFWatcher(threading.Thread):
             src = self.st.source_for(self.w)
             while True:
                 self.check()
-                dwell = self.st.take(self.w.receiver, self.st.clock())
+                dwell = self.st.take(self.w.receiver, self.st.clock(),
+                                     set(self.w.channels) if self.w.channels is not None else None)
                 if dwell is None:
                     self.set_state("waiting", "no channel open at this hour")
                     self.st.stopping.wait(30)

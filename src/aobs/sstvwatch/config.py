@@ -72,6 +72,12 @@ class Watcher:
     gain_db: float | None = None       # None: the receiver's AGC (the HF+ has no manual gain)
     driver: str = "airspyhf"           # SoapySDR module
     serial: str = ""
+    # The channel names this watcher may take (None = every channel). A receiver that can't tune some of them (an
+    # RTL-SDR has nothing below ~24 MHz) lists the ones it can; the rotation still never puts two watchers together.
+    channels: list[str] | None = None
+
+    def may_take(self, channel: str) -> bool:
+        return self.channels is None or channel in self.channels
 
     @property
     def lease_port(self) -> int | None:
@@ -159,6 +165,16 @@ class Settings:
         names = [c.name for c in self.channels]
         if len(set(names)) != len(names):
             raise ValueError(f"channels: names must be unique ({names})")
+        for w in self.watchers:
+            if w.channels is not None:
+                if not w.channels or not isinstance(w.channels, list):
+                    raise ValueError(f"{w.receiver}: channels must be a non-empty list of channel names")
+                unknown = [n for n in w.channels if n not in names]
+                if unknown:
+                    raise ValueError(f"{w.receiver}: unknown channel(s) {unknown}; the channels are {names}")
+            if self.audio_rate and w.sample_rate_hz % self.audio_rate:
+                raise ValueError(f"{w.receiver}: sample_rate_hz {w.sample_rate_hz} must be a multiple of "
+                                 f"audio_rate {self.audio_rate}")
         for c in self.channels:
             if c.mode not in MODES:
                 raise ValueError(f"channel {c.name}: mode must be one of {MODES}, not {c.mode!r}")

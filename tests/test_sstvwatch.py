@@ -218,6 +218,46 @@ def test_two_watchers_never_share_a_channel(tmp_path):
         assert a.channel.name != b.channel.name
 
 
+NESDR_CHANNELS = [{"name": "6m", "hz": 50_680_000, "mode": "usb", "day_weight": 1.0, "night_weight": 0.5},
+                  {"name": "ISS-2m", "hz": 145_800_000, "mode": "fm", "day_weight": 1.0, "night_weight": 3.0}]
+
+
+def test_a_watcher_only_takes_the_channels_its_receiver_can_tune(tmp_path):
+    """The NESDR (OBS-R08) has nothing below ~24 MHz: it lists 10 m, 6 m and the ISS; the HF+ keeps its five."""
+    s = cfgmod.Settings(data_dir=str(tmp_path), channels=[*cfgmod.DEFAULT_CHANNELS, *NESDR_CHANNELS],
+                        watchers=[{"receiver": "OBS-R10", "channels": ["20m", "15m", "10m", "40m", "80m"]},
+                                  {"receiver": "OBS-R08", "driver": "rtlsdr", "serial": "OBS-R05",
+                                   "sample_rate_hz": 960_000, "channels": ["10m", "6m", "ISS-2m"]}])
+    s.validate()
+    hf, rtl = (set(w.channels) for w in s.watchers)
+    p = Planner(s)
+    for when in (T0, NIGHT):
+        for _ in range(30):
+            a = p.next(when, allowed=hf)
+            b = p.next(when, busy={a.channel.name} if a else set(), allowed=rtl)
+            assert a is None or a.channel.name in hf
+            assert b is not None and b.channel.name in rtl                 # always something open for the NESDR
+            assert a is None or a.channel.name != b.channel.name
+    night = {p.next(NIGHT, allowed=rtl).channel.name for _ in range(20)}
+    assert night <= {"6m", "ISS-2m"}                                         # 10 m is closed at night
+    assert p.next(T0, allowed={"nope"}) is None
+
+
+def test_watcher_channel_lists_and_rates_are_checked(tmp_path):
+    with pytest.raises(ValueError, match="unknown channel"):
+        cfgmod.Settings(data_dir=str(tmp_path), watchers=[{"receiver": "OBS-R08", "channels": ["2m"]}]).validate()
+    with pytest.raises(ValueError, match="non-empty"):
+        cfgmod.Settings(data_dir=str(tmp_path), watchers=[{"receiver": "OBS-R08", "channels": []}]).validate()
+    with pytest.raises(ValueError, match="multiple of"):
+        cfgmod.Settings(data_dir=str(tmp_path), watchers=[{"receiver": "OBS-R08", "sample_rate_hz": 1_000_000}]).validate()
+
+
+def test_fm_demod_at_the_rtl_rate_hears_sstv(tmp_path):
+    """The NESDR runs at 960 kS/s (80 x 12 kHz): 960 k -> 48 k (FM discriminator) -> 12 k audio."""
+    d = ChannelDemod(960_000, TUNE_BELOW_HZ, "fm")
+    assert d.stages == [20, 4]
+
+
 # ------------------------------------------------------------------ Slack
 def img(i: int, q: float = 0.8) -> dict[str, Any]:
     return {"id": i, "start_utc": "2026-11-24T17:00:00Z", "freq_hz": 14_230_000, "sideband": "usb", "band": "20m",

@@ -20,12 +20,17 @@ receiver = "OBS-R10"        # Airspy HF+, 768 kS/s, AGC
 antenna_port = "direct"
 serial = "3B528080C04446C7"
 
-# A second HF watcher takes the next channel in the rotation, never the same one, e.g.:
+# A second watcher takes the next channel in the rotation, never the same one. `channels` limits a watcher to the
+# channels its receiver can tune (default: all of them). An RTL-SDR hears nothing below ~24 MHz, so e.g. the NESDR
+# SMArt v5 on the MLA-30 loop (Starlab's OBS-R08; its USB serial still reads OBS-R05) takes 10 m, 6 m and the ISS:
 # [[sstvwatch.watchers]]
-# receiver = "OBS-R0x"
-# driver = "sdrplay"
-# sample_rate_hz = 768000
-# antenna_port = 8          # ANTSW-01 port 8: MA-30 loop (HF)
+# receiver = "OBS-R08"
+# driver = "rtlsdr"
+# serial = "OBS-R05"         # the dongle's USB serial, as SoapySDR sees it
+# sample_rate_hz = 960000    # a multiple of 48 kHz for the FM path (960 k -> 48 k -> 12 k)
+# antenna_port = "direct"
+# channels = ["10m", "6m", "ISS-2m"]
+# (then give the HF+ its own list too, e.g. channels = ["20m", "15m", "10m", "40m", "80m"])
 
 # Calling frequencies (dial frequency; USB/LSB/FM). Weights scale listening time by day and night.
 [[sstvwatch.channels]]
@@ -63,3 +68,19 @@ mode = "lsb"
 day_weight = 0.0
 night_weight = 2.0
 when = "night"
+
+
+# VHF channels for an RTL-SDR watcher (list them in that watcher's `channels`):
+# [[sstvwatch.channels]]
+# name = "6m"
+# hz = 50_680_000
+# mode = "usb"
+# day_weight = 1.0
+# night_weight = 0.5
+#
+# [[sstvwatch.channels]]
+# name = "ISS-2m"            # ARISS SSTV downlink; heard only while the ISS is overhead during an event
+# hz = 145_800_000
+# mode = "fm"
+# day_weight = 1.0
+# night_weight = 3.0

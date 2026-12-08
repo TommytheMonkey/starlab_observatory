@@ -77,6 +77,10 @@ for ISS the pass recording.
 
 ## Notes
 
+- Each watcher can be limited to the channels its receiver can tune (`channels = [...]` in its `[[sstvwatch.watchers]]`
+  table; default all). RTL-SDRs hear nothing below ~24 MHz: tested 2026-12-07, the NESDR SMArt v5 (OBS-R08) in direct
+  sampling showed only its own 128 kHz-spaced spurs at 3.8-14.2 MHz, with or without the RTL's digital AGC. On the
+  MLA-30 it takes 10 m (28.680 USB), 6 m (50.680 USB) and the ISS (145.800 FM); see deploy/sstvwatch.example.toml.
 - OBS-R10 needs an HF antenna on its HF input; it is not behind ANTSW-01 (whose MA-30 loop on port 8 serves the
   switch's own receiver).
 - Tests (`tests/test_sstvwatch.py`) generate Robot 36, Martin 1, Scottie 1 and PD 120 with pysstv (an encoder only),
