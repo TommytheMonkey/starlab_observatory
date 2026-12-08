@@ -1,0 +1,43 @@
+[Unit]
+Description=Starlab Sub-GHz watch (YARD Stick One band monitor and burst log, receive only)
+Documentation=file:///home/tommy/starlab-yardstick/docs/subghz.md
+Wants=network-online.target
+After=network-online.target starlab.service
+RequiresMountsFor=/data/archive
+
+[Service]
+Type=simple
+# Runs as tommy, like the RF log watch: the broker token (~/.config/observatory/broker.env) for its API, and the YARD
+# Stick One over libusb (udev gives 1d50:605b to dialout/uaccess). It is not a Starlab receiver and holds no lease;
+# nothing else in Starlab opens it. Receive only: the code has no transmit command (src/aobs/subghz/cc1111.py).
+# Code: the installed Starlab (/opt/starlab).
+User=tommy
+Group=tommy
+SupplementaryGroups=dialout
+Environment=PYTHONUNBUFFERED=1
+Environment=SUBGHZ_CONFIG=/home/tommy/.config/starlab/subghz.toml
+ExecStart=/opt/starlab/venv/bin/python -m aobs.subghz run
+Restart=on-failure
+RestartSec=30
+# SIGTERM: the dongle goes to IDLE and is released, the current minute of spectrum is saved.
+TimeoutStopSec=20
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/data/archive/subghz
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+# USB device nodes only (libusb opens /dev/bus/usb/*); no other devices.
+DevicePolicy=closed
+DeviceAllow=char-usb_device rw
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+IPAddressDeny=any
+IPAddressAllow=localhost
+Nice=5
+MemoryMax=256M
+CPUQuota=50%
+
+[Install]
+WantedBy=multi-user.target

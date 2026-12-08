@@ -1,0 +1,15 @@
+# Sub-GHz watch (aobs.subghz): the YARD Stick One as a receive-only band monitor and burst logger. Copied to
+# ~/.config/starlab/subghz.toml by deploy/subghz/setup-subghz.sh (never overwritten). Every key is optional.
+[subghz]
+serial = "009a"                     # the YS1's USB serial (lsusb -v -d 1d50:605b | grep iSerial); "" = the first one
+mode = "both"                       # starting mode: both | monitor | listen | off (the page changes it; kept in
+                                    # /data/archive/subghz/control.json)
+sweep_s = 20                        # "both": 20 s of band monitor, then 40 s listening, repeat
+listen_s = 40
+preset = "433-ook"                  # 433-ook 315-ook 345-ook 319-ook 908-zwave 915-fsk (the page also takes Custom)
+squelch_db = 8.0                    # a burst = this many dB above the running floor
+# segments = [[300.5, 318.0, 100], ...]  # band-monitor segments [lo MHz, hi MHz, step kHz]; see aobs/subghz/config.py
+data_dir = "/data/archive/subghz"
+control_port = 8763                 # 127.0.0.1: /v1/subghz, broker token
+spectrum_days = 7                   # per-minute spectrum kept this long (~2.3 MB a day)
+bursts_days = 30
