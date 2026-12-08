@@ -113,6 +113,9 @@ def main() -> int:
         print(f"  {rid:10} {' > '.join(r.get('chain') or []) or '(empty)'}"
               + (f"   feed={r['feed']}" if r.get("feed") else ""))
     print(f"\n{R09} lane notes: {json.dumps(lanes.get(R09, {}).get('notes', ''))}")
+    for gp in lanes.get(R09, {}).get("gain_profiles") or []:
+        print(f"{R09} gain profile {gp.get('name')!r}: antenna={gp.get('antenna')!r} mode={gp.get('gain_mode')} "
+              f"gain_db={gp.get('gain_db')} default={bool(gp.get('default'))}")
     for r in inv:
         notes = (r["config"] or {}).get("notes", "")
         if r["id"] == R09 or STALE.search(notes or "") or STALE.search(r["name"] or ""):
@@ -203,6 +206,22 @@ def main() -> int:
                         "SMArTee XTR (OBS-R11) through the 2 m bandpass, for ISS SSTV 145.800 and APRS 144.390.").strip()
     cs[lana]["power"], cs[lana]["supply"] = "external", a.lana_supply
     rs[R09]["notes"] = clean_notes(rs[R09].get("notes", ""))
+    # Gain profiles: with no switch, a profile can't name a switch-port antenna. The discone's profiles become R09's
+    # own (no antenna, same gain); profiles for any other antenna (the 2 m Eggbeater) go with it.
+    profiles = []
+    for gp in rs[R09].get("gain_profiles") or []:
+        if gp.get("antenna") in (None, "", disc):
+            gp = {k: v for k, v in gp.items() if k != "antenna"}
+            profiles.append(gp)
+            print(f"gain profile {gp.get('name')!r}: kept as R09's own (gain {gp.get('gain_db')} dB, {gp.get('gain_mode')})")
+        else:
+            print(f"gain profile {gp.get('name')!r} dropped (it was for {gp.get('antenna')})")
+    if sum(1 for gp in profiles if gp.get("default")) > 1:          # one default per receiver without a switch
+        first = True
+        for gp in profiles:
+            if gp.get("default"):
+                gp["default"], first = first, False
+    rs[R09]["gain_profiles"] = profiles
     norm, errors, warns = validate(lay, s)
     print(json.dumps({"layout_version": cur["version"], "errors": errors, "warnings": warns}, indent=2))
     if errors:
@@ -211,6 +230,10 @@ def main() -> int:
         return 1
     new = rf._insert(norm, AUTHOR, f"{R09}: {' > '.join(new_chain)}; ANTSW-01 and {egg} to the parts bin")
     print(f"saved layout version {new['version']}")
+    check = RfLayout(Scheduler(config, engine)).load()          # what the broker will load at start
+    _, cerr, _ = validate(check["layout"], s)
+    print(f"check: the latest layout is v{check['version']} and "
+          + ("validates" if not cerr else f"does NOT validate: {cerr}"))
 
     # 3. R09's inventory notes (a web-added receiver; a toml one keeps its notes in the file)
     row = next((r for r in inv if r["id"] == R09), None)

@@ -53,7 +53,12 @@ def site(tmp_config, tmp_path, monkeypatch):
     c["NOOELEC-LAN"] = part("NOOELEC-LAN", "amplifier", "NOOELEC LANA WB", power="external", supply="connected")
     c["NOOELEC-FM-BANDSTO"] = part("NOOELEC-FM-BANDSTO", "filter", "NOOELEC FM Bandstop")
     lay["receivers"]["OBS-R09"] = {"id": "OBS-R09", "chain": ["ANTSW-01", "NOOELEC-LA", "NOOELEC-FM-BANDST"],
-                                   "notes": "RTL-SDR Blog V3\ndongle swap test since 2026-11-15 (5-7 days planned)"}
+                                   "notes": "RTL-SDR Blog V3\ndongle swap test since 2026-11-15 (5-7 days planned)",
+                                   "gain_profiles": [
+                                       {"name": "Discone + LaNA", "antenna": "DISCONE", "gain_mode": "manual",
+                                        "gain_db": 20.7, "default": True},
+                                       {"name": "Eggbeater 2m", "antenna": "PART-3", "gain_mode": "manual",
+                                        "gain_db": 38.6, "default": True}]}
     lay["receivers"]["OBS-R02"]["chain"] = ["EGG-70", "NOOELEC-FM-BANDSTO", "NOOELEC-LAN"]
     rf.save(lay, rf.current["version"], "owner (web)")
 
@@ -98,6 +103,10 @@ def test_apply_without_the_switch(site, monkeypatch, capsys):
     lay, s = latest(cfg, engine)
     r = lay["receivers"]
     assert r["OBS-R09"]["chain"] == ["DISCONE", "NOOELEC-LA"]
+    gp = r["OBS-R09"]["gain_profiles"]
+    assert [(g["name"], g.get("antenna"), g["gain_db"], g.get("default")) for g in gp] == [
+        ("Discone + LaNA", None, 20.7, True)]
+    assert "validates" in out and "does NOT" not in out
     assert r["OBS-R02"]["chain"] == ["EGG-70", "NOOELEC-FM-BANDSTO", "NOOELEC-LAN"]       # the other path untouched
     c = lay["components"]
     assert all(v is None for v in c["ANTSW-01"]["ports"].values()) and "parts bin" in c["ANTSW-01"]["notes"]
