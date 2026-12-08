@@ -91,7 +91,7 @@ def s(tmp_path):
 def make(s, broker=None, procs=None, holders=(), forced=False, events=None):
     events = events if events is not None else []
     broker = broker or FakeBroker()
-    keeper = LeaseKeeper(broker, s.receiver, s.lease_owner, s.antenna_port, s.lease_ttl_s, 3600)
+    keeper = LeaseKeeper(broker, s.receiver, s.lease_owner, s.lease_port, s.lease_ttl_s, 3600)
     procs = list(procs if procs is not None else [FakeProc()])
 
     def popen(argv, **kw):
@@ -129,6 +129,30 @@ def test_owner_rflog_leases_port_2_bias_off_then_rtl433(s):
     assert w.decodes == 1 and w.status()["last_decode_at"]
     st = json.loads(s.path("status.json").read_text())
     assert st["state"] == "running" and st["owner"] == "rflog" and st["antenna_port"] == 2
+
+
+def test_direct_antenna_leases_no_switch_port(tmp_path):
+    # 2026-12-08: ANTSW-01 bypassed, R09 wired straight to the discone (via the LaNA); a stale port in control.json from
+    # the page is ignored, and the broker is never asked for a port (it would refuse one for a receiver it doesn't switch)
+    s = config.Settings(data_dir=str(tmp_path), antenna_port="direct", antenna="discone (via the LaNA)").validate()
+    daemon.write_control(s, owner="rflog", antenna_port=2)
+    w, broker, events = make(s)
+    w.step()
+    assert broker.calls[0][:2] == ("POST", "/v1/lease") and broker.calls[0][2].get("port") is None
+    st = w.status()
+    assert w.state == "running" and st["antenna_port"] is None and st["antenna_direct"] is True
+    assert st["antenna"] == "discone (via the LaNA)" and "discone (via the LaNA)" in w.detail
+    w.step()                                                  # nothing tries to select a port while running
+    assert not any("/port" in c[1] for c in broker.calls)
+    srv = control.ControlServer(s, TOKEN, w, FakePirate(), port=0)
+    srv.start()
+    try:
+        code, out = _call(srv.port, "POST", "/v1/rflog/antenna", {"port": 2})
+        assert code == 409 and "wired directly" in out["detail"]
+        code, snap = _call(srv.port, "GET", "/v1/rflog")
+        assert snap["antennas"] == {} and snap["coverage_note"] == "" and snap["status"]["antenna_direct"] is True
+    finally:
+        srv.stop()
 
 
 def test_scheduled_recording_takes_the_receiver_and_the_watch_waits(s):
@@ -339,6 +363,8 @@ def test_config_refuses_unknown_keys_and_bad_values(tmp_path):
     p.write_text('[rflog]\nreciever = "OBS-R09"\n')
     with pytest.raises(ValueError, match="unknown"):
         config.load(str(p))
+    p.write_text("[rflog]\nantenna_port = \"direct\"\n")
+    assert config.load(str(p)).lease_port is None and config.load(str(p)).direct
     p.write_text("[rflog]\nantenna_port = 3\n")
     with pytest.raises(ValueError, match="antenna_port"):
         config.load(str(p))

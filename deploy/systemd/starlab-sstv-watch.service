@@ -1,5 +1,5 @@
 [Unit]
-Description=Starlab SSTV watch (HF SSTV calling frequencies on OBS-R10; ISS images from the archive)
+Description=Starlab SSTV watch (HF SSTV calling frequencies on OBS-R10 and OBS-R05; ISS images from the archive)
 Documentation=file:///home/tommy/starlab-dev/docs/sstv-watch.md
 Wants=network-online.target
 After=network-online.target starlab.service

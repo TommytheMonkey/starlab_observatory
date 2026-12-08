@@ -35,7 +35,9 @@ def parse_gain(v: Any) -> str:
 @dataclasses.dataclass
 class Settings:
     receiver: str = "OBS-R09"
-    antenna_port: int = 2                   # ANTSW-01: 1 = M2 Eggbeater (135-150 MHz), 2 = discone (via LaNA)
+    antenna_port: int | str = 2             # ANTSW-01: 1 = M2 Eggbeater (135-150 MHz), 2 = discone (via LaNA);
+                                            # "direct" = wired to `antenna` with no switch (the lease selects no port)
+    antenna: str = "discone"                # what a "direct" receiver is wired to, for the status and the page
     frequencies: list[str] = dataclasses.field(default_factory=lambda: list(US_PLAN))
     hop_s: int = 15                         # rtl_433 -H: seconds on each frequency before retuning
     sample_rate: str = "1000k"
@@ -54,12 +56,22 @@ class Settings:
     piratewatch_receiver: str = "OBS-R09"   # the handover only applies while the pirate watch uses this receiver
     rtl_433: str = "rtl_433"
 
+    @property
+    def direct(self) -> bool:
+        return self.antenna_port == "direct"
+
+    @property
+    def lease_port(self) -> int | None:
+        """The ANTSW-01 port the lease asks the broker for; None when the receiver is wired directly."""
+        return None if self.direct else int(self.antenna_port)
+
     def path(self, name: str) -> pathlib.Path:
         return pathlib.Path(self.data_dir).expanduser() / name
 
     def validate(self) -> "Settings":
-        if self.antenna_port not in (1, 2):
-            raise ValueError("antenna_port must be 1 (M2 Eggbeater) or 2 (discone)")
+        if self.antenna_port != "direct" and (isinstance(self.antenna_port, bool) or self.antenna_port not in (1, 2)):
+            raise ValueError('antenna_port must be "direct", 1 (M2 Eggbeater) or 2 (discone)')
+        self.antenna = str(self.antenna or "").strip()[:80] or "discone"
         if not 1 <= len(self.frequencies) <= 16:
             raise ValueError("frequencies: 1-16 entries")
         for f in self.frequencies:

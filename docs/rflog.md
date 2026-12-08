@@ -3,7 +3,7 @@
 BlueWatch's RF log (tyre sensors, weather stations, remotes, doorbells, meters) needs a receiver. Starlab keeps
 owning every SDR, so Starlab runs the radio and BlueWatch only reads the result:
 
-    ANTSW-01 port 2 (discone) -> OBS-R09 (RTL-SDR Blog V3)
+    discone -> Nooelec LaNA (own power) -> OBS-R09 (RTL-SDR Blog V3)   (ANTSW-01 until 2026-12-08)
       -> starlab-rf-log.service: broker lease on R09, rtl_433 -d :OBS-R09 ...
       -> 127.0.0.1:5051 (rtl_433's own output lines)
       -> BlueWatch (fork 0e3a7e3, BLUEWATCH_RTL433_FEED): its RF log, day ring, weather stations, band monitor
@@ -39,9 +39,15 @@ Before each start: the bias tee off (and a refusal if the EEPROM forces it on), 
 
 ## Antenna
 
-ANTSW-01 port 2 (discone, via the LaNA) is the default and the only antenna that covers 315, 433.92 and 915 MHz.
-Port 1 (M2 Eggbeater) is a 135-150 MHz antenna: the picker allows it but says so. The port is part of the lease, so
-the broker selects it and keeps it selected (and puts back the previous port when the lease ends).
+Since 2026-12-08 R09 is wired straight to the discone through the LaNA (discone -> LaNA -> R09); ANTSW-01 is in the
+parts bin. `antenna_port = "direct"` in rflog.toml: the lease asks the broker for no switch port, and the R09 card
+shows the antenna instead of a port picker (`antenna` names it). The LaNA has its own power: the RF log turns R09's
+bias tee off before every start, so the bias tee never powers it.
+
+With R09 behind ANTSW-01 again, set `antenna_port = 2` (discone) or `1` (M2 Eggbeater, 135-150 MHz; the picker allows
+it but says it hears little at 315/433/915), and make R09 the switch's receiver ("Receiver the antenna switch feeds" on
+the Settings page). The port is then part of the lease: the broker selects it and keeps it selected (and puts back
+the previous port when the lease ends).
 
 ## Gain
 
@@ -84,16 +90,10 @@ at 912.6M would do better; left as is because you asked for 915.
 `python -m aobs.rflog status | owner rflog|piratewatch|none | antenna 1|2 | gain auto|dB` (as tommy) does what the page does.
 `sudo deploy/rflog/setup-rflog.sh --give-back` hands R09 back to the pirate watch; `--remove` also removes the unit.
 
-## The R09 dongle-swap test
+## R09's history
 
-Since 2026-11-15 R09 sits in R05's place behind ANTSW-01 to answer "does R05's USB dropout follow the dongle?"
-(5-7 days planned). The pirate watch *is* the test: its data says R09 never dropped off USB (0 kernel disconnects, 0
-`-71` errors on 3-11; 12 brief data stalls in 20 days, each fixed by one USB reset in ~2 s, none since Nov 25 but one
-on Dec 4), where R05 vanished for hours on Nov 13-14. That points at R05 itself, not the path, but the test was never
-written up and R05 was never run elsewhere to confirm.
-
-Moving R09 to the RF log ends the test as it was: rtl_433 is a different load (fixed tuning, 1 MS/s, no rtl_power
-sweeps), so R09's record under the pirate watch stops growing. R09 stays on the same path (USB 3-11, same coax,
-ANTSW-01, LaNA), so any dropout under rtl_433 still tells something about R09 and the path, and the pirate watch's
-history and baseline for R09 are kept. Two things the test plan waited for are unaffected by this change and still
-open: the LaNA external bias-tee injector move, and testing R05 on its own.
+R09 is the permanent RF log receiver. From 2026-11-15 it stood in R05's place behind ANTSW-01 for the pirate watch to
+answer "does R05's USB dropout follow the dongle?". Its data says R09 never dropped off USB (0 kernel disconnects, 0
+`-71` errors on 3-11; 12 brief data stalls in 20 days, each fixed by one USB reset in ~2 s), where R05 vanished for
+hours on Nov 13-14: that points at R05 itself. On 2026-12-05 it became the RF log's; on 2026-12-08 the switch came
+out of its path and R05 became an HF SSTV receiver (MLA-30 + Ham It Up). The pirate watch is disabled.

@@ -1,5 +1,5 @@
 [Unit]
-Description=Starlab RF log watch (rtl_433 on OBS-R09 for BlueWatch's RF log, receive only)
+Description=Starlab RF log watch (rtl_433 on OBS-R09, discone, for BlueWatch's RF log, receive only)
 Documentation=file:///home/tommy/starlab-bluewatch/docs/rflog.md
 Wants=network-online.target
 After=network-online.target starlab.service starlab-pirate-watch.service

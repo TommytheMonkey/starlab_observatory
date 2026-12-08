@@ -45,14 +45,14 @@ window.StarlabRflog = (() => {
           ${st.feed_clients ? `<span class="tag ok">connected</span>` : `<span class="tag">not connected</span>`}</dd>
         <dt>Hopping</dt><dd>${esc((st.plan || []).join(" → "))} · ${esc(st.hop_s)} s each</dd>
         <dt>Pirate watch</dt><dd>${esc(pirateTxt)}</dd>
-        <dt>Antenna</dt><dd><select data-rflog="antenna" ${busy || owner === "piratewatch" ? "disabled" : ""}>
+        <dt>Antenna</dt><dd>${st.antenna_direct ? `${esc(st.antenna || "")} <span class="muted small">(wired directly, no antenna switch)</span>` : `<select data-rflog="antenna" ${busy || owner === "piratewatch" ? "disabled" : ""}>
             ${Object.entries(d.antennas || {}).map(([k, v]) => `<option value="${esc(k)}" ${+k === port ? "selected" : ""}>ANTSW-01 port ${esc(k)}: ${esc(v)}</option>`).join("")}
-          </select>${owner === "piratewatch" ? ` <span class="muted small">the pirate watch uses its own antenna setting</span>` : ""}</dd>
+          </select>${owner === "piratewatch" ? ` <span class="muted small">the pirate watch uses its own antenna setting</span>` : ""}`}</dd>
         <dt>Gain</dt><dd><select data-rflog="gain" ${busy || owner === "piratewatch" ? "disabled" : ""}>
             ${(d.gains || ["auto"]).map((g) => `<option value="${esc(g)}" ${g === st.gain ? "selected" : ""}>${g === "auto" ? "auto (AGC)" : `${esc(g)} dB`}</option>`).join("")}
           </select> <span class="muted small">R09's tuner gain; changing it restarts rtl_433 (about 2 s)</span></dd>
       </dl>
-      <p class="muted small" style="margin:4px 0 0">${esc(d.coverage_note || "")}${port !== 2 ? ` <span class="tag bad">port ${esc(port)} hears little on these bands</span>` : ""}</p>
+      <p class="muted small" style="margin:4px 0 0">${esc(d.coverage_note || "")}${!st.antenna_direct && port !== 2 ? ` <span class="tag bad">port ${esc(port)} hears little on these bands</span>` : ""}</p>
       ${msg ? `<p class="small" style="margin:6px 0 0">${esc(msg)}</p>` : ""}`;
   }
 

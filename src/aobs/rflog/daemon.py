@@ -59,6 +59,10 @@ def rtl433_argv(s: Settings, gain: str | None = None) -> list[str]:
     return argv
 
 
+def antenna_name(s: Settings, port: int | None) -> str:
+    return s.antenna if port is None else ANTENNAS[port]
+
+
 # ------------------------------------------------------------ control file
 def read_control(s: Settings) -> dict[str, Any]:
     try:
@@ -67,7 +71,9 @@ def read_control(s: Settings) -> dict[str, Any]:
         ctl = {}
     if ctl.get("owner") not in OWNERS:
         ctl["owner"] = "none"
-    if ctl.get("antenna_port") not in ANTENNAS:
+    if s.direct:                                     # no switch: a port saved by the page earlier means nothing now
+        ctl["antenna_port"] = None
+    elif ctl.get("antenna_port") not in ANTENNAS:
         ctl["antenna_port"] = s.antenna_port
     try:
         ctl["gain"] = parse_gain(ctl.get("gain", s.gain))
@@ -232,7 +238,8 @@ class Watch:
         ctl = read_control(self.s)
         return {"at": iso(self.clock()), "pid": os.getpid(), "started_at": self.started_at,
                 "state": self.state, "detail": self.detail, "receiver": self.s.receiver, "owner": ctl["owner"],
-                "antenna_port": ctl["antenna_port"], "antenna": ANTENNAS[ctl["antenna_port"]], "gain": ctl["gain"],
+                "antenna_port": ctl["antenna_port"], "antenna": antenna_name(self.s, ctl["antenna_port"]),
+                "antenna_direct": self.s.direct, "gain": ctl["gain"],
                 "gain_running": self.gain if self.running() else None,
                 "plan": list(self.s.frequencies), "hop_s": self.s.hop_s, "sample_rate": self.s.sample_rate,
                 "lease_held": self.keeper.held,
@@ -343,7 +350,7 @@ class Watch:
 
     def running_detail(self) -> str:
         gain = "auto gain" if self.gain == "auto" else f"gain {self.gain} dB"
-        return f"rtl_433 on {', '.join(self.s.frequencies)} ({ANTENNAS[self.keeper.port]}, {gain})"
+        return f"rtl_433 on {', '.join(self.s.frequencies)} ({antenna_name(self.s, self.keeper.port)}, {gain})"
 
     def change_gain(self, gain: str) -> None:
         """rtl_433 takes the gain only at start: restart it under the same lease (about 2 s off the air)."""
@@ -436,7 +443,7 @@ def _default_holders(serial: str) -> list[str]:
 def main(s: Settings) -> int:
     from .control import ControlServer
     token = read_token(s.broker_token_file)
-    keeper = LeaseKeeper(BrokerClient(s.broker_url, token), s.receiver, s.lease_owner, s.antenna_port,
+    keeper = LeaseKeeper(BrokerClient(s.broker_url, token), s.receiver, s.lease_owner, s.lease_port,
                          s.lease_ttl_s, s.renew_every_s, purpose="RF log (rtl_433 for BlueWatch)")
     feed = Feed(s)
     feed.start()

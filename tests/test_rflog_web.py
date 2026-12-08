@@ -126,7 +126,7 @@ def test_example_config_loads_and_is_the_us_plan(tmp_path):
     p = tmp_path / "rflog.toml"
     p.write_text((ROOT / "deploy/rflog/rflog.toml").read_text())
     s = config.load(str(p))
-    assert s.frequencies == config.US_PLAN and s.antenna_port == 2 and s.hop_s == 15
+    assert s.frequencies == config.US_PLAN and s.antenna_port == "direct" and s.lease_port is None and s.hop_s == 15
 
 
 def test_setup_hands_over_only_after_the_watch_answers_and_never_touches_the_scheduler():

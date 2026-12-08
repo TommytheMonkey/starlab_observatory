@@ -1,9 +1,10 @@
 # RF log watch (aobs.rflog): rtl_433 on a Starlab receiver for BlueWatch's RF log. Copied to
 # ~/.config/starlab/rflog.toml by deploy/rflog/setup-rflog.sh (never overwritten). Every key is optional.
 [rflog]
-receiver = "OBS-R09"                # RTL-SDR Blog V3 behind ANTSW-01
-antenna_port = 2                    # ANTSW-01 port 2 = discone (via LaNA): the only antenna for 315/433/915 MHz
-                                    # (port 1 = M2 Eggbeater, 135-150 MHz). The web page can change it.
+receiver = "OBS-R09"                # RTL-SDR Blog V3, wired directly: discone -> LaNA -> R09 (since 2026-12-08)
+antenna_port = "direct"             # no antenna switch: the lease selects no port. Behind ANTSW-01 it would be 2
+                                    # (discone) or 1 (M2 Eggbeater, 135-150 MHz), and the web page could change it.
+antenna = "discone (via the LaNA)"  # shown on the R09 card when direct
 # US plan: 433.92 twice so it gets half the time; 315 and 915 a quarter each. Full cycle = 4 x hop_s.
 frequencies = ["433.92M", "315M", "433.92M", "915M"]
 hop_s = 15

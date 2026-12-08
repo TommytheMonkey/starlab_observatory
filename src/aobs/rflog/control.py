@@ -35,7 +35,8 @@ def snapshot(s: Settings, watch: Watch, pirate: Pirate) -> dict[str, Any]:
     st = watch.status()
     p = pirate_summary(pirate.status())
     return {"status": st, "owner": st["owner"], "pirate": p, "who_has": who_has(s, st["owner"], p),
-            "antennas": {str(k): v for k, v in ANTENNAS.items()}, "coverage_note": COVERAGE_NOTE,
+            "antennas": {} if s.direct else {str(k): v for k, v in ANTENNAS.items()},
+            "coverage_note": "" if s.direct else COVERAGE_NOTE,
             "gains": ["auto"] + [f"{g:.1f}" for g in TUNER_GAINS]}
 
 
@@ -88,6 +89,10 @@ def make_handler(s: Settings, token: str, watch: Watch, pirate: Pirate) -> type[
                     return self._send(200, {**done, **snapshot(s, watch, pirate)})
                 if self.path == "/v1/rflog/antenna":
                     port = self._body().get("port")
+                    if s.direct:
+                        return self._send(409, {"detail": f"{s.receiver} is wired directly to the {s.antenna}: there is "
+                                                          "no antenna switch to change (antenna_port = \"direct\" in "
+                                                          "rflog.toml)"})
                     if isinstance(port, bool) or port not in ANTENNAS:
                         raise ValueError("port must be 1 (M2 Eggbeater) or 2 (discone)")
                     if read_control(s)["owner"] == "piratewatch":
