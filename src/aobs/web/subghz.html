@@ -1,0 +1,518 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sub-GHz · Starlab</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='8' y='8' width='48' height='48' rx='12' fill='%232f6fdb'/%3E%3Cpath d='M32 50V32M24 24a11 11 0 0 1 16 0M18 18a20 20 0 0 1 28 0' fill='none' stroke='white' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+:root {
+  --bg: #f5f6f8; --panel: #ffffff; --panel-2: #f0f2f5; --ink: #16191d; --ink-2: #5b6470; --line: #dde1e6;
+  --accent: #2f6fdb; --accent-ink: #ffffff; --ok: #1f9d55; --warn: #c98a00; --bad: #d64545; --unk: #8a94a0;
+  --ok-bg: #e5f6ec; --warn-bg: #fdf3dc; --bad-bg: #fbe7e7; --unk-bg: #eef0f3; --acc-bg: #e6eefc;
+  --c1: #2f6fdb; --c2: #1f9d55; --c3: #c98a00; --c4: #d64545; --c5: #8a5cd6; --c6: #0f9fb0;
+  --shadow: 0 1px 2px rgba(0,0,0,.06), 0 2px 8px rgba(0,0,0,.05);
+  --radius: 10px; --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111418; --panel: #1a1e24; --panel-2: #222731; --ink: #e8ebef; --ink-2: #9aa4b0; --line: #2d333d;
+    --accent: #5b8ff0; --ok: #3fbf74; --warn: #e3a72a; --bad: #f06a6a; --unk: #7d8794;
+    --ok-bg: #16301f; --warn-bg: #33290f; --bad-bg: #3a1a1a; --unk-bg: #242a33; --acc-bg: #1c2a44;
+    --c1: #5b8ff0; --c2: #3fbf74; --c3: #e3a72a; --c4: #f06a6a; --c5: #a983f0; --c6: #2cc3d4;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 2px 10px rgba(0,0,0,.3);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111418; --panel: #1a1e24; --panel-2: #222731; --ink: #e8ebef; --ink-2: #9aa4b0; --line: #2d333d;
+  --accent: #5b8ff0; --ok: #3fbf74; --warn: #e3a72a; --bad: #f06a6a; --unk: #7d8794;
+  --ok-bg: #16301f; --warn-bg: #33290f; --bad-bg: #3a1a1a; --unk-bg: #242a33; --acc-bg: #1c2a44;
+  --c1: #5b8ff0; --c2: #3fbf74; --c3: #e3a72a; --c4: #f06a6a; --c5: #a983f0; --c6: #2cc3d4;
+  --shadow: 0 1px 2px rgba(0,0,0,.4), 0 2px 10px rgba(0,0,0,.3);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-text-size-adjust: 100%; }
+body { overflow-x: hidden; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: var(--accent); }
+.top { position: sticky; top: 0; z-index: 20; background: var(--panel); border-bottom: 1px solid var(--line);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 16px; }
+.top h1 { font-size: 17px; margin: 0; font-weight: 650; letter-spacing: -.01em; }
+.top .home { color: var(--ink-2); text-decoration: none; font-size: 13px; }
+.spacer { flex: 1; }
+.btn { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 7px 12px; min-height: 36px; }
+.btn:hover { background: var(--panel-2); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.btn.danger { color: var(--bad); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn.small { padding: 3px 9px; font-size: 12.5px; min-height: 28px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; background: var(--panel); padding: 4px 10px; font-size: 12.5px; min-height: 30px; }
+.seg button.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.wrap { max-width: 1280px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
+  padding: 14px 16px; min-width: 0; }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-2); margin: 0 0 10px; font-weight: 650;
+  display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+h2 .spacer { flex: 1; }
+h3 { font-size: 15px; margin: 0 0 6px; }
+.muted { color: var(--ink-2); }
+.small { font-size: 12.5px; }
+.mono { font-family: var(--mono); font-size: 12.5px; }
+.tag { display: inline-block; font-size: 11.5px; padding: 1px 8px; border-radius: 99px; background: var(--unk-bg);
+  color: var(--ink-2); font-weight: 600; white-space: nowrap; }
+.tag.ok { background: var(--ok-bg); color: var(--ok); } .tag.warn { background: var(--warn-bg); color: var(--warn); }
+.tag.bad { background: var(--bad-bg); color: var(--bad); } .tag.acc { background: var(--acc-bg); color: var(--accent); }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.stat { background: var(--panel-2); border-radius: 8px; padding: 9px 12px; display: grid; gap: 1px; min-width: 0; }
+.stat b { font-size: 24px; font-weight: 650; letter-spacing: -.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.stat .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--ink-2); font-weight: 600; font-size: 12px; white-space: nowrap; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+tr.click { cursor: pointer; } tr.click:hover td { background: var(--panel-2); }
+.tablewrap { overflow-x: auto; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; margin-bottom: 10px; }
+.filters label { display: grid; gap: 2px; font-size: 12px; color: var(--ink-2); }
+.filters select, .filters input, .form input, .form select, .form textarea { border: 1px solid var(--line); background: var(--panel);
+  border-radius: 8px; padding: 5px 8px; min-height: 32px; }
+.form { display: grid; gap: 8px; }
+.form label { display: grid; gap: 2px; font-size: 12px; color: var(--ink-2); }
+.form textarea { min-height: 70px; resize: vertical; }
+dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 0; font-size: 13px; }
+dl.kv dt { color: var(--ink-2); } dl.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+pre.json { background: var(--panel-2); border-radius: 8px; padding: 8px 10px; margin: 6px 0; font: 12px/1.4 var(--mono);
+  overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 420px; }
+.note { font-size: 12.5px; color: var(--ink-2); margin: 6px 0 0; }
+.banner { border-radius: 8px; padding: 8px 12px; font-size: 13px; background: var(--acc-bg); }
+.banner.warn { background: var(--warn-bg); }
+.chart { width: 100%; height: auto; display: block; overflow: visible; }
+.chart text { fill: var(--ink-2); font: 14px var(--mono); }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--ink-2); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.bars { display: grid; gap: 3px; }
+.bar { display: grid; grid-template-columns: minmax(80px, 30%) 1fr 64px; gap: 8px; align-items: center; font-size: 12.5px; }
+.bar > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar .track { background: var(--panel-2); border-radius: 3px; height: 12px; overflow: hidden; }
+.bar .fill { background: var(--accent); height: 100%; border-radius: 3px; }
+.bar .v { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.tl { display: grid; gap: 0; }
+.tl .ev { display: grid; grid-template-columns: 92px 1fr auto; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); align-items: start; }
+.tl .ev.done { opacity: .6; }
+.tl .ev .t { color: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.sev-critical { color: var(--bad); } .sev-warning { color: var(--warn); } .sev-notice { color: var(--accent); }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--unk); margin-right: 5px; vertical-align: 1px; }
+.dot.active { background: var(--ok); } .dot.recent { background: var(--warn); }
+.pk td { font-variant-numeric: tabular-nums; }
+.pk td:nth-child(-n+2), .pk td.nw { white-space: nowrap; }
+.pk tr.open td { background: var(--panel-2); }
+.pkx td { background: var(--panel-2); }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.card { background: var(--panel-2); border-radius: 8px; padding: 10px 12px; display: grid; gap: 4px; min-width: 0; }
+.sensor { gap: 6px; } .sensor .big { font-size: 30px; font-weight: 650; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.sensor .reads { display: flex; flex-wrap: wrap; gap: 4px 14px; } .sensor .reads span { white-space: nowrap; }
+.sensor.stale .big { opacity: .55; } .sensor .kv { margin: 0; }
+.card.click { cursor: pointer; border: 1px solid transparent; } .card.click:hover { border-color: var(--accent); }
+.diff-ch { background: var(--warn-bg); }
+.toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg);
+  padding: 8px 14px; border-radius: 8px; z-index: 60; }
+.empty { padding: 18px; text-align: center; color: var(--ink-2); }
+@media (max-width: 640px) { .wrap { padding: 12px; gap: 12px; } .panel { padding: 12px; } .top { padding: 8px 12px; }
+  .cols { grid-template-columns: 1fr; } .tl .ev { grid-template-columns: 1fr; } .bar { grid-template-columns: 90px 1fr 48px; } }
+.trace { width: 100%; height: auto; display: block; }
+.trace .floor { fill: none; stroke: var(--unk); stroke-width: 1.2; stroke-dasharray: 3 3; }
+.trace .peak { fill: none; stroke: var(--c3); stroke-width: 1; opacity: .8; }
+.trace .now { fill: none; stroke: var(--accent); stroke-width: 1.6; }
+.trace .axis { stroke: var(--line); }
+.trace text { fill: var(--ink-2); font: 11px var(--mono); }
+.wf { width: 100%; image-rendering: pixelated; border-radius: 6px; background: var(--panel-2); display: block; }
+.wfwrap { position: relative; }
+.wftip { position: absolute; pointer-events: none; background: var(--ink); color: var(--bg); font: 12px var(--mono);
+  padding: 3px 7px; border-radius: 6px; white-space: nowrap; display: none; z-index: 5; }
+.scale { height: 10px; border-radius: 3px; background: linear-gradient(90deg, #0b0b2a, #2a1a6e, #7a1f8a, #c4385e, #f07f2d, #f9e04b); }
+.meter { position: relative; height: 14px; background: var(--panel-2); border-radius: 4px; overflow: hidden; }
+.meter i { position: absolute; top: 0; bottom: 0; left: 0; background: var(--accent); }
+.meter b { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--warn); }
+.bitstrip { width: 100%; height: 34px; display: block; background: var(--panel-2); border-radius: 6px; }
+.ctl { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: end; }
+.ctl label { display: grid; gap: 2px; font-size: 12px; color: var(--ink-2); }
+.ctl select, .ctl input { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 5px 8px; min-height: 34px; }
+.ctl input[type=number] { width: 110px; }
+.bits { font: 12px/1.5 var(--mono); overflow-wrap: anywhere; background: var(--panel-2); border-radius: 8px; padding: 8px 10px; max-height: 180px; overflow-y: auto; }
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="home" href="/rf" title="Back to Starlab">← Starlab</a>
+  <h1>Sub-GHz</h1>
+  <span class="tag acc" title="The YARD Stick One is used as a receiver only: there is no transmit path in Starlab">receive only</span>
+  <span class="spacer"></span>
+  <span class="muted small" id="updated"></span>
+</header>
+<main class="wrap" id="view"><div class="panel muted">Loading…</div></main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const BASE = "/watches/subghz";
+const TABS = [["live", "Live"], ["waterfall", "Waterfall"], ["bursts", "Bursts"]];
+// The CC1111's three tuning ranges: each gets its own chart / waterfall.
+const RANGES_MHZ = [[300, 348, "300–348 MHz"], [391, 464, "391–464 MHz"], [782, 928, "782–928 MHz"]];
+const MODE_LABEL = {both: "Monitor + listen", monitor: "Band monitor", listen: "Listen", off: "Off"};
+const store = {get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+               set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } }};
+const S = {route: null, timer: null, gen: 0, snap: null, wfRange: store.get("starlab.subghz.wf") || "6h",
+           bRange: store.get("starlab.subghz.br") || "24h", bPreset: "", open: new Set(), editing: false};
+
+// ------------------------------------------------------------------ helpers
+async function api(path, opts = {}) {
+  const r = await fetch(path, {credentials: "same-origin", method: opts.method || "GET",
+    headers: {"X-AOBS-RF": "1", ...(opts.body ? {"Content-Type": "application/json"} : {})},
+    body: opts.body ? JSON.stringify(opts.body) : undefined});
+  let d = {};
+  try { d = await r.json(); } catch (e) { /* not JSON */ }
+  if (r.status === 401) throw Object.assign(new Error("not signed in"), {signin: true, detail: d.detail});
+  if (!r.ok) throw Object.assign(new Error(d.error || d.detail || `HTTP ${r.status}`), {status: r.status, body: d});
+  return d;
+}
+function toast(msg) { const t = document.createElement("div"); t.className = "toast"; t.textContent = msg; document.body.append(t); setTimeout(() => t.remove(), 2600); }
+const fmtN = (n) => n == null ? "–" : Number(n).toLocaleString();
+const fmtT = (iso) => iso ? new Date(iso).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit"}) : "–";
+const fmtHM = (iso) => iso ? new Date(iso).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}) : "–";
+const ago = (iso) => {
+  if (!iso) return "never";
+  const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (s < 60) return `${Math.max(0, Math.round(s))} s ago`;
+  if (s < 5400) return `${Math.round(s / 60)} min ago`;
+  if (s < 172800) return `${Math.round(s / 3600)} h ago`;
+  return `${Math.round(s / 86400)} days ago`;
+};
+const mhz = (hz) => hz == null ? "–" : `${(hz / 1e6).toFixed(3)} MHz`;
+const dbm = (v) => v == null ? "–" : `${Number(v).toFixed(1)} dBm`;
+function stat(n, label, sub) {
+  return `<div class="stat"><span class="muted small">${esc(label)}</span><b>${typeof n === "number" ? esc(fmtN(n)) : esc(n ?? "–")}</b>${sub ? `<span class="muted small">${esc(sub)}</span>` : ""}</div>`;
+}
+function b64bytes(s) { const b = atob(s); const a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; }
+const byteDbm = (x) => x / 2 - 140;
+
+// ------------------------------------------------------------------ the spectrum trace (SVG, per tuning range)
+// lines: [{cls, segs: [{lo_hz, step_hz, levels}]}]
+function trace(range, lines, y0 = -110, y1 = -30) {
+  const [lo, hi, label] = range, W = 600, H = 150, L = 34, B = 18;
+  const x = (mhzv) => L + (mhzv - lo) / (hi - lo) * (W - L - 4);
+  const y = (v) => 4 + (1 - (Math.max(y0, Math.min(y1, v)) - y0) / (y1 - y0)) * (H - B - 4);
+  let g = "";
+  for (let v = y0; v <= y1; v += 20) g += `<line class="axis" x1="${L}" x2="${W - 4}" y1="${y(v)}" y2="${y(v)}"/><text x="2" y="${y(v) + 4}">${v}</text>`;
+  const step = (hi - lo) > 100 ? 20 : 10;
+  for (let f = Math.ceil(lo / step) * step; f <= hi; f += step) g += `<text x="${x(f) - 12}" y="${H - 4}">${f}</text>`;
+  for (const ln of lines) {
+    for (const s of ln.segs) {
+      const f0 = s.lo_hz / 1e6, df = s.step_hz / 1e6;
+      if (f0 < lo - 1 || f0 > hi) continue;
+      const pts = s.levels.map((v, i) => `${x(f0 + i * df).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+      g += `<polyline class="${ln.cls}" points="${pts}"/>`;
+    }
+  }
+  return `<div><div class="muted small">${esc(label)}</div><svg class="trace" viewBox="0 0 ${W} ${H}" role="img" aria-label="Signal level across ${esc(label)}">${g}</svg></div>`;
+}
+
+// ------------------------------------------------------------------ routing
+function parseRoute(path) {
+  const m = new RegExp("^" + BASE + "/([a-z]+)/?$").exec(path);
+  return m && TABS.some(([k]) => k === m[1]) ? {tab: m[1]} : null;
+}
+function go(path) { history.pushState(null, "", path); route(); }
+function drawTabs() {
+  StarlabShell.tabs(document.querySelector("header.top"), {crumb: "Watches", title: "Sub-GHz", base: BASE, tabs: TABS,
+    tab: S.route.tab, onTab: (k) => { S.route = {tab: k}; route(); }});
+}
+async function route() {
+  const r = parseRoute(location.pathname);
+  if (!r) { history.replaceState(null, "", BASE + "/live"); S.route = {tab: "live"}; } else S.route = r;
+  if (window.StarlabShell) drawTabs();
+  clearInterval(S.timer);
+  const gen = ++S.gen;
+  $("view").innerHTML = `<div class="panel muted">Loading…</div>`;
+  try {
+    await VIEWS[S.route.tab](gen);
+    $("updated").textContent = `updated ${new Date().toLocaleTimeString()}`;
+  } catch (e) { showError(e); }
+}
+function showError(e) {
+  if (e.signin) {
+    $("view").innerHTML = `<div class="panel"><h2>Not signed in</h2><p>On the computer Starlab runs on, run <code>starlab web-link</code>
+      and open the link it prints, then come back to this page.</p></div>`;
+  } else if (e.status === 404 && e.body && e.body.installed === false) {
+    $("view").innerHTML = `<div class="panel"><h2>Not installed</h2><p>The Sub-GHz watch (the YARD Stick One) is not installed yet:
+      <code>sudo deploy/subghz/setup-subghz.sh</code>. See docs/subghz.md.</p></div>`;
+  } else $("view").innerHTML = `<div class="panel"><span class="tag bad">Error</span> ${esc(e.message)}</div>`;
+}
+function every(ms, fn, gen) { S.timer = setInterval(() => { if (!document.hidden && gen === S.gen) fn().catch(() => {}); }, ms); }
+document.addEventListener("click", (e) => {
+  const a = e.target.closest("a[data-go]");
+  if (a && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) { e.preventDefault(); go(a.getAttribute("href")); }
+});
+window.addEventListener("popstate", () => route());
+
+// ------------------------------------------------------------------ views
+const VIEWS = {};
+const STATE = {running: ["running", "ok"], starting: ["starting", ""], unplugged: ["unplugged", ""], off: ["off", ""],
+               error: ["error", "warn"], stopped: ["stopped", ""]};
+
+VIEWS.live = async (gen) => {
+  let summary = null, sumAt = 0;
+  const draw = async () => {
+    const snap = await api("/v1/subghz");
+    if (Date.now() - sumAt > 60000) { summary = await api("/v1/subghz/summary?range=1h").catch(() => null); sumAt = Date.now(); }
+    if (gen !== S.gen) return;
+    S.snap = snap;
+    const st = snap.status, ctl = snap.control, li = st.listen;
+    const [stLabel, stKind] = STATE[st.state] || [st.state, ""];
+    const latest = st.latest || [];
+    const sumSegs = (summary && summary.segments) || [];
+    const charts = RANGES_MHZ.map((r) => trace(r, [
+      {cls: "floor", segs: sumSegs.map((s) => ({lo_hz: s.lo_hz, step_hz: s.step_hz, levels: s.floor}))},
+      {cls: "peak", segs: sumSegs.map((s) => ({lo_hz: s.lo_hz, step_hz: s.step_hz, levels: s.peak}))},
+      {cls: "now", segs: latest}])).join("");
+    const counts = snap.bursts_24h || {}, total = Object.values(counts).reduce((a, b) => a + b, 0);
+    const lb = snap.last_burst;
+    const meter = li && li.level != null ? (() => {
+      const pct = (v) => Math.max(0, Math.min(100, (v + 120) / 80 * 100));
+      return `<div class="meter" title="level ${dbm(li.level)} · threshold ${dbm(li.threshold)}"><i style="width:${pct(li.level)}%"></i>${li.threshold != null ? `<b style="left:${pct(li.threshold)}%"></b>` : ""}</div>`;
+    })() : "";
+    const html = `
+    <div class="panel"><h2>YARD Stick One <span class="tag ${stKind}">${esc(stLabel)}</span><span class="spacer"></span>
+      <span class="muted small">${st.phase === "sweep" ? "sweeping the bands" : st.phase === "listen" ? "listening" : ""}</span></h2>
+      <div class="stats">
+        ${stat(MODE_LABEL[ctl.mode] || ctl.mode, "Mode", ctl.mode === "both" ? `${snap.cycle.sweep_s} s monitor, ${snap.cycle.listen_s} s listen` : "")}
+        ${stat(li ? (li.freq_hz / 1e6).toFixed(3) + " MHz" : "–", "Listening on", li ? li.label : "")}
+        ${stat(total, "Bursts, 24 h", lb ? `last ${ago(lb.at)}` : "none yet")}
+        ${stat(st.dongle ? (st.dongle.firmware.split(" ").pop() || st.dongle.firmware) : "–", "Firmware", st.dongle ? `${st.dongle.firmware.split(" ")[0]} · serial ${st.dongle.serial} · CC1111` : "not open")}
+      </div>
+      <p class="note">${esc(st.detail || "")}${st.state === "unplugged" ? " It is checked again every 30 s." : ""}</p>
+    </div>
+    <div class="panel"><h2>Settings</h2>${controls(snap)}</div>
+    <div class="panel"><h2>Band monitor<span class="spacer"></span><span class="legend">
+      <span><i style="background:var(--accent)"></i>latest sweep</span><span><i style="background:var(--c3)"></i>peak, last hour</span>
+      <span><i style="background:var(--unk)"></i>typical floor, last hour</span></span></h2>
+      ${latest.length ? `<div class="cols">${charts}</div>` : `<div class="empty">No sweep yet${ctl.mode === "listen" ? ": the mode is Listen only" : ""}.</div>`}
+      <p class="note">Levels are approximate dBm from the CC1111's RSSI (datasheet offset). A peak that is always there may be the
+        dongle's own spur. See the Waterfall tab for when things transmit.</p>
+    </div>
+    <div class="panel"><h2>Listen</h2>
+      ${li ? `<dl class="kv">
+        <dt>Preset</dt><dd>${esc(li.label)}</dd>
+        <dt>Tuned</dt><dd>${mhz(li.freq_hz)} · ${esc(li.modulation.toUpperCase())} · ${fmtN(Math.round(li.baud))} Bd · ${fmtN(Math.round(li.bandwidth_hz / 1000))} kHz filter</dd>
+        <dt>Level</dt><dd>${st.phase === "listen" ? `${dbm(li.level)} (floor ${dbm(li.floor)}, burst above ${dbm(li.threshold)})` : `<span class="muted">not listening right now</span>`}</dd>
+        <dt>This round</dt><dd>${fmtN(li.handups)} hand-ups, ${fmtN(li.bursts)} bursts since ${fmtHM(li.since)}</dd></dl>
+        ${st.phase === "listen" ? meter : ""}` : `<div class="empty">Not listening${ctl.mode === "monitor" ? ": the mode is Band monitor only" : " yet"}.</div>`}
+      ${lb ? `<p class="note">Last burst: ${fmtT(lb.at)} on ${mhz(lb.freq_hz)} · ${esc(lb.summary)} · <a data-go href="${BASE}/bursts">all bursts</a></p>` : ""}
+    </div>`;
+    if (!S.editing) $("view").innerHTML = html;
+    $("updated").textContent = `updated ${new Date().toLocaleTimeString()}`;
+  };
+  await draw();
+  every(3000, draw, gen);
+};
+
+function controls(snap) {
+  const ctl = snap.control, c = ctl.custom || {};
+  const opts = Object.entries(snap.presets).map(([k, p]) => `<option value="${esc(k)}" ${ctl.preset === k ? "selected" : ""}>${esc(p.label)}</option>`).join("");
+  return `<div class="ctl">
+    <label>Mode<span class="seg" id="modes">${snap.modes.map((m) => `<button type="button" data-mode="${m}" class="${ctl.mode === m ? "on" : ""}">${esc(MODE_LABEL[m])}</button>`).join("")}</span></label>
+  </div>
+  <form class="ctl" id="lf" style="margin-top:12px">
+    <label>Listen preset<select name="preset">${opts}<option value="custom" ${ctl.preset === "custom" ? "selected" : ""}>Custom…</option></select></label>
+    <label title="A burst is a level this many dB above the running floor (or, for OOK, carrier bits)">Squelch, dB<input type="number" name="squelch_db" min="2" max="40" step="0.5" value="${esc(ctl.squelch_db)}"></label>
+    <span id="custom" style="display:${ctl.preset === "custom" ? "contents" : "none"}">
+      <label>Frequency, MHz<input type="number" name="freq_mhz" step="0.001" min="300" max="928" value="${esc(c.freq_mhz ?? 433.92)}"></label>
+      <label>Modulation<select name="modulation">${["ook", "2fsk", "gfsk", "msk"].map((m) => `<option ${(c.modulation || "ook") === m ? "selected" : ""}>${m}</option>`).join("")}</select></label>
+      <label>Baud<input type="number" name="baud" min="600" max="100000" value="${esc(c.baud ?? 4800)}"></label>
+      <label>Filter, kHz<input type="number" name="bandwidth_khz" min="58" max="812" value="${esc(c.bandwidth_khz ?? 203)}"></label>
+      <label>Deviation, kHz<input type="number" name="deviation_khz" min="2" max="380" value="${esc(c.deviation_khz ?? 20)}"></label>
+    </span>
+    <button class="btn primary" type="submit">Apply</button>
+  </form>
+  <p class="note">Receive only. Ranges the CC1111 can tune: 300–348, 391–464 and 782–928 MHz. Off lets go of the dongle so you can use rfcat by hand.</p>`;
+}
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("#modes button[data-mode]");
+  if (!b) return;
+  try { await api("/v1/subghz/mode", {method: "POST", body: {mode: b.dataset.mode}}); toast(`Mode: ${MODE_LABEL[b.dataset.mode]}`); S.editing = false; route(); }
+  catch (err) { toast(err.message); }
+});
+document.addEventListener("focusin", (e) => { if (e.target.closest("#lf")) S.editing = true; });
+document.addEventListener("change", (e) => {
+  if (e.target.name === "preset" && e.target.closest("#lf")) $("custom").style.display = e.target.value === "custom" ? "contents" : "none";
+});
+document.addEventListener("submit", async (e) => {
+  if (e.target.id !== "lf") return;
+  e.preventDefault();
+  const f = new FormData(e.target), body = {preset: f.get("preset"), squelch_db: Number(f.get("squelch_db"))};
+  if (body.preset === "custom") body.custom = {freq_mhz: Number(f.get("freq_mhz")), modulation: f.get("modulation"), baud: Number(f.get("baud")),
+                                               bandwidth_khz: Number(f.get("bandwidth_khz")), deviation_khz: Number(f.get("deviation_khz"))};
+  try { await api("/v1/subghz/listen", {method: "POST", body}); toast("Listen settings applied"); S.editing = false; route(); }
+  catch (err) { toast(err.message); }
+});
+
+// ------------------------------------------------------------------ waterfall
+// Colour map: dark (floor) to yellow (strong), over lo..hi dBm.
+const CMAP = [[11, 11, 42], [42, 26, 110], [122, 31, 138], [196, 56, 94], [240, 127, 45], [249, 224, 75]];
+function color(v, lo, hi) {
+  const t = Math.max(0, Math.min(1, (v - lo) / (hi - lo))) * (CMAP.length - 1), i = Math.min(CMAP.length - 2, Math.floor(t)), f = t - i;
+  return CMAP[i].map((c, k) => Math.round(c + (CMAP[i + 1][k] - c) * f));
+}
+VIEWS.waterfall = async (gen) => {
+  const sp = await api(`/v1/subghz/spectrum?range=${encodeURIComponent(S.wfRange)}`);
+  if (gen !== S.gen) return;
+  const segs = sp.segments || [];
+  const rangeBtns = ["1h", "6h", "24h", "7d"].map((r) => `<button data-wf="${r}" class="${S.wfRange === r ? "on" : ""}">${r}</button>`).join("");
+  // one canvas per tuning range: x = frequency (one pixel per ~bin), y = time (newest at the top)
+  const times = [...new Set(segs.flatMap((s) => s.rows.map((r) => r[0])))].sort().reverse();
+  const all = segs.flatMap((s) => s.rows.flatMap((r) => Array.from(b64bytes(r[1]), byteDbm)));
+  const sorted = all.slice().sort((a, b) => a - b);
+  const lo = sorted.length ? sorted[Math.floor(sorted.length * 0.5)] - 2 : -105, hi = sorted.length ? Math.max(lo + 20, sorted[sorted.length - 1]) : -40;
+  $("view").innerHTML = `<div class="panel"><h2>Waterfall<span class="spacer"></span><span class="seg" id="wfr">${rangeBtns}</span></h2>
+    ${times.length ? `<div class="legend" style="align-items:center;gap:8px"><span>${lo.toFixed(0)} dBm</span><span class="scale" style="width:180px;display:inline-block"></span><span>${hi.toFixed(0)} dBm</span>
+      <span>· newest at the top · one row = ${sp.bucket_min} min (peak) · ${times.length} rows</span></div>
+    ${RANGES_MHZ.map((r, i) => `<div style="margin-top:12px"><div class="muted small">${esc(r[2])}</div><div class="wfwrap"><canvas class="wf" id="wf${i}"></canvas><div class="wftip" id="tip${i}"></div></div>
+      <div class="legend" style="justify-content:space-between"><span>${r[0]}</span><span>${(r[0] + r[1]) / 2}</span><span>${r[1]} MHz</span></div></div>`).join("")}`
+      : `<div class="empty">No band-monitor data in this window. The monitor runs in the “Monitor + listen” and “Band monitor” modes.</div>`}
+    <p class="note">Each row keeps the strongest level seen in each frequency bin during that time. Dark is the noise floor; bright is a transmitter.</p></div>`;
+  if (!times.length) return;
+  const tIndex = new Map(times.map((t, i) => [t, i]));
+  RANGES_MHZ.forEach(([flo, fhi], gi) => {
+    const cv = $(`wf${gi}`), W = 600, H = Math.min(360, Math.max(60, times.length));
+    cv.width = W; cv.height = H; cv.style.height = `${Math.max(120, Math.min(360, times.length * 2))}px`;
+    const ctx = cv.getContext("2d"), img = ctx.createImageData(W, H), grid = new Float32Array(W * H).fill(NaN);
+    for (const s of segs) {
+      const f0 = s.lo_hz / 1e6, df = s.step_hz / 1e6;
+      if (f0 < flo - 1 || f0 > fhi) continue;
+      for (const [t, b] of s.rows) {
+        const row = Math.floor(tIndex.get(t) * H / times.length), lv = b64bytes(b);
+        for (let i = 0; i < lv.length; i++) {
+          const x0 = Math.floor((f0 + i * df - flo) / (fhi - flo) * W), x1 = Math.max(x0 + 1, Math.floor((f0 + (i + 1) * df - flo) / (fhi - flo) * W));
+          for (let x = x0; x < x1 && x < W; x++) if (x >= 0) { const k = row * W + x; const v = byteDbm(lv[i]); if (!(grid[k] >= v)) grid[k] = v; }
+        }
+      }
+    }
+    for (let y = 0; y < H; y++) {           // fill rows between data rows (fewer rows than pixels)
+      for (let x = 0; x < W; x++) {
+        let v = grid[y * W + x];
+        if (Number.isNaN(v) && y > 0) v = grid[y * W + x] = grid[(y - 1) * W + x];
+        const k = (y * W + x) * 4;
+        if (Number.isNaN(v)) { img.data[k + 3] = 0; continue; }
+        const [r, g, b] = color(v, lo, hi);
+        img.data[k] = r; img.data[k + 1] = g; img.data[k + 2] = b; img.data[k + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    const tip = $(`tip${gi}`);
+    cv.onmousemove = (ev) => {
+      const rc = cv.getBoundingClientRect(), x = Math.floor((ev.clientX - rc.left) / rc.width * W), y = Math.floor((ev.clientY - rc.top) / rc.height * H);
+      const v = grid[y * W + x], t = times[Math.min(times.length - 1, Math.floor(y * times.length / H))];
+      tip.style.display = "block"; tip.style.left = `${Math.min(rc.width - 190, ev.clientX - rc.left + 10)}px`; tip.style.top = `${ev.clientY - rc.top + 10}px`;
+      tip.textContent = `${(flo + (x + .5) / W * (fhi - flo)).toFixed(2)} MHz · ${fmtT(t)} · ${Number.isNaN(v) ? "no data" : v.toFixed(1) + " dBm"}`;
+    };
+    cv.onmouseleave = () => { tip.style.display = "none"; };
+  });
+};
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("#wfr button[data-wf]");
+  if (b) { S.wfRange = b.dataset.wf; store.set("starlab.subghz.wf", S.wfRange); route(); }
+  const r = e.target.closest("#brr button[data-br]");
+  if (r) { S.bRange = r.dataset.br; store.set("starlab.subghz.br", S.bRange); route(); }
+});
+
+// ------------------------------------------------------------------ bursts
+function bitstrip(hex, maxBits = 1600) {
+  const W = 800, bits = [];
+  for (let i = 0; i < hex.length && bits.length < maxBits; i += 2) { const v = parseInt(hex.substr(i, 2), 16); for (let k = 7; k >= 0; k--) bits.push((v >> k) & 1); }
+  if (!bits.length) return "";
+  let d = `M0 28`, prev = 0;
+  bits.forEach((b, i) => { const x = (i / bits.length * W).toFixed(1); if (b !== prev) { d += ` L${x} ${prev ? 6 : 28} L${x} ${b ? 6 : 28}`; prev = b; } });
+  d += ` L${W} ${prev ? 6 : 28}`;
+  return `<svg class="bitstrip" viewBox="0 0 ${W} 34" preserveAspectRatio="none" aria-label="Demodulated bits"><path d="${d}" fill="none" stroke="var(--accent)" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg>`;
+}
+function r09Matches(b, pkts) {
+  const t = new Date(b.at).getTime(), t1 = t + b.duration_s * 1000;
+  return pkts.filter((p) => { const pt = new Date(p.at).getTime(); return pt >= t - 3000 && pt <= t1 + 3000 && (p.freq_mhz == null || Math.abs(p.freq_mhz - b.freq_hz / 1e6) < 2); });
+}
+VIEWS.bursts = async (gen) => {
+  const q = new URLSearchParams({range: S.bRange, limit: "200"});
+  if (S.bPreset) q.set("preset", S.bPreset);
+  const [d, snap] = await Promise.all([api(`/v1/subghz/bursts?${q}`), S.snap ? Promise.resolve(S.snap) : api("/v1/subghz")]);
+  S.snap = snap;
+  let pkts = null;                         // R09's decodes over the same window, if the RF observatory is installed
+  try { pkts = (await api(`/v1/rfobs/packets?${new URLSearchParams({from: d.from, to: d.to, limit: "500"})}`)).packets || []; } catch (e) { pkts = null; }
+  if (gen !== S.gen) return;
+  const rangeBtns = ["1h", "24h", "7d", "30d"].map((r) => `<button data-br="${r}" class="${S.bRange === r ? "on" : ""}">${r}</button>`).join("");
+  const opts = Object.entries(snap.presets).map(([k, p]) => `<option value="${esc(k)}" ${S.bPreset === k ? "selected" : ""}>${esc(p.label)}</option>`).join("");
+  const rows = d.bursts.map((b) => {
+    const m = pkts ? r09Matches(b, pkts) : [];
+    const open = S.open.has(b.id);
+    return `<tr class="click" data-burst="${b.id}"><td class="nw">${fmtT(b.at)}</td><td class="nw">${mhz(b.freq_hz)}</td>
+      <td class="num">${b.duration_s < 1 ? Math.round(b.duration_s * 1000) + " ms" : b.duration_s.toFixed(1) + " s"}</td>
+      <td class="num">${dbm(b.rssi_max)}${b.floor != null ? `<span class="muted small"> +${(b.rssi_max - b.floor).toFixed(0)} dB</span>` : ""}</td>
+      <td>${b.shape ? esc(b.summary) : `<span class="muted">no pulse shape (${esc(b.modulation.toUpperCase())})</span>`}</td>
+      <td>${pkts == null ? `<span class="muted">–</span>` : m.length ? m.map((p) => `<span class="tag ok">${esc(p.model)}</span>`).join(" ") : `<span class="muted">none</span>`}</td></tr>
+      ${open ? `<tr class="pkx"><td colspan="6" id="bx${b.id}"><span class="muted">Loading…</span></td></tr>` : ""}`;
+  }).join("");
+  $("view").innerHTML = `<div class="panel"><h2>Bursts<span class="spacer"></span>
+      <label class="small muted" style="text-transform:none;letter-spacing:0;font-weight:400">Preset <select id="bp" style="max-width:260px;border:1px solid var(--line);border-radius:8px;padding:3px 6px;background:var(--panel)"><option value="">all</option>${opts}<option value="custom" ${S.bPreset === "custom" ? "selected" : ""}>Custom</option></select></label>
+      <span class="seg" id="brr">${rangeBtns}</span></h2>
+    ${d.bursts.length ? `<div class="tablewrap"><table class="pk"><thead><tr><th>Time</th><th>Frequency</th><th class="num">Length</th><th class="num">Peak</th><th>Shape</th>
+      <th title="rtl_433 decodes on OBS-R09 within 3 s, near the same frequency">R09 decoded</th></tr></thead><tbody>${rows}</tbody></table></div>`
+      : `<div class="empty">No bursts in this window. Bursts are logged while listening (“Monitor + listen” or “Listen” mode).</div>`}
+    <p class="note">A burst is a stretch of signal above the squelch on the listen frequency. The YARD Stick One does not decode protocols;
+      the “R09 decoded” column shows what rtl_433 on OBS-R09 decoded at the same moment${pkts == null ? " (the RF observatory is not answering, so it is empty)" : ""}.
+      Pulse and gap widths (OOK only) are counted in demodulator samples: 1/baud, about 208 µs at 4.8 kBd.</p></div>`;
+  for (const id of S.open) openBurst(id, pkts);
+};
+async function openBurst(id, pkts) {
+  const cell = $(`bx${id}`);
+  if (!cell) return;
+  try {
+    const b = await api(`/v1/subghz/bursts/${id}`);
+    const sh = b.shape, m = pkts ? r09Matches(b, pkts) : [];
+    cell.innerHTML = `<div class="grid2"><div><dl class="kv">
+        <dt>Preset</dt><dd>${esc((S.snap && S.snap.presets[b.preset] || {}).label || b.preset)}</dd>
+        <dt>Tuned</dt><dd>${mhz(b.freq_hz)} · ${esc(b.modulation.toUpperCase())} · ${fmtN(Math.round(b.baud))} Bd</dd>
+        <dt>Level</dt><dd>peak ${dbm(b.rssi_max)}, floor ${dbm(b.floor)}</dd>
+        <dt>Hand-ups</dt><dd>${fmtN(b.handups)} · ${(b.ones * 100).toFixed(1)} % carrier bits</dd>
+        ${sh ? `<dt>Pulses</dt><dd>${fmtN(sh.pulses)} · high ${esc(sh.high_us.join(" / ") || "–")} µs · gaps ${esc(sh.gap_us.join(" / ") || "–")} µs (sample ${sh.sample_us} µs)</dd>` : ""}
+        <dt>R09</dt><dd>${pkts == null ? "RF observatory not answering" : m.length ? m.map((p) => `${esc(p.model)} at ${fmtT(p.at)}`).join("<br>") : "no decode within 3 s"}</dd></dl></div>
+      <div>${b.modulation === "ook" ? bitstrip(b.bits) : ""}<div class="bits">${esc(b.bits)}</div></div></div>`;
+  } catch (e) { cell.textContent = e.message; }
+}
+document.addEventListener("click", (e) => {
+  const tr = e.target.closest("tr[data-burst]");
+  if (!tr) return;
+  const id = +tr.dataset.burst;
+  S.open.has(id) ? S.open.delete(id) : S.open.add(id);
+  route();
+});
+document.addEventListener("change", (e) => { if (e.target.id === "bp") { S.bPreset = e.target.value; route(); } });
+
+route();
+</script>
+<script src="/ui/shell.js"></script>
+<script>
+StarlabShell.init({page: "subghz", here: "watches/subghz", navigate: (pq) => {
+  const p = new URL(pq, location.origin).pathname;
+  if (!p.startsWith(BASE)) return false;
+  history.pushState(null, "", pq); route(); return true;
+}});
+if (S.route) drawTabs();
+</script>
+<script src="/ui/brain.js" defer></script>
+</body>
+</html>

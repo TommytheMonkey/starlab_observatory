@@ -1160,6 +1160,8 @@ def create_app(broker: Broker, api_token: str, watchdog_s: float = 5.0,
                          lambda: rflog_proxy.watch_url(scheduler.s.config if scheduler else None))
     from ..web import rfobs_proxy                         # the RF observatory: device inventory from the RF log's decodes
     rfobs_proxy.register(app, ui_auth, api_token, lambda: scheduler.s.config if scheduler else None, PAGE_HEADERS)
+    from ..web import subghz_proxy                        # the Sub-GHz watch: the YARD Stick One, receive only
+    subghz_proxy.register(app, ui_auth, api_token, lambda: scheduler.s.config if scheduler else None, PAGE_HEADERS)
 
     # ---- Recording archive (brief 8): library, outcomes, decoding, files, storage and retention, profiles
     @app.get("/v1/archive/recordings")

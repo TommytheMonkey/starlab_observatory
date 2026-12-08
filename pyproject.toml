@@ -20,6 +20,7 @@ dependencies = [
     "sstv==0.2.0",                    # SSTV image decoder (unexcellent/sstv-py, Rust, MIT): ISS SSTV events
     "aprslib>=0.7.2",                 # APRS packet fields (Mic-E, positions, messages) for decoded packets
     "cryptography>=41",               # Stratolink: Meshtastic channel AES-CTR
+    "pyusb>=1.2",                     # the Sub-GHz watch: the YARD Stick One over libusb (receive only)
     # Optional, from the OS when present (the installer creates the venv with --system-site-packages):
     # SoapySDR Python bindings (python3-soapysdr), rtl-sdr tools, SatDump.
 ]

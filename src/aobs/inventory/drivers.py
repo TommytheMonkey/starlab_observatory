@@ -95,7 +95,8 @@ USB_MODELS: dict[tuple[str, str], UsbModel] = {
     ("sim", "0001"): UsbModel("Simulated receiver (no hardware)", "Starlab simulator", "sdr", "sim"),
     ("1d50", "605b"): UsbModel("YARD Stick One", "Great Scott Gadgets", "transceiver", None,
                            note="a sub-GHz packet transceiver (CC1111, rfcat); it does not stream IQ samples, so "
-                                "Starlab cannot record or test with it. Document it in the signal-path layout instead."),
+                                "Starlab cannot record or test with it as a receiver. The Sub-GHz watch (Watches › "
+                                "Sub-GHz, docs/subghz.md) uses it, receive only, as a band monitor and burst logger."),
 }
 
 
