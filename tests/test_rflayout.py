@@ -474,3 +474,41 @@ def test_board_form_refuses_names_over_the_limit():
     assert antsw.board_id("ADS Airband") == "ADS-Airband" and antsw.board_id("SAWbird+ NOAA") == "SAWbird-NOAA"
     with pytest.raises(ValueError, match="no characters"):
         antsw.board_id("+++")
+
+
+def test_recorded_as_follows_the_chain_when_a_filter_is_swapped_or_renamed(rf, env):
+    """2026-12-10: RX-03 became OBS-R02 with its old Copper dipole > SAWBird chain; the antenna was changed to the
+    Trivec but the SAWBird stayed. Fixing the chain must fix every copy of the path: the page's "Recorded as"
+    (derived), the broker's receiver row and future jobs on R02; a past recording keeps the path it was made with."""
+    lay = owner_layout(rf)
+    c = lay["components"]
+    c["TRIVEC-AVANT"] = {"id": "TRIVEC-AVANT", "name": "Trivec Avant", "kind": "antenna", "status": "unknown",
+                         "power": "none", "model": "", "notes": "", "gain_db": None, "min_mhz": 220.0, "max_mhz": 340.0}
+    c["NOOELEC SAWBird"] = {"id": "NOOELEC SAWBird", "name": "NOOELEC SAWBird", "kind": "filter", "status": "unknown",
+                            "power": "external", "model": "", "notes": "", "gain_db": None, "min_mhz": 137.0,
+                            "max_mhz": 139.0}
+    c["BPF-230-297"] = {"id": "BPF-230-297", "name": "230-297 MHZ Bandpass Filter", "kind": "filter",
+                        "status": "unknown", "power": "none", "model": "", "notes": "", "gain_db": None,
+                        "min_mhz": 230.0, "max_mhz": 297.0}
+    lay["receivers"]["OBS-R02"]["chain"] = ["TRIVEC-AVANT", "NOOELEC SAWBird"]
+    rf.save(lay, 1, "owner (web)")
+    jid = submit(env, rtl_job(start=600, end=616))["results"][0]["job_id"]          # a future job on R02
+    assert rf.view()["derived"]["OBS-R02"]["signal_path"] == "Trivec Avant > NOOELEC SAWBird > OBS-R02"
+
+    lay = copy.deepcopy(rf.current["layout"])
+    lay["receivers"]["OBS-R02"]["chain"] = ["TRIVEC-AVANT", "BPF-230-297"]
+    rf.save(lay, 2, "owner (web)", "R02: bandpass, not the SAWBird")
+    want = "Trivec Avant > 230-297 MHZ Bandpass Filter > OBS-R02"
+    assert rf.view()["derived"]["OBS-R02"]["signal_path"] == want                  # the page's "Recorded as"
+    assert env.s.receivers["OBS-R02"].signal_path == want                           # the receiver row
+    assert env.s.receivers["OBS-R02"].filters == ("230-297 MHZ Bandpass Filter",)
+    assert env.s.get(jid)["spec"]["receiver"]["signal_path"] == want                # future jobs
+    assert "SAWBird" not in json.dumps(env.s.get(jid)["spec"]["receiver"])
+
+    lay = copy.deepcopy(rf.current["layout"])                                       # renaming the part's name
+    lay["components"]["BPF-230-297"]["name"] = "Acme BP-250, 230-297 MHz bandpass"   # (only R02 uses it)
+    rf.save(lay, 3, "owner (web)")
+    want = "Trivec Avant > Acme BP-250, 230-297 MHz bandpass > OBS-R02"
+    assert rf.view()["derived"]["OBS-R02"]["signal_path"] == want
+    assert env.s.receivers["OBS-R02"].signal_path == want and env.s.get(jid)["spec"]["receiver"]["signal_path"] == want
+    assert env.s.receivers["OBS-R01"].signal_path == "Copper V-dipole > Sawbird NOAA > OBS-R01"   # others untouched
