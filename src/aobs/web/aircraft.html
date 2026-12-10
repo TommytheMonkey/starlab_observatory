@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aircraft Tracker · Starlab</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='8' y='8' width='48' height='48' rx='12' fill='%232f6fdb'/%3E%3Cpath d='M32 50V32M24 24a11 11 0 0 1 16 0M18 18a20 20 0 0 1 28 0' fill='none' stroke='white' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+:root {
+  --bg: #f5f6f8; --panel: #ffffff; --panel-2: #f0f2f5; --ink: #16191d; --ink-2: #5b6470; --line: #dde1e6;
+  --accent: #2f6fdb; --accent-ink: #ffffff; --ok: #1f9d55; --warn: #c98a00; --bad: #d64545; --unk: #8a94a0;
+  --ok-bg: #e5f6ec; --warn-bg: #fdf3dc; --bad-bg: #fbe7e7; --unk-bg: #eef0f3; --acc-bg: #e6eefc;
+  --c1: #2f6fdb; --c2: #1f9d55; --c3: #c98a00; --c4: #d64545; --c5: #8a5cd6; --c6: #0f9fb0;
+  --shadow: 0 1px 2px rgba(0,0,0,.06), 0 2px 8px rgba(0,0,0,.05);
+  --radius: 10px; --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111418; --panel: #1a1e24; --panel-2: #222731; --ink: #e8ebef; --ink-2: #9aa4b0; --line: #2d333d;
+    --accent: #5b8ff0; --ok: #3fbf74; --warn: #e3a72a; --bad: #f06a6a; --unk: #7d8794;
+    --ok-bg: #16301f; --warn-bg: #33290f; --bad-bg: #3a1a1a; --unk-bg: #242a33; --acc-bg: #1c2a44;
+    --c1: #5b8ff0; --c2: #3fbf74; --c3: #e3a72a; --c4: #f06a6a; --c5: #a983f0; --c6: #2cc3d4;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 2px 10px rgba(0,0,0,.3);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111418; --panel: #1a1e24; --panel-2: #222731; --ink: #e8ebef; --ink-2: #9aa4b0; --line: #2d333d;
+  --accent: #5b8ff0; --ok: #3fbf74; --warn: #e3a72a; --bad: #f06a6a; --unk: #7d8794;
+  --ok-bg: #16301f; --warn-bg: #33290f; --bad-bg: #3a1a1a; --unk-bg: #242a33; --acc-bg: #1c2a44;
+  --c1: #5b8ff0; --c2: #3fbf74; --c3: #e3a72a; --c4: #f06a6a; --c5: #a983f0; --c6: #2cc3d4;
+  --shadow: 0 1px 2px rgba(0,0,0,.4), 0 2px 10px rgba(0,0,0,.3);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-text-size-adjust: 100%; }
+body { overflow-x: hidden; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: var(--accent); }
+.top { position: sticky; top: 0; z-index: 20; background: var(--panel); border-bottom: 1px solid var(--line);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 16px; }
+.top h1 { font-size: 17px; margin: 0; font-weight: 650; letter-spacing: -.01em; }
+.top .home { color: var(--ink-2); text-decoration: none; font-size: 13px; }
+.spacer { flex: 1; }
+.btn { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 7px 12px; min-height: 36px; }
+.btn:hover { background: var(--panel-2); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.btn.danger { color: var(--bad); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn.small { padding: 3px 9px; font-size: 12.5px; min-height: 28px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; background: var(--panel); padding: 4px 10px; font-size: 12.5px; min-height: 30px; }
+.seg button.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.wrap { max-width: 1280px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
+  padding: 14px 16px; min-width: 0; }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-2); margin: 0 0 10px; font-weight: 650;
+  display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+h2 .spacer { flex: 1; }
+h3 { font-size: 15px; margin: 0 0 6px; }
+.muted { color: var(--ink-2); }
+.small { font-size: 12.5px; }
+.mono { font-family: var(--mono); font-size: 12.5px; }
+.tag { display: inline-block; font-size: 11.5px; padding: 1px 8px; border-radius: 99px; background: var(--unk-bg);
+  color: var(--ink-2); font-weight: 600; white-space: nowrap; }
+.tag.ok { background: var(--ok-bg); color: var(--ok); } .tag.warn { background: var(--warn-bg); color: var(--warn); }
+.tag.bad { background: var(--bad-bg); color: var(--bad); } .tag.acc { background: var(--acc-bg); color: var(--accent); }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.stat { background: var(--panel-2); border-radius: 8px; padding: 9px 12px; display: grid; gap: 1px; min-width: 0; }
+.stat b { font-size: 24px; font-weight: 650; letter-spacing: -.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.stat .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--ink-2); font-weight: 600; font-size: 12px; white-space: nowrap; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+tr.click { cursor: pointer; } tr.click:hover td { background: var(--panel-2); }
+.tablewrap { overflow-x: auto; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; margin-bottom: 10px; }
+.filters label { display: grid; gap: 2px; font-size: 12px; color: var(--ink-2); }
+.filters select, .filters input, .form input, .form select, .form textarea { border: 1px solid var(--line); background: var(--panel);
+  border-radius: 8px; padding: 5px 8px; min-height: 32px; }
+.form { display: grid; gap: 8px; }
+.form label { display: grid; gap: 2px; font-size: 12px; color: var(--ink-2); }
+.form textarea { min-height: 70px; resize: vertical; }
+dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 0; font-size: 13px; }
+dl.kv dt { color: var(--ink-2); } dl.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+pre.json { background: var(--panel-2); border-radius: 8px; padding: 8px 10px; margin: 6px 0; font: 12px/1.4 var(--mono);
+  overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 420px; }
+.note { font-size: 12.5px; color: var(--ink-2); margin: 6px 0 0; }
+.banner { border-radius: 8px; padding: 8px 12px; font-size: 13px; background: var(--acc-bg); }
+.banner.warn { background: var(--warn-bg); }
+.chart { width: 100%; height: auto; display: block; overflow: visible; }
+.chart text { fill: var(--ink-2); font: 14px var(--mono); }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--ink-2); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.bars { display: grid; gap: 3px; }
+.bar { display: grid; grid-template-columns: minmax(80px, 30%) 1fr 64px; gap: 8px; align-items: center; font-size: 12.5px; }
+.bar > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar .track { background: var(--panel-2); border-radius: 3px; height: 12px; overflow: hidden; }
+.bar .fill { background: var(--accent); height: 100%; border-radius: 3px; }
+.bar .v { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.tl { display: grid; gap: 0; }
+.tl .ev { display: grid; grid-template-columns: 92px 1fr auto; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); align-items: start; }
+.tl .ev.done { opacity: .6; }
+.tl .ev .t { color: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.sev-critical { color: var(--bad); } .sev-warning { color: var(--warn); } .sev-notice { color: var(--accent); }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--unk); margin-right: 5px; vertical-align: 1px; }
+.dot.active { background: var(--ok); } .dot.recent { background: var(--warn); }
+.toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg);
+  padding: 8px 14px; border-radius: 8px; z-index: 60; }
+.empty { padding: 18px; text-align: center; color: var(--ink-2); }
+@media (max-width: 640px) { .wrap { padding: 12px; gap: 12px; } .panel { padding: 12px; } .top { padding: 8px 12px; } .cols { grid-template-columns: 1fr; } }
+.live { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px; align-items: start; }
+@media (max-width: 900px) { .live { grid-template-columns: 1fr; } }
+.scope { width: 100%; height: auto; display: block; max-width: 640px; margin: 0 auto; }
+.scope .bg { fill: var(--panel-2); }
+.scope .ring { fill: none; stroke: var(--line); }
+.scope .spoke { stroke: var(--line); stroke-dasharray: 2 4; }
+.scope text { fill: var(--ink-2); font: 14px var(--mono); }
+.scope .home { fill: var(--accent); }
+.scope .trail { fill: none; stroke: var(--accent); stroke-width: 1.4; opacity: .35; }
+.scope .ac path { fill: var(--accent); stroke: var(--panel); stroke-width: 1; }
+.scope .ac.old path { fill: var(--unk); }
+.scope .ac.sel path { fill: var(--warn); }
+.scope .ac.emerg path { fill: var(--bad); }
+.scope .ac text { fill: var(--ink); font: 600 15px var(--mono); paint-order: stroke; stroke: var(--panel-2); stroke-width: 3px; }
+.scope .ac { cursor: pointer; }
+.state { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.state .grow { flex: 1; min-width: 200px; }
+.acs td { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.acs tr.sel td { background: var(--acc-bg); }
+.acs tr.nopos td { color: var(--ink-2); }
+.tblpanel { container-type: inline-size; }
+@container (max-width: 600px) { .acs .opt { display: none; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="home" href="/rf" title="Back to Starlab">← Starlab</a>
+  <h1>Aircraft Tracker</h1>
+  <span class="tag acc" title="readsb listens on 1090 MHz and feeds nobody: no ADSBexchange, OpenSky or FlightAware">receive only</span>
+  <span class="spacer"></span>
+  <span class="muted small" id="updated"></span>
+</header>
+<main class="wrap" id="view"><div class="panel muted">Loading…</div></main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const BASE = "/watches/aircraft";
+const TABS = [["live", "Live"], ["stats", "Stats"]];
+const HEARTBEAT_MS = 30000;          // the watch keeps R09 for hold_s (120 s) after the last one
+const S = {route: null, timer: null, gen: 0, st: null, sc: null, sel: null, trails: new Map(), paused: false, beat: null};
+
+// ------------------------------------------------------------------ helpers
+async function api(path, opts = {}) {
+  const r = await fetch(path, {credentials: "same-origin", method: opts.method || "GET",
+    headers: {"X-AOBS-RF": "1", ...(opts.method === "POST" ? {"Content-Type": "application/json"} : {})},
+    body: opts.method === "POST" ? "{}" : undefined});
+  let d = {};
+  try { d = await r.json(); } catch (e) { /* not JSON */ }
+  if (r.status === 401) throw Object.assign(new Error("not signed in"), {signin: true, detail: d.detail});
+  if (!r.ok) throw Object.assign(new Error(d.error || d.detail || `HTTP ${r.status}`), {status: r.status, body: d});
+  return d;
+}
+function toast(msg) { const t = document.createElement("div"); t.className = "toast"; t.textContent = msg; document.body.append(t); setTimeout(() => t.remove(), 2600); }
+const fmtN = (n, d = 0) => n == null ? "–" : Number(n).toLocaleString([], {maximumFractionDigits: d, minimumFractionDigits: d});
+function stat(n, label, sub) {
+  return `<div class="stat"><span class="muted small">${esc(label)}</span><b>${esc(n ?? "–")}</b>${sub ? `<span class="muted small">${esc(sub)}</span>` : ""}</div>`;
+}
+const alt = (a) => a.alt_ft === "ground" ? "ground" : a.alt_ft == null ? "–" : `${fmtN(a.alt_ft)} ft`;
+
+// ------------------------------------------------------------------ borrowing R09: the heartbeat
+// Opening the page borrows R09 from the RF log; the heartbeat keeps it while the page is visible. Hidden or closed,
+// the beats stop and R09 goes back to the RF log by itself about two minutes later. "Give R09 back now" stops at once.
+async function beat() {
+  if (S.paused || document.hidden) return;
+  try { S.st = await api("/v1/adsb/want", {method: "POST"}); } catch (e) { if (e.signin || e.status === 404) showError(e); }
+}
+function startBeats() { clearInterval(S.beat); beat(); S.beat = setInterval(beat, HEARTBEAT_MS); }
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !S.paused) beat(); });
+async function giveBack() {
+  S.paused = true;
+  try { S.st = await api("/v1/adsb/done", {method: "POST"}); toast("R09 goes back to the RF log now"); } catch (e) { toast(e.message); }
+  drawState();
+}
+function trackAgain() { S.paused = false; startBeats(); toast("Borrowing R09 from the RF log…"); drawState(); }
+
+function stateLine(st) {
+  if (!st) return {tag: "", text: "…"};
+  const rx = esc(st.receiver);
+  if (st.state === "running") return {tag: `<span class="tag ok">tracking</span>`,
+    text: `readsb on ${rx} (discone), gain ${esc(st.gain)}. The RF log is paused until you leave this page.`};
+  if (S.paused || st.state === "idle") return {tag: `<span class="tag">not tracking</span>`,
+    text: `${rx} is with the RF log. ${S.paused ? "You gave it back." : ""}`};
+  if (st.state === "waiting") return {tag: `<span class="tag warn">waiting for ${rx}</span>`, text: esc(st.detail)};
+  if (st.state === "error") return {tag: `<span class="tag bad">error</span>`, text: esc(st.detail)};
+  return {tag: `<span class="tag">${esc(st.state)}</span>`, text: `Borrowing ${rx} from the RF log…`};
+}
+function drawState() {
+  const el = $("state");
+  if (!el) return;
+  const {tag, text} = stateLine(S.st);
+  el.innerHTML = `${tag}<span class="grow small">${text}</span>` + (S.paused
+    ? `<button class="btn small primary" id="again">Track again</button>`
+    : `<button class="btn small" id="back" title="Stop readsb and give R09 back to the RF log now, without waiting two minutes">Give R09 back now</button>`);
+  const b = $("back"), a = $("again");
+  if (b) b.onclick = giveBack;
+  if (a) a.onclick = trackAgain;
+}
+
+// ------------------------------------------------------------------ the scope (distance and bearing from the observatory)
+function niceRange(maxNm) {
+  for (const r of [25, 50, 100, 150, 200, 250, 300]) if (maxNm <= r * 0.95) return r;
+  return 300;
+}
+const PLANE = "M0,-9 L2,-2 L8,2 L8,4 L2,2 L1,7 L3,9 L3,10 L0,9 L-3,10 L-3,9 L-1,7 L-2,2 L-8,4 L-8,2 L-2,-2 Z";
+function drawScope(list) {
+  const W = 600, C = W / 2, R = C - 30;
+  const withPos = list.filter((a) => a.dist_nm != null);
+  const range = niceRange(Math.max(20, ...withPos.map((a) => a.dist_nm)));
+  const xy = (d, b) => [C + (d / range) * R * Math.sin(b * Math.PI / 180), C - (d / range) * R * Math.cos(b * Math.PI / 180)];
+  let g = `<circle class="bg" cx="${C}" cy="${C}" r="${R}"/>`;
+  for (const f of [0.25, 0.5, 0.75, 1]) g += `<circle class="ring" cx="${C}" cy="${C}" r="${R * f}"/><text x="${C + 4}" y="${C - R * f + 16}">${fmtN(range * f)} nm</text>`;
+  for (let b = 0; b < 360; b += 45) { const [x, y] = xy(range, b); g += `<line class="spoke" x1="${C}" y1="${C}" x2="${x}" y2="${y}"/>`; }
+  for (const [b, l] of [[0, "N"], [90, "E"], [180, "S"], [270, "W"]]) { const [x, y] = xy(range * 1.07, b); g += `<text x="${x}" y="${y + 4}" text-anchor="middle">${l}</text>`; }
+  for (const [hex, pts] of S.trails) {
+    if (pts.length < 2) continue;
+    g += `<polyline class="trail" points="${pts.map(([d, b]) => xy(d, b).map((v) => v.toFixed(1)).join(",")).join(" ")}"/>`;
+  }
+  g += `<circle class="home" cx="${C}" cy="${C}" r="4"/>`;
+  for (const a of withPos) {
+    const [x, y] = xy(a.dist_nm, a.bearing);
+    const cls = ["ac", a.seen_pos > 15 ? "old" : "", a.hex === S.sel ? "sel" : "", a.emergency !== "none" ? "emerg" : ""].join(" ");
+    const label = a.flight || a.hex;
+    const sub = a.alt_ft === "ground" ? "gnd" : a.alt_ft != null ? `${Math.round(a.alt_ft / 100)}` : "";
+    g += `<g class="${cls}" data-hex="${esc(a.hex)}" transform="translate(${x.toFixed(1)},${y.toFixed(1)})">
+      <title>${esc(label)} · ${esc(alt(a))} · ${fmtN(a.dist_nm, 1)} nm</title>
+      <path d="${PLANE}" transform="rotate(${a.track ?? 0}) scale(1.4)"/>
+      <text x="15" y="-2">${esc(label)}</text><text x="15" y="14">${esc(sub)}</text></g>`;
+  }
+  return `<svg class="scope" viewBox="0 0 ${W} ${W}" role="img" aria-label="Aircraft around the observatory">${g}</svg>
+    <p class="note">The observatory is in the middle; north is up. Altitude under the callsign in hundreds of feet. Grey: position more than 15 s old.</p>`;
+}
+function rememberTrails(list) {
+  const now = Date.now(), seen = new Set();
+  for (const a of list) {
+    if (a.dist_nm == null) continue;
+    seen.add(a.hex);
+    const t = S.trails.get(a.hex) || [];
+    const last = t[t.length - 1];
+    if (!last || last[0] !== a.dist_nm || last[1] !== a.bearing) t.push([a.dist_nm, a.bearing, now]);
+    while (t.length > 90) t.shift();
+    S.trails.set(a.hex, t);
+  }
+  for (const [hex, t] of S.trails) if (!seen.has(hex) && now - t[t.length - 1][2] > 120000) S.trails.delete(hex);
+}
+function drawTable(list) {
+  if (!list.length) return `<div class="empty">${S.st && S.st.state === "running" ? "No aircraft heard in the last minute." : "Not tracking."}</div>`;
+  const rows = list.map((a) => `<tr class="click ${a.hex === S.sel ? "sel" : ""} ${a.dist_nm == null ? "nopos" : ""}" data-hex="${esc(a.hex)}">
+    <td><b>${esc(a.flight || "–")}</b></td><td class="mono">${esc(a.hex)}</td><td class="num">${esc(alt(a))}</td>
+    <td class="num">${a.gs_kt == null ? "–" : fmtN(a.gs_kt) + " kt"}</td><td class="num opt">${a.track == null ? "–" : fmtN(a.track) + "°"}</td>
+    <td class="num">${a.dist_nm == null ? "no position" : fmtN(a.dist_nm, 1) + " nm"}</td><td class="num opt">${a.bearing == null ? "–" : fmtN(a.bearing) + "°"}</td>
+    <td class="num opt">${esc(a.squawk || "–")}</td><td class="num opt">${a.rssi == null ? "–" : fmtN(a.rssi, 1)}</td><td class="num">${fmtN(a.seen)} s</td></tr>`).join("");
+  return `<div class="tablewrap"><table class="acs"><thead><tr><th>Flight</th><th>ICAO</th><th class="num">Altitude</th><th class="num">Speed</th>
+    <th class="num opt">Track</th><th class="num">Distance</th><th class="num opt">Bearing</th><th class="num opt">Squawk</th><th class="num opt" title="Signal (dBFS)">RSSI</th><th class="num">Seen</th></tr></thead>
+    <tbody>${rows}</tbody></table></div>`;
+}
+
+// ------------------------------------------------------------------ views
+const VIEWS = {
+  async live(gen) {
+    $("view").innerHTML = `<div class="panel"><div class="state" id="state"></div></div>
+      <div class="live"><div class="panel"><h2>Around the observatory <span class="spacer"></span><span class="muted small" id="count"></span></h2><div id="scope"></div></div>
+      <div class="panel tblpanel"><h2>Aircraft heard in the last minute</h2><div id="table"></div></div></div>
+      <div class="panel"><div class="stats" id="stats"></div></div>`;
+    const tick = async () => {
+      const [st, sc] = await Promise.all([api("/v1/adsb"), api("/v1/adsb/scope")]);
+      if (gen !== S.gen) return;
+      S.st = st; S.sc = sc;
+      rememberTrails(sc.aircraft || []);
+      const list = sc.aircraft || [];
+      drawState();
+      $("scope").innerHTML = drawScope(list);
+      $("table").innerHTML = drawTable(list);
+      $("count").textContent = sc.tracking ? `${list.length} aircraft, ${list.filter((a) => a.dist_nm != null).length} with a position` : "";
+      const n = st.now || {};
+      $("stats").innerHTML = [stat(sc.tracking ? fmtN(n.messages_per_s, 1) : "–", "messages / s", "Mode S, CRC checked"),
+        stat(sc.tracking ? fmtN(list.length) : "–", "aircraft now"),
+        stat(n.max_range_nm == null || !sc.tracking ? "–" : `${fmtN(n.max_range_nm, 1)} nm`, "furthest this minute", n.furthest ? n.furthest.filter(Boolean).join(" ") : ""),
+        stat(st.receiver, "receiver", "discone, 1090 MHz")].join("");
+      $("updated").textContent = `updated ${new Date().toLocaleTimeString()}`;
+    };
+    await tick();
+    every(2000, tick, gen);
+  },
+  async stats(gen) {
+    $("view").innerHTML = `<div class="panel"><div class="state" id="state"></div></div><div class="cols" id="cols"></div>
+      <div class="panel note">Statistics cover only the time the tracker was running (while this page was open). readsb counts only messages
+      that pass the Mode S CRC. Nothing is fed to anyone.</div>`;
+    const tick = async () => {
+      const [st, r30, r24] = await Promise.all([api("/v1/adsb"), api("/v1/adsb/report?minutes=30"), api("/v1/adsb/report?minutes=1440")]);
+      if (gen !== S.gen) return;
+      S.st = st; drawState();
+      const card = (title, r) => `<div class="panel"><h2>${title}</h2>${r.samples ? `<div class="stats">
+        ${stat(fmtN(r.messages_per_s, 1), "messages / s (avg)", `peak ${fmtN(r.messages_per_s_peak, 1)}`)}
+        ${stat(fmtN(r.aircraft_max), "most aircraft at once", `avg ${fmtN(r.aircraft_avg, 1)}`)}
+        ${stat(r.max_range_nm == null ? "–" : `${fmtN(r.max_range_nm, 1)} nm`, "furthest position", r.furthest ? r.furthest.filter(Boolean).join(" ") : "")}
+        ${stat(`${fmtN(r.covered_minutes, 1)} min`, "tracked in this window")}</div>` : `<div class="empty">Nothing tracked in this window.</div>`}</div>`;
+      $("cols").innerHTML = card("Last 30 minutes", r30) + card("Last 24 hours", r24);
+      $("updated").textContent = `updated ${new Date().toLocaleTimeString()}`;
+    };
+    await tick();
+    every(15000, tick, gen);
+  },
+};
+
+function parseRoute(path) {
+  const m = new RegExp("^" + BASE + "/([a-z]+)/?$").exec(path);
+  return m && TABS.some(([k]) => k === m[1]) ? {tab: m[1]} : null;
+}
+function go(path) { history.pushState(null, "", path); route(); }
+function drawTabs() {
+  StarlabShell.tabs(document.querySelector("header.top"), {crumb: "Watches", title: "Aircraft Tracker", base: BASE, tabs: TABS,
+    tab: S.route.tab, onTab: (k) => { S.route = {tab: k}; route(); }});
+}
+async function route() {
+  const r = parseRoute(location.pathname);
+  if (!r) { history.replaceState(null, "", BASE + "/live"); S.route = {tab: "live"}; } else S.route = r;
+  if (window.StarlabShell) drawTabs();
+  clearInterval(S.timer);
+  const gen = ++S.gen;
+  $("view").innerHTML = `<div class="panel muted">Loading…</div>`;
+  try { await VIEWS[S.route.tab](gen); } catch (e) { showError(e); }
+}
+function showError(e) {
+  clearInterval(S.timer);
+  if (e.signin) {
+    $("view").innerHTML = `<div class="panel"><h2>Not signed in</h2><p>On the computer Starlab runs on, run <code>starlab web-link</code>
+      and open the link it prints, then come back to this page.</p></div>`;
+  } else if (e.status === 404 && e.body && e.body.installed === false) {
+    clearInterval(S.beat);
+    $("view").innerHTML = `<div class="panel"><h2>Not installed</h2><p>The Aircraft Tracker (the ADS-B watch) is not installed:
+      <code>sudo deploy/adsb/setup-adsb.sh</code>. See docs/aircraft-tracker.md.</p></div>`;
+  } else $("view").innerHTML = `<div class="panel"><span class="tag bad">Error</span> ${esc(e.message)}</div>`;
+}
+function every(ms, fn, gen) { S.timer = setInterval(() => { if (!document.hidden && gen === S.gen) fn().catch(() => {}); }, ms); }
+document.addEventListener("click", (e) => {
+  const hit = e.target.closest("[data-hex]");
+  if (!hit) return;
+  S.sel = S.sel === hit.dataset.hex ? null : hit.dataset.hex;
+  if (S.sc) { $("scope").innerHTML = drawScope(S.sc.aircraft || []); $("table").innerHTML = drawTable(S.sc.aircraft || []); }
+});
+window.addEventListener("popstate", route);
+
+startBeats();
+route();
+</script>
+<script src="/ui/shell.js"></script>
+<script>
+StarlabShell.init({page: "aircraft", here: "watches/aircraft", navigate: (pq) => {
+  const p = new URL(pq, location.origin).pathname;
+  if (!p.startsWith(BASE)) return false;
+  history.pushState(null, "", pq); route(); return true;
+}});
+if (S.route) drawTabs();
+</script>
+<script src="/ui/brain.js" defer></script>
+</body>
+</html>

@@ -1,14 +1,15 @@
 [Unit]
-Description=Starlab ADS-B watch (readsb on OBS-R01, 1090 MHz, receive only, feeds nobody)
-Documentation=file:///home/tommy/starlab-shadowbroker/docs/shadowbroker/S3-adsb-notes.md
+Description=Starlab Aircraft Tracker (ADS-B: readsb on OBS-R09 + discone while its page is open, receive only, feeds nobody)
+Documentation=file:///home/tommy/starlab-aircraft/docs/aircraft-tracker.md
 Wants=network-online.target
 After=network-online.target starlab.service
 RequiresMountsFor=/data/archive
 
 [Service]
 Type=simple
-# Runs as tommy, like the RF log: the broker token (~/.config/observatory/broker.env) and the dongle (plugdev). It
-# holds R01 only through the broker's lease, so a booked job on R01 takes it back. readsb is its child: no --net
+# Runs as tommy, like the RF log: the broker token (~/.config/observatory/broker.env) and the dongle (plugdev). On
+# demand it borrows R09 from the RF log (127.0.0.1:8757, a timed lend) only while the Aircraft Tracker page is open,
+# and holds it only through the broker's lease, so a booked job on R09 takes it back. readsb is its child: no --net
 # (no port), --net-bind-address 127.0.0.1, never --net-connector. Code: the installed Starlab (/opt/starlab).
 User=tommy
 Group=tommy
@@ -22,7 +23,7 @@ RestartSec=30
 # SIGTERM: stop readsb, hand the lease back.
 TimeoutStopSec=30
 NoNewPrivileges=true
-# readsb opens no socket (no --net); only the watch's 127.0.0.1 API and the broker on loopback are needed
+# readsb opens no socket (no --net); only the watch's 127.0.0.1 API, the broker and the RF log on loopback
 IPAddressDeny=any
 IPAddressAllow=localhost
 Nice=5

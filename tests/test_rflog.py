@@ -377,3 +377,71 @@ def test_config_refuses_unknown_keys_and_bad_values(tmp_path):
     p.write_text("[rflog]\ngain = 20.7\n")
     assert config.load(str(p)).gain == "20.7"
     assert config.load(str(tmp_path / "missing.toml")).receiver == "OBS-R09"
+
+
+# ------------------------------------------------------------------ lending R09 to the Aircraft Tracker
+def test_a_lend_stops_rtl433_and_the_rf_log_takes_r09_back_when_it_runs_out(s):
+    daemon.write_control(s, owner="rflog")
+    w, broker, events = make(s, procs=[FakeProc(), FakeProc()])
+    w.step()
+    proc = w.proc
+    out = daemon.lend(s, w.status, "adsb", 240, wait_s=0)
+    assert out["lent"] is True and out["owner"] == "rflog"
+    w.step()
+    assert proc.terminated and w.keeper.token is None and ("DELETE", "/v1/lease/L1", None) in broker.calls
+    st = w.status()
+    assert w.state == "lent" and "the Aircraft Tracker" in w.detail and st["lent_to"] == "adsb"
+    assert daemon.read_control(s)["owner"] == "rflog"                  # the owner setting is not touched
+    n = len(broker.calls)
+    w.step()
+    assert len(broker.calls) == n                                     # lent: no lease asked
+    daemon.write_control(s, lent_until="2020-01-01T00:00:00Z")        # the borrower stopped renewing
+    w.step()
+    assert w.state == "running" and w.keeper.held and w.status()["lent_to"] is None
+
+
+def test_handing_it_back_puts_the_rf_log_on_the_air_at_once(s):
+    daemon.write_control(s, owner="rflog")
+    w, broker, events = make(s, procs=[FakeProc(), FakeProc()])
+    w.step()
+    daemon.lend(s, w.status, "adsb", 240, wait_s=0)
+    w.step()
+    assert daemon.lend(s, w.status, "adsb", 0) == {"lent": False, "owner": "rflog"}
+    w.step()
+    assert w.state == "running" and len([e for e in events if e[0] == "popen"]) == 2
+
+
+def test_lend_checks_who_and_how_long(s):
+    w, broker, events = make(s)
+    for to, secs in (("sdrpp", 60), ("adsb", 901), ("adsb", -1), ("adsb", True), ("adsb", "60")):
+        with pytest.raises(ValueError):
+            daemon.lend(s, w.status, to, secs, wait_s=0)
+    daemon.write_control(s, lent_to="nobody", lent_until="2099-01-01T00:00:00Z")
+    assert daemon.read_control(s)["lent_to"] is None                  # an unknown borrower in the file means no lend
+    daemon.write_control(s, lent_to="adsb", lent_until="garbage")
+    assert daemon.lent_now(daemon.read_control(s), dt.datetime.now(UTC)) is False
+
+
+def test_lend_waits_for_the_rf_log_to_let_go(s):
+    held = iter([True, True, False, False])
+    ticks = []
+    out = daemon.lend(s, lambda: {"lease_held": next(held)}, "adsb", 60, poll=ticks.append)
+    assert out["rflog_let_go"] is True and ticks == [0.5, 0.5]
+    out = daemon.lend(s, lambda: {"lease_held": True}, "adsb", 60, wait_s=0)
+    assert out["rflog_let_go"] is False
+
+
+def test_lend_through_the_api(s):
+    daemon.write_control(s, owner="rflog")
+    w, broker, events = make(s)
+    srv = control.ControlServer(s, TOKEN, w, FakePirate(), port=0)
+    srv.start()
+    try:
+        assert _call(srv.port, "POST", "/v1/rflog/lend", {"to": "adsb", "seconds": 60}, token="wrong")[0] == 401
+        code, out = _call(srv.port, "POST", "/v1/rflog/lend", {"to": "adsb", "seconds": 60})
+        assert code == 200 and out["lent"] is True and "lent to the Aircraft Tracker" in out["who_has"]
+        assert _call(srv.port, "POST", "/v1/rflog/lend", {"to": "adsb", "seconds": 5000})[0] == 400
+        code, out = _call(srv.port, "POST", "/v1/rflog/lend", {"to": "adsb", "seconds": 0})
+        assert code == 200 and out["lent"] is False and "RF log's" in out["who_has"]
+    finally:
+        srv.stop()

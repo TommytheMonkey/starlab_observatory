@@ -8,6 +8,10 @@ Who has the receiver is one setting, `owner` in <data_dir>/control.json:
 set_owner() makes the handover in the safe order: the side giving the receiver up lets go first (lease released,
 radio stopped), then the other side starts. It survives restarts: both control files are on disk.
 
+lend() lends the receiver for a while without changing the owner: the Aircraft Tracker (aobs.adsb) borrows R09 that
+way while its page is open and renews the lend every 30 s. The RF log lets go at once and takes the receiver back by
+itself when the lend runs out, so a borrower that dies can never keep it off the air for longer than one lend.
+
 Scheduled recordings always win, the same way as for the pirate watch: the broker caps the lease to end 30 s before
 the next booked job on the receiver and a starting job ends the lease; the keeper notices (lost) and the watch stops
 rtl_433 at once, then asks again after retry_lease_s. It never pre-empts anything: a refused lease is just a wait.
@@ -35,6 +39,8 @@ from .config import Settings, parse_gain
 LOG = logging.getLogger("aobs.rflog")
 UTC = dt.timezone.utc
 OWNERS = ("rflog", "piratewatch", "none")
+BORROWERS = {"adsb": "the Aircraft Tracker"}     # who may borrow the receiver with lend(), and how the page names them
+MAX_LEND_S = 900
 ANTENNAS = {1: "M2 Eggbeater (135-150 MHz)", 2: "discone"}
 FEED_HELLO = "rtl433"
 
@@ -79,7 +85,17 @@ def read_control(s: Settings) -> dict[str, Any]:
         ctl["gain"] = parse_gain(ctl.get("gain", s.gain))
     except ValueError:
         ctl["gain"] = s.gain
+    if ctl.get("lent_to") not in BORROWERS or not isinstance(ctl.get("lent_until"), str):
+        ctl["lent_to"] = ctl["lent_until"] = None
     return ctl
+
+
+def lent_now(ctl: dict[str, Any], now: dt.datetime) -> bool:
+    """A lend that has not run out yet (an unreadable end time counts as run out)."""
+    try:
+        return bool(ctl.get("lent_to")) and dt.datetime.fromisoformat(ctl["lent_until"].replace("Z", "+00:00")) > now
+    except (AttributeError, TypeError, ValueError):
+        return False
 
 
 def write_control(s: Settings, **fields: Any) -> dict[str, Any]:
@@ -238,6 +254,8 @@ class Watch:
         ctl = read_control(self.s)
         return {"at": iso(self.clock()), "pid": os.getpid(), "started_at": self.started_at,
                 "state": self.state, "detail": self.detail, "receiver": self.s.receiver, "owner": ctl["owner"],
+                "lent_to": ctl["lent_to"] if lent_now(ctl, self.clock()) else None,
+                "lent_until": ctl["lent_until"] if lent_now(ctl, self.clock()) else None,
                 "antenna_port": ctl["antenna_port"], "antenna": antenna_name(self.s, ctl["antenna_port"]),
                 "antenna_direct": self.s.direct, "gain": ctl["gain"],
                 "gain_running": self.gain if self.running() else None,
@@ -311,6 +329,15 @@ class Watch:
             who = {"piratewatch": "the pirate watch has", "none": "nobody is using"}[ctl["owner"]]
             self.set_state("off", f"{who} {self.s.receiver}")
             return
+        if lent_now(ctl, self.clock()):
+            if self.running() or self.keeper.token:
+                self.let_go("lent", "")
+            until = ctl["lent_until"][11:19]
+            self.set_state("lent", f"{self.s.receiver} is lent to {BORROWERS[ctl['lent_to']]} until {until} UTC; "
+                                   "the RF log takes it back after")
+            return
+        if self.state == "lent":                                  # the lend ended: back on the air at once
+            self.retry_at = 0.0
         if self.running():
             if self.keeper.lost.is_set():
                 return self.let_go("waiting", f"gave {self.s.receiver} up: {self.keeper.lost_reason}",
@@ -421,6 +448,35 @@ def set_owner(s: Settings, watch_status: Callable[[], dict[str, Any]], pirate: P
         pirate.resume()
         notes.append("pirate watch resumed")
     return {"owner": owner, "before": before, "notes": notes}
+
+
+def lend(s: Settings, watch_status: Callable[[], dict[str, Any]], to: str, seconds: float, wait_s: float = 20.0,
+         poll: Callable[[float], None] = time.sleep,
+         clock: Callable[[], dt.datetime] = lambda: dt.datetime.now(UTC)) -> dict[str, Any]:
+    """Lend the receiver to `to` for `seconds` (renewing replaces the end time; 0 hands it back now). The owner setting
+    is not touched. On a lend, waits until the RF log has let go of its lease, so the borrower can lease at once."""
+    if to not in BORROWERS:
+        raise ValueError(f"only {', '.join(BORROWERS)} can borrow {s.receiver}")
+    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not 0 <= seconds <= MAX_LEND_S:
+        raise ValueError(f"seconds must be 0-{MAX_LEND_S}")
+    ctl = read_control(s)
+    if seconds == 0:
+        if ctl["lent_to"] in (None, to):
+            write_control(s, lent_to=None, lent_until=None)
+            if ctl["lent_to"]:
+                LOG.info("%s handed %s back", to, s.receiver)
+        return {"lent": False, "owner": ctl["owner"]}
+    if lent_now(ctl, clock()) and ctl["lent_to"] != to:
+        raise RuntimeError(f"{s.receiver} is lent to {BORROWERS[ctl['lent_to']]} already")
+    until = iso(clock() + dt.timedelta(seconds=seconds))
+    if not lent_now(ctl, clock()):
+        LOG.info("%s lent to %s until %s", s.receiver, to, until)
+    write_control(s, lent_to=to, lent_until=until)
+    deadline = time.monotonic() + wait_s
+    while watch_status().get("lease_held") and time.monotonic() < deadline:
+        poll(0.5)
+    held = bool(watch_status().get("lease_held"))
+    return {"lent": True, "lent_to": to, "lent_until": until, "owner": ctl["owner"], "rflog_let_go": not held}
 
 
 # ------------------------------------------------------------ defaults that touch hardware

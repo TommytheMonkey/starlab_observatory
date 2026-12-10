@@ -44,7 +44,7 @@ def test_gain_and_position_are_checked():
 
 def test_readsb_runs_by_serial_with_no_network_and_feeds_nobody(tmp_path):
     a = daemon.readsb_argv(settings(tmp_path))
-    assert a[a.index("--device") + 1] == "OBS-R01" and a[a.index("--device-type") + 1] == "rtlsdr"
+    assert a[a.index("--device") + 1] == "OBS-R09" and a[a.index("--device-type") + 1] == "rtlsdr"
     assert a[a.index("--gain") + 1] == "49.6"
     assert "--net" not in a and a[a.index("--net-bind-address") + 1] == "127.0.0.1"
     assert not any(x.startswith(("--net-connector", "--net-ingest", "--forward-mlat", "--uuid-file", "--net-") )
@@ -128,12 +128,16 @@ class Clock:
         return self.t
 
 
-def make_watch(tmp_path, keeper=None, **over):
+def make_watch(tmp_path, keeper=None, lender=None, **over):
+    """Around the clock on R01 (how the watch ran before the Aircraft Tracker) unless the test says otherwise."""
+    over.setdefault("on_demand", False)
+    over.setdefault("receiver", "OBS-R01")
     s = settings(tmp_path, **over)
     procs, bias = [], []
     mono = Clock()
     w = daemon.Watch(s, keeper or FakeKeeper(), popen=lambda argv, **kw: procs.append(FakeProc(argv)) or procs[-1],
-                     bias_off=bias.append, holders=lambda serial: [], sleep=lambda s: None, monotonic=mono)
+                     bias_off=bias.append, holders=lambda serial: [], sleep=lambda s: None, monotonic=mono,
+                     lender=lender)
     return w, s, procs, bias, mono
 
 
@@ -210,6 +214,9 @@ def test_api_needs_the_token_and_is_read_only(tmp_path):
         assert get("/v1/adsb/report?minutes=0")[0] == 400
         assert get("/v1/adsb/aircraft")[1]["messages"] == 0
         assert get("/v1/adsb", method="POST")[0] == 405
+        assert get("/v1/adsb/want", token="nope", method="POST")[0] == 401
+        code, body = get("/v1/adsb/scope")
+        assert code == 200 and body["tracking"] is True and body["aircraft"][0]["hex"] == "A"
     finally:
         srv.stop()
 
@@ -241,6 +248,207 @@ def test_the_observatorys_position_is_not_in_the_repository():
     site = json.loads(site_file.read_text())["site"]
     needles = [f"{float(site[k]):.2f}" for k in ("latitude_degrees", "longitude_degrees")]
     for path in [*ROOT.glob("src/aobs/adsb/*.py"), *ROOT.glob("deploy/adsb/*"), ROOT / "deploy/systemd/starlab-adsb.service",
-                 *ROOT.glob("docs/shadowbroker/*.md")]:
+                 *ROOT.glob("docs/shadowbroker/*.md"), ROOT / "docs/aircraft-tracker.md", ROOT / "src/aobs/web/aircraft.html",
+                 ROOT / "src/aobs/web/adsb_proxy.py"]:
         text = path.read_text()
         assert not any(n in text for n in needles), path
+
+
+# ------------------------------------------------------------------ the Aircraft Tracker: on demand, R09 borrowed from the RF log
+class FakeLender:
+    def __init__(self, down: bool = False):
+        self.calls: list[float] = []
+        self.down = down
+
+    def __call__(self, seconds):
+        self.calls.append(seconds)
+        if self.down:
+            raise OSError("connection refused")
+        return {"lent": bool(seconds), "rflog_let_go": True}
+
+
+def on_demand(tmp_path, **over):
+    lender = over.pop("lender", None) or FakeLender()
+    w, s, procs, bias, mono = make_watch(tmp_path, lender=lender, on_demand=True, receiver="OBS-R09", **over)
+    return w, s, procs, lender, mono
+
+
+def test_on_demand_holds_nothing_until_the_page_asks(tmp_path):
+    w, s, procs, lender, mono = on_demand(tmp_path)
+    for _ in range(3):
+        w.step()
+        mono.t += 30
+    assert w.state == "idle" and not procs and w.keeper.acquired == 0 and lender.calls == []
+    assert "with the RF log" in w.detail and w.status()["wanted"] is False
+
+
+def test_opening_the_page_borrows_r09_and_closing_it_gives_it_back(tmp_path):
+    w, s, procs, lender, mono = on_demand(tmp_path)
+    st = w.want()
+    assert st["wanted"] is True and st["wanted_for_s"] == 120 and w.wake.is_set()
+    w.step()
+    assert lender.calls == [240] and w.keeper.acquired == 1 and w.state == "running" and "OBS-R09" in procs[0].argv
+    for _ in range(3):                                  # heartbeats every 30 s: the lend is renewed, readsb keeps going
+        mono.t += 30
+        w.want()
+        w.step()
+    assert lender.calls == [240] * 4 and len(procs) == 1 and procs[0].code is None
+    mono.t += 121                                       # the page closed: no heartbeat for hold_s
+    w.step()
+    assert w.state == "idle" and procs[0].code == -15 and w.keeper.released == 1 and lender.calls[-1] == 0
+    assert w.status()["borrowed_from_rflog"] is False
+    w.step()
+    assert lender.calls.count(0) == 1                    # handed back once, not on every step
+
+
+def test_give_it_back_now_stops_at_once(tmp_path):
+    w, s, procs, lender, mono = on_demand(tmp_path)
+    w.want()
+    w.step()
+    w.done()
+    w.step()
+    assert w.state == "idle" and procs[0].code == -15 and lender.calls == [240, 0]
+
+
+def test_a_refused_lease_is_retried_soon_while_someone_waits(tmp_path):
+    keeper = FakeKeeper(refuse=True)
+    w, s, procs, lender, mono = on_demand(tmp_path, keeper=keeper)
+    w.want()
+    w.step()
+    assert w.state == "waiting" and "booked for a recording" in w.detail
+    keeper.refuse = False
+    mono.t += 4
+    w.step()
+    assert not procs                                    # want_retry_s = 5
+    mono.t += 2
+    w.step()
+    assert w.state == "running" and len(procs) == 1
+
+
+def test_the_rf_log_not_answering_does_not_block_the_lease(tmp_path):
+    w, s, procs, lender, mono = on_demand(tmp_path, lender=FakeLender(down=True))
+    w.want()
+    w.step()
+    assert w.state == "running" and "did not answer" in w.status()["lend_note"]
+    mono.t += 10
+    w.want()
+    w.step()
+    assert len(lender.calls) == 1                       # not asked again before lend_every_s
+
+
+def test_scope_gives_distance_bearing_nearest_first():
+    doc = {"now": 1, "messages": 9, "aircraft": [
+        {"hex": "far1", "flight": "FAR1  ", "seen": 1, "lat": LAT, "lon": LON + 1, "seen_pos": 1, "alt_baro": 35000,
+         "gs": 450.2, "track": 270, "rssi": -20.5},
+        {"hex": "near", "seen": 2, "lat": LAT + 0.1, "lon": LON, "seen_pos": 2, "alt_baro": "ground"},
+        {"hex": "nopos", "seen": 3, "alt_baro": 12000},
+        {"hex": "stale", "seen": 200, "lat": LAT, "lon": LON},
+        {"hex": "oldpos", "seen": 1, "lat": LAT, "lon": LON, "seen_pos": 300}]}
+    out = daemon.scope(doc, LAT, LON)
+    assert [a["hex"] for a in out] == ["NEAR", "FAR1", "NOPOS", "OLDPOS"]
+    near, far = out[0], out[1]
+    assert near["bearing"] == pytest.approx(0, abs=0.1) and near["dist_nm"] == pytest.approx(6.0, abs=0.1)
+    assert near["alt_ft"] == "ground" and far["bearing"] == pytest.approx(89.6, abs=0.5) and far["flight"] == "FAR1"
+    assert out[3]["dist_nm"] is None and out[3]["lat"] is None          # a position older than a minute isn't drawn
+
+
+def test_on_demand_settings_are_checked():
+    s = config.Settings(lat=1, lon=1).validate()
+    assert s.receiver == "OBS-R09" and s.on_demand is True and s.rflog_url == "http://127.0.0.1:8757"
+    for bad in ({"hold_s": 5}, {"lend_s": 30}, {"lend_every_s": 200}, {"rflog_url": "http://10.0.0.2:8757"},
+                {"on_demand": "yes"}):
+        with pytest.raises(ValueError):
+            config.Settings(lat=1, lon=1, **bad).validate()
+
+
+def test_rflog_lender_posts_the_lend_with_the_token():
+    import http.server
+    seen = []
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            seen.append((self.path, self.headers["Authorization"], json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+            code, body = (409, {"detail": "lent to someone else"}) if len(seen) > 1 else (200, {"lent": True})
+            data = json.dumps(body).encode()
+            self.send_response(code)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        lend = daemon.rflog_lender(f"http://127.0.0.1:{srv.server_address[1]}", "tok")
+        assert lend(240) == {"lent": True}
+        assert seen[0] == ("/v1/rflog/lend", "Bearer tok", {"to": "adsb", "seconds": 240})
+        with pytest.raises(RuntimeError, match="409"):
+            lend(240)
+    finally:
+        srv.shutdown()
+
+
+# ------------------------------------------------------------------ Starlab's proxy and the page
+@pytest.fixture
+def stack(tmp_path):
+    from fastapi import FastAPI
+    from test_piratewatch_proxy import TOKEN, _call, _serve, ui_auth
+    from aobs.web import adsb_proxy
+    w, s, procs, lender, mono = on_demand(tmp_path)
+    srv = control.ControlServer(s, TOKEN, w, port=0)
+    srv.start()
+    unit = tmp_path / "unit.service"
+    unit.write_text("x")
+    sec = {"url": f"http://127.0.0.1:{srv.port}", "unit": str(unit)}
+
+    class Cfg:
+        def section(self, name):
+            return dict(sec) if name == "adsb" else {}
+    app = FastAPI()
+    adsb_proxy.register(app, ui_auth, TOKEN, lambda: Cfg(), {"X-Page": "1"})
+    port, server = _serve(app)
+    yield _call(port), w, lender, sec, unit
+    server.should_exit = True
+    srv.stop()
+
+
+def test_proxy_status_never_borrows_and_the_page_heartbeat_does(stack):
+    call, w, lender, sec, unit = stack
+    cookie = {"Cookie": "aobs_rf=good"}
+    write = {**cookie, "X-AOBS-RF": "1"}
+    assert call("/v1/adsb")[0] == 401
+    code, body, _ = call("/v1/adsb", headers=cookie)                   # the sidebar's probe
+    assert code == 200 and body["state"] == "starting" and body["wanted"] is False
+    assert call("/v1/adsb/scope", headers=cookie)[1] == {"tracking": False, "state": "starting", "now": None,
+                                                          "messages": None, "aircraft": []}
+    assert call("/v1/adsb/want", "POST", {}, cookie)[0] == 403          # writes need X-AOBS-RF
+    code, body, _ = call("/v1/adsb/want", "POST", {}, write)
+    assert code == 200 and body["wanted"] is True
+    assert call("/v1/adsb/done", "POST", {}, write)[1]["wanted"] is False
+    assert call("/v1/adsb/aircraft", headers=cookie)[0] == 404          # the raw file stays on loopback
+    assert call("/v1/adsb/report?minutes=30", headers=cookie)[1]["minutes"] == 30
+    assert call("/v1/adsb/../rflog", headers=cookie)[0] == 404
+    assert call("/v1/adsb/start", "POST", {}, write)[0] == 404
+    code, page, headers = call("/watches/aircraft/stats")
+    assert code == 200 and b"<h1>Aircraft Tracker</h1>" in page and headers["X-Page"] == "1"
+    sec["url"] = "http://127.0.0.1:9"
+    assert call("/v1/adsb/scope", headers=cookie)[0] == 503
+    unit.unlink()
+    code, body, _ = call("/v1/adsb", headers=cookie)
+    assert code == 404 and body["installed"] is False
+    assert lender.calls == []                                           # nothing stepped: the loop does the borrowing
+
+
+def test_page_sidebar_and_deploy():
+    page = (ROOT / "src/aobs/web/aircraft.html").read_text()
+    assert set(re.findall(r"/v1/adsb(?:/[a-z]+)?", page)) <= {"/v1/adsb", "/v1/adsb/want", "/v1/adsb/done",
+                                                              "/v1/adsb/scope", "/v1/adsb/report"}
+    assert "Give R09 back now" in page and "visibilitychange" in page and "HEARTBEAT_MS = 30000" in page
+    shell = (ROOT / "src/aobs/web/shell.js").read_text()
+    assert 'name: "Aircraft Tracker", href: "/watches/aircraft/live"' in shell and 'probe("/v1/adsb")' in shell
+    assert "adsb_proxy.register(app, ui_auth, api_token" in (ROOT / "src/aobs/coordination/api.py").read_text()
+    import subprocess
+    for script in ("deploy/adsb/setup-adsb.sh", "deploy/adsb/check-aircraft.sh"):
+        subprocess.run(["bash", "-n", str(ROOT / script)], check=True)
+    assert "OBS-R09" in (ROOT / "deploy/systemd/starlab-adsb.service").read_text()

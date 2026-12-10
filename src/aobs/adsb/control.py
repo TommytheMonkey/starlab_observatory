@@ -1,8 +1,13 @@
-"""ADS-B watch API on 127.0.0.1 (broker bearer token), read-only:
+"""ADS-B watch API on 127.0.0.1 (broker bearer token; Starlab's web UI reaches it through web/adsb_proxy.py):
 
-  GET /v1/adsb                      status: lease, readsb, the last minute / 30 min / 24 h
-  GET /v1/adsb/report?minutes=30    messages/s, aircraft, max range over the last N minutes (1-1440)
-  GET /v1/adsb/aircraft             readsb's aircraft.json as it is (Starlab's cross-check with World Watch reads it)
+  GET  /v1/adsb                      status: lease, readsb, the last minute / 30 min / 24 h
+  GET  /v1/adsb/report?minutes=30    messages/s, aircraft, max range over the last N minutes (1-1440)
+  GET  /v1/adsb/aircraft             readsb's aircraft.json as it is (Starlab's cross-check with World Watch reads it)
+  GET  /v1/adsb/scope                the aircraft heard in the last minute with distance and bearing, nearest first
+  POST /v1/adsb/want                 the Aircraft Tracker page's heartbeat: track for hold_s from now (on demand)
+  POST /v1/adsb/done                 give the receiver back now
+
+Nothing here changes what readsb does with what it hears: it never feeds anyone.
 """
 from __future__ import annotations
 
@@ -16,7 +21,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from .config import Settings
-from .daemon import Watch
+from .daemon import Watch, scope
 
 LOG = logging.getLogger("aobs.adsb.control")
 
@@ -56,6 +61,16 @@ def make_handler(s: Settings, token: str, watch: Watch) -> type[BaseHTTPRequestH
                 if not 1 <= minutes <= 1440:
                     return self._send(400, {"error": "minutes must be 1-1440"})
                 return self._send(200, {"receiver": s.receiver, "gain": s.gain, **watch.stats.summary(minutes)})
+            if path == "/v1/adsb/scope":
+                doc: dict[str, Any] = {}
+                if watch.running():
+                    try:
+                        doc = json.loads((pathlib.Path(s.json_dir) / "aircraft.json").read_text())
+                    except (OSError, ValueError):
+                        doc = {}
+                return self._send(200, {"tracking": watch.running(), "state": watch.state,
+                                        "now": doc.get("now"), "messages": doc.get("messages"),
+                                        "aircraft": scope(doc, float(s.lat), float(s.lon)) if doc else []})
             if path == "/v1/adsb/aircraft":
                 try:
                     return self._send(200, (pathlib.Path(s.json_dir) / "aircraft.json").read_bytes())
@@ -64,7 +79,14 @@ def make_handler(s: Settings, token: str, watch: Watch) -> type[BaseHTTPRequestH
             return self._send(404, {"error": "not found"})
 
         def do_POST(self) -> None:  # noqa: N802
-            self._send(405 if self._authorized() else 401, {"error": "read-only"})
+            if not self._authorized():
+                return self._send(401, {"error": "broker token required"})
+            path = urlsplit(self.path).path.rstrip("/")
+            if path == "/v1/adsb/want":
+                return self._send(200, watch.want())
+            if path == "/v1/adsb/done":
+                return self._send(200, watch.done())
+            self._send(405, {"error": "read-only"})
 
     return Handler
 

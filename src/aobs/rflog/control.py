@@ -6,6 +6,9 @@
                                                                         port 2, covers 315/433/915 MHz)
   POST /v1/rflog/gain    {"gain": "auto" | dB}                         R09's tuner gain for the RF log (rtl_433 -g;
                                                                         restarts rtl_433 under the same lease)
+  POST /v1/rflog/lend    {"to": "adsb", "seconds": 0-900}              lend the receiver for a while (daemon.lend:
+                                                                        the RF log lets go, and takes it back when the
+                                                                        lend runs out; 0 = hand it back now)
 """
 from __future__ import annotations
 
@@ -17,13 +20,17 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 from .config import TUNER_GAINS, Settings, parse_gain
-from .daemon import ANTENNAS, Pirate, Watch, pirate_summary, read_control, set_owner, write_control
+from .daemon import (ANTENNAS, BORROWERS, Pirate, Watch, lend, pirate_summary, read_control, set_owner,
+                     write_control)
 
 LOG = logging.getLogger("aobs.rflog.control")
 COVERAGE_NOTE = "Only the discone (port 2) covers 315, 433.92 and 915 MHz; the M2 Eggbeater is a 135-150 MHz antenna."
 
 
-def who_has(s: Settings, owner: str, pirate: dict[str, Any]) -> str:
+def who_has(s: Settings, owner: str, pirate: dict[str, Any], lent_to: str | None = None,
+            lent_until: str | None = None) -> str:
+    if owner == "rflog" and lent_to:
+        return f"{s.receiver} is lent to {BORROWERS.get(lent_to, lent_to)} until {(lent_until or '')[11:19]} UTC"
     if owner == "rflog":
         return f"{s.receiver} is the RF log's (pirate watch off until turned back on)"
     if owner == "piratewatch":
@@ -34,7 +41,7 @@ def who_has(s: Settings, owner: str, pirate: dict[str, Any]) -> str:
 def snapshot(s: Settings, watch: Watch, pirate: Pirate) -> dict[str, Any]:
     st = watch.status()
     p = pirate_summary(pirate.status())
-    return {"status": st, "owner": st["owner"], "pirate": p, "who_has": who_has(s, st["owner"], p),
+    return {"status": st, "owner": st["owner"], "pirate": p, "who_has": who_has(s, st["owner"], p, st.get("lent_to"), st.get("lent_until")),
             "antennas": {} if s.direct else {str(k): v for k, v in ANTENNAS.items()},
             "coverage_note": "" if s.direct else COVERAGE_NOTE,
             "gains": ["auto"] + [f"{g:.1f}" for g in TUNER_GAINS]}
@@ -86,6 +93,10 @@ def make_handler(s: Settings, token: str, watch: Watch, pirate: Pirate) -> type[
                 if self.path == "/v1/rflog/owner":
                     owner = self._body().get("owner")
                     done = set_owner(s, watch.status, pirate, owner)
+                    return self._send(200, {**done, **snapshot(s, watch, pirate)})
+                if self.path == "/v1/rflog/lend":
+                    body = self._body()
+                    done = lend(s, watch.status, body.get("to"), body.get("seconds"), clock=watch.clock)
                     return self._send(200, {**done, **snapshot(s, watch, pirate)})
                 if self.path == "/v1/rflog/antenna":
                     port = self._body().get("port")
