@@ -318,8 +318,9 @@ class Uhubctl:
         return hubs
 
     def cycle(self, hub: str, port: int, delay_s: float) -> str:
-        """Power-cycle that one port: off, wait delay_s, on."""
-        argv = [self.binary, "-l", hub, "-p", str(int(port)), "-a", "cycle", "-d", f"{delay_s:g}"]
+        """Power-cycle that one port: off, wait delay_s, on. -e (exact): only this USB2 port path, never its USB3 peer
+        on the companion hub (uhubctl's default "duality" handling would switch 4-2.4 port 1 with 3-8.4 port 1)."""
+        argv = [self.binary, "-e", "-l", hub, "-p", str(int(port)), "-a", "cycle", "-d", f"{delay_s:g}"]
         rc, out = self.runner(argv, delay_s + 30.0)
         if rc != 0:
             raise UhubctlError(f"{' '.join(argv)} failed (exit {rc}): {out.strip()[-300:] or 'no output'}")

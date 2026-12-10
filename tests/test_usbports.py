@@ -201,7 +201,7 @@ def test_uhubctl_commands_target_one_port() -> None:
     u = Uhubctl("uhubctl", runner)
     assert set(u.listing("3-8")) == {"3-8", "3-8.4"}
     u.cycle("3-8.4", 4, 3.0)
-    assert calls == [["uhubctl", "-l", "3-8"], ["uhubctl", "-l", "3-8.4", "-p", "4", "-a", "cycle", "-d", "3"]]
+    assert calls == [["uhubctl", "-l", "3-8"], ["uhubctl", "-e", "-l", "3-8.4", "-p", "4", "-a", "cycle", "-d", "3"]]
 
 
 def test_uhubctl_failures_raise() -> None:

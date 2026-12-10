@@ -1,5 +1,5 @@
 [Unit]
-Description=Starlab satcom pirate watch (243-270 MHz; receiver set in piratewatch.toml; disabled since 2026-12-08)
+Description=Starlab satcom pirate watch (243-270 MHz; receiver set in piratewatch.toml)
 Documentation=file:///home/tommy/starlab-dev/docs/pirate-watch.md
 Wants=network-online.target
 After=network-online.target starlab.service
@@ -8,14 +8,13 @@ RequiresMountsFor=/data/archive
 [Service]
 Type=simple
 # Runs as tommy: it uses the Whisper venv in ~/.local/share/starlab and the model cache in ~/.cache.
-# It borrows its receiver (piratewatch.toml) through the broker's lease API like the Starlab Brain does; starlab.service
-# is unchanged.
+# It borrows its receiver (piratewatch.toml) through the broker's lease API like the RF log does; starlab.service
+# is unchanged. Code: the installed Starlab (/opt/starlab), so an upgrade ships it with everything else.
 User=tommy
 Group=tommy
 Environment=PYTHONUNBUFFERED=1
 Environment=PIRATEWATCH_CONFIG=/home/tommy/.config/starlab/piratewatch.toml
-WorkingDirectory=/home/tommy/starlab-dev
-ExecStart=/home/tommy/starlab-dev/.venv/bin/python -m aobs.piratewatch run
+ExecStart=/opt/starlab/venv/bin/python -m aobs.piratewatch run
 Restart=on-failure
 RestartSec=30
 # SIGTERM: stop rtl_power/rtl_fm, hand the lease back, finish the clip being transcribed.

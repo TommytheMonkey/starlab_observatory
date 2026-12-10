@@ -111,7 +111,7 @@ def test_on_a_switchable_hub_port_uhubctl_cycles_only_that_port(make: Any) -> No
     w.cycle()
     assert rig.calls == []                                       # nothing before the third no-data failure
     w.cycle()
-    assert rig.cycles == [["uhubctl", "-l", "3-8", "-p", "1", "-a", "cycle", "-d", "3"]]
+    assert rig.cycles == [["uhubctl", "-e", "-l", "3-8", "-p", "1", "-a", "cycle", "-d", "3"]]
     assert ["uhubctl", "-l", "3-8"] in rig.calls                 # asked uhubctl about that hub first
     assert rig.resets == []                                      # no USB reset
     loc = usbports.locate("OBS-R05", rig.root)
@@ -129,7 +129,7 @@ def test_on_a_switchable_hub_port_uhubctl_cycles_only_that_port(make: Any) -> No
 def test_a_receiver_on_the_nested_hub_cycles_the_nested_hubs_port(make: Any) -> None:
     w, rig, *_ = make(receiver="OBS-R07", hub_cycle_delay_s=4.5)
     three(w)
-    assert rig.cycles == [["uhubctl", "-l", "3-8.4", "-p", "4", "-a", "cycle", "-d", "4.5"]]
+    assert rig.cycles == [["uhubctl", "-e", "-l", "3-8.4", "-p", "4", "-a", "cycle", "-d", "4.5"]]
     assert usbports.locate("OBS-R05", rig.root).connected and usbports.locate("OBS-R01", rig.root).connected
 
 
