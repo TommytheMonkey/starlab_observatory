@@ -1165,6 +1165,8 @@ def create_app(broker: Broker, api_token: str, watchdog_s: float = 5.0,
     subghz_proxy.register(app, ui_auth, api_token, lambda: scheduler.s.config if scheduler else None, PAGE_HEADERS)
     from ..web import adsb_proxy                          # the Aircraft Tracker: readsb on R09, on demand, feeds nobody
     adsb_proxy.register(app, ui_auth, api_token, lambda: scheduler.s.config if scheduler else None, PAGE_HEADERS)
+    from ..web import sonde_proxy                         # Sonde Watch: radiosonde_auto_rx on R07, yields to the ISS
+    sonde_proxy.register(app, ui_auth, api_token, lambda: scheduler.s.config if scheduler else None, PAGE_HEADERS)
 
     # ---- Recording archive (brief 8): library, outcomes, decoding, files, storage and retention, profiles
     @app.get("/v1/archive/recordings")

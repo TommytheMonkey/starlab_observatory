@@ -1,0 +1,31 @@
+[Unit]
+Description=Starlab Sonde Watch (radiosondes on 400-406 MHz: radiosonde_auto_rx on OBS-R07, yields to the ISS passes)
+Documentation=file:///home/tommy/starlab-dev/docs/sonde-watch.md
+Wants=network-online.target
+After=network-online.target starlab.service
+RequiresMountsFor=/data/archive
+
+[Service]
+Type=simple
+# Runs as tommy, like the other watches: the broker token (~/.config/observatory/broker.env) and the dongle (plugdev).
+# It holds R07 only through the broker's lease (yields) and lets go 3 min before any booking on R07. auto_rx is its
+# child (/opt/starlab/sonde, installed by deploy/sonde/setup-sonde.sh); its web page and payload summaries stay on
+# 127.0.0.1. Outbound HTTPS: SondeHub's Tawhiri predictor and launch-site list, and SondeHub upload only when it is
+# turned on in Settings with a callsign. Code: the installed Starlab (/opt/starlab).
+User=tommy
+Group=tommy
+Environment=PYTHONUNBUFFERED=1
+Environment=SONDE_CONFIG=/home/tommy/.config/starlab/sonde.toml
+RuntimeDirectory=starlab-sonde
+RuntimeDirectoryMode=0700
+ExecStart=/opt/starlab/venv/bin/python -m aobs.sonde run
+Restart=on-failure
+RestartSec=30
+# SIGTERM: stop auto_rx, bias tee off, hand the lease back.
+TimeoutStopSec=60
+NoNewPrivileges=true
+Nice=5
+MemoryMax=768M
+
+[Install]
+WantedBy=multi-user.target

@@ -21,7 +21,7 @@
   .lg-row:hover .lg-ask{opacity:1}.lg-note{font-size:12.5px;color:var(--ink-2);margin:6px 0}
   @media (max-width:820px){.lg-row{grid-template-columns:1fr auto}.lg-row .t,.lg-row .u,.lg-row .lg-l{grid-column:1}.lg-row .m{grid-column:1/-1}}`;
 
-  function mount(root) {
+  function mount(root, opts = {}) {     // opts.units: preselect only these observatory units (a watch's Logs tab)
     if (!document.getElementById("lg-style")) { const st = document.createElement("style"); st.id = "lg-style"; st.textContent = CSS; document.head.appendChild(st); }
     const S = {units: [], brain: null, brainUnits: [], sel: new Set(), level: "info", range: "1h", since: "", until: "", grep: "",
                live: false, rows: [], cur: {obs: null, brain: null}, timer: null, notes: {}};
@@ -125,11 +125,11 @@
       try {
         const d = await obsGet("/v1/logs/units");
         S.units = d.units; S.brain = d.brain_url;
-        S.sel = new Set(S.units.map((u) => "obs:" + u));
+        S.sel = new Set(S.units.filter((u) => !opts.units || opts.units.includes(u)).map((u) => "obs:" + u));
       } catch (e) { S.notes.obs = "observatory logs: " + e.message; }
       drawUnits();
       if (S.brain) {
-        try { S.brainUnits = (await brainGet("/api/logs/units")).units; S.brainUnits.forEach((u) => S.sel.add("brain:" + u)); }
+        try { S.brainUnits = (await brainGet("/api/logs/units")).units; if (!opts.units) S.brainUnits.forEach((u) => S.sel.add("brain:" + u)); }
         catch (e) { S.notes.brain = "not reachable from this browser"; }
         drawUnits();
       }

@@ -1,0 +1,662 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sonde Watch · Starlab</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='8' y='8' width='48' height='48' rx='12' fill='%232f6fdb'/%3E%3Ccircle cx='32' cy='26' r='10' fill='white'/%3E%3Cpath d='M32 36v8M27 44h10v6H27z' fill='none' stroke='white' stroke-width='3'/%3E%3C/svg%3E">
+<style>
+:root {
+  --bg: #f5f6f8; --panel: #ffffff; --panel-2: #f0f2f5; --ink: #16191d; --ink-2: #5b6470; --line: #dde1e6;
+  --accent: #2f6fdb; --accent-ink: #ffffff; --ok: #1f9d55; --warn: #c98a00; --bad: #d64545; --unk: #8a94a0;
+  --ok-bg: #e5f6ec; --warn-bg: #fdf3dc; --bad-bg: #fbe7e7; --unk-bg: #eef0f3; --acc-bg: #e6eefc;
+  --c1: #2f6fdb; --c2: #1f9d55; --c3: #c98a00; --c4: #d64545; --c5: #8a5cd6; --c6: #0f9fb0;
+  --shadow: 0 1px 2px rgba(0,0,0,.06), 0 2px 8px rgba(0,0,0,.05);
+  --radius: 10px; --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111418; --panel: #1a1e24; --panel-2: #222731; --ink: #e8ebef; --ink-2: #9aa4b0; --line: #2d333d;
+    --accent: #5b8ff0; --ok: #3fbf74; --warn: #e3a72a; --bad: #f06a6a; --unk: #7d8794;
+    --ok-bg: #16301f; --warn-bg: #33290f; --bad-bg: #3a1a1a; --unk-bg: #242a33; --acc-bg: #1c2a44;
+    --c1: #5b8ff0; --c2: #3fbf74; --c3: #e3a72a; --c4: #f06a6a; --c5: #a983f0; --c6: #2cc3d4;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 2px 10px rgba(0,0,0,.3);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111418; --panel: #1a1e24; --panel-2: #222731; --ink: #e8ebef; --ink-2: #9aa4b0; --line: #2d333d;
+  --accent: #5b8ff0; --ok: #3fbf74; --warn: #e3a72a; --bad: #f06a6a; --unk: #7d8794;
+  --ok-bg: #16301f; --warn-bg: #33290f; --bad-bg: #3a1a1a; --unk-bg: #242a33; --acc-bg: #1c2a44;
+  --c1: #5b8ff0; --c2: #3fbf74; --c3: #e3a72a; --c4: #f06a6a; --c5: #a983f0; --c6: #2cc3d4;
+  --shadow: 0 1px 2px rgba(0,0,0,.4), 0 2px 10px rgba(0,0,0,.3);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-text-size-adjust: 100%; }
+body { overflow-x: hidden; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: var(--accent); }
+.top { position: sticky; top: 0; z-index: 20; background: var(--panel); border-bottom: 1px solid var(--line);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 16px; }
+.top h1 { font-size: 17px; margin: 0; font-weight: 650; letter-spacing: -.01em; }
+.top .home { color: var(--ink-2); text-decoration: none; font-size: 13px; }
+.spacer { flex: 1; }
+.btn { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 7px 12px; min-height: 36px; }
+.btn:hover { background: var(--panel-2); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.btn.danger { color: var(--bad); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn.small { padding: 3px 9px; font-size: 12.5px; min-height: 28px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; background: var(--panel); padding: 4px 10px; font-size: 12.5px; min-height: 30px; }
+.seg button.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.wrap { max-width: 1280px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
+  padding: 14px 16px; min-width: 0; }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-2); margin: 0 0 10px; font-weight: 650;
+  display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+h2 .spacer { flex: 1; }
+h3 { font-size: 15px; margin: 0 0 6px; }
+.muted { color: var(--ink-2); }
+.small { font-size: 12.5px; }
+.mono { font-family: var(--mono); font-size: 12.5px; }
+.tag { display: inline-block; font-size: 11.5px; padding: 1px 8px; border-radius: 99px; background: var(--unk-bg);
+  color: var(--ink-2); font-weight: 600; white-space: nowrap; }
+.tag.ok { background: var(--ok-bg); color: var(--ok); } .tag.warn { background: var(--warn-bg); color: var(--warn); }
+.tag.bad { background: var(--bad-bg); color: var(--bad); } .tag.acc { background: var(--acc-bg); color: var(--accent); }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.stat { background: var(--panel-2); border-radius: 8px; padding: 9px 12px; display: grid; gap: 1px; min-width: 0; }
+.stat b { font-size: 24px; font-weight: 650; letter-spacing: -.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.stat .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--ink-2); font-weight: 600; font-size: 12px; white-space: nowrap; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+tr.click { cursor: pointer; } tr.click:hover td { background: var(--panel-2); }
+.tablewrap { overflow-x: auto; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; margin-bottom: 10px; }
+.filters label { display: grid; gap: 2px; font-size: 12px; color: var(--ink-2); }
+.filters select, .filters input, .form input, .form select, .form textarea { border: 1px solid var(--line); background: var(--panel);
+  border-radius: 8px; padding: 5px 8px; min-height: 32px; }
+.form { display: grid; gap: 8px; }
+.form label { display: grid; gap: 2px; font-size: 12px; color: var(--ink-2); }
+.form textarea { min-height: 70px; resize: vertical; }
+dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 0; font-size: 13px; }
+dl.kv dt { color: var(--ink-2); } dl.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+pre.json { background: var(--panel-2); border-radius: 8px; padding: 8px 10px; margin: 6px 0; font: 12px/1.4 var(--mono);
+  overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 420px; }
+.note { font-size: 12.5px; color: var(--ink-2); margin: 6px 0 0; }
+.banner { border-radius: 8px; padding: 8px 12px; font-size: 13px; background: var(--acc-bg); }
+.banner.warn { background: var(--warn-bg); }
+.chart { width: 100%; height: auto; display: block; overflow: visible; }
+.chart text { fill: var(--ink-2); font: 14px var(--mono); }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--ink-2); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.bars { display: grid; gap: 3px; }
+.bar { display: grid; grid-template-columns: minmax(80px, 30%) 1fr 64px; gap: 8px; align-items: center; font-size: 12.5px; }
+.bar > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar .track { background: var(--panel-2); border-radius: 3px; height: 12px; overflow: hidden; }
+.bar .fill { background: var(--accent); height: 100%; border-radius: 3px; }
+.bar .v { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.tl { display: grid; gap: 0; }
+.tl .ev { display: grid; grid-template-columns: 92px 1fr auto; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); align-items: start; }
+.tl .ev.done { opacity: .6; }
+.tl .ev .t { color: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.sev-critical { color: var(--bad); } .sev-warning { color: var(--warn); } .sev-notice { color: var(--accent); }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--unk); margin-right: 5px; vertical-align: 1px; }
+.dot.active { background: var(--ok); } .dot.recent { background: var(--warn); }
+.toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg);
+  padding: 8px 14px; border-radius: 8px; z-index: 60; }
+.empty { padding: 18px; text-align: center; color: var(--ink-2); }
+@media (max-width: 640px) { .wrap { padding: 12px; gap: 12px; } .panel { padding: 12px; } .top { padding: 8px 12px; } .cols { grid-template-columns: 1fr; } }
+.live { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px; align-items: start; }
+@media (max-width: 900px) { .live { grid-template-columns: 1fr; } }
+.scopewrap { position: relative; max-width: 640px; margin: 0 auto; }
+.scope { width: 100%; height: auto; display: block; }
+.scope.over { position: absolute; inset: 0; }
+#base { pointer-events: auto; }
+.scope .m-county { fill: none; stroke: var(--ink-2); stroke-width: .6; opacity: .22; vector-effect: non-scaling-stroke; }
+.scope .m-state { fill: none; stroke: var(--ink-2); stroke-width: 1.3; opacity: .55; vector-effect: non-scaling-stroke; }
+.scope .m-road { fill: none; stroke: var(--c3); stroke-width: 1.2; opacity: .5; vector-effect: non-scaling-stroke; }
+.scope .m-road2 { stroke-width: .8; opacity: .35; }
+.scope .m-water { fill: none; stroke: var(--c6); stroke-width: 1.2; opacity: .8; vector-effect: non-scaling-stroke; }
+.scope .m-rwy { fill: none; stroke: var(--ink); stroke-width: 3; opacity: .6; vector-effect: non-scaling-stroke; }
+.scope .m-city { fill: var(--ink-2); opacity: .7; }
+.scope text.m-cityl { fill: var(--ink-2); font: 12px system-ui, sans-serif; opacity: .85; }
+.scope .m-apt { fill: var(--c5); } .scope .m-apt.S { opacity: .6; }
+.scope text.m-aptl { fill: var(--c5); font: 600 11px var(--mono); }
+.scope text.rl { paint-order: stroke; stroke: var(--panel-2); stroke-width: 3px; }
+.scope .bg { fill: var(--panel-2); }
+.scope .ring { fill: none; stroke: var(--line); }
+.scope .spoke { stroke: var(--line); stroke-dasharray: 2 4; }
+.scope text { fill: var(--ink-2); font: 14px var(--mono); }
+.scope .home { fill: var(--accent); }
+.scope .trail { fill: none; stroke: var(--accent); stroke-width: 1.4; opacity: .35; }
+h2 label { text-transform: none; letter-spacing: 0; font-weight: 400; display: inline-flex; gap: 4px; align-items: center; }
+h2 select { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 2px 4px; font-size: 12.5px; }
+.state { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.state .grow { flex: 1; min-width: 200px; }
+.tblpanel { container-type: inline-size; }
+.scope .site path { fill: var(--c5); } .scope .site text { fill: var(--c5); font: 600 13px var(--mono); paint-order: stroke; stroke: var(--panel-2); stroke-width: 3px; }
+.scope .trk { fill: none; stroke: var(--c4); stroke-width: 2.4; vector-effect: non-scaling-stroke; }
+.scope .trk.old { stroke: var(--unk); stroke-width: 1.6; }
+.scope .trk.sel { stroke: var(--warn); stroke-width: 3; }
+.scope .pred { fill: none; stroke: var(--c4); stroke-width: 1.6; stroke-dasharray: 5 5; opacity: .8; }
+.scope .sonde circle { fill: var(--c4); stroke: var(--panel); stroke-width: 2; } .scope .sonde.sel circle { fill: var(--warn); }
+.scope .sonde text { fill: var(--ink); font: 600 14px var(--mono); paint-order: stroke; stroke: var(--panel-2); stroke-width: 3px; }
+.scope .sonde { cursor: pointer; }
+.scope .burst { fill: none; stroke: var(--c4); stroke-width: 2.4; }
+.scope .land circle { fill: none; stroke: var(--c4); stroke-width: 2; } .scope .land path { stroke: var(--c4); stroke-width: 2; }
+.scope .home { fill: var(--accent); }
+.tele { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+.tele .stat b { font-size: 21px; }
+.sondes td, .flights td { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sondes tr.sel td, .flights tr.sel td { background: var(--acc-bg); }
+@container (max-width: 640px) { .opt { display: none; } }
+.ctl { display: flex; flex-wrap: wrap; gap: 6px; }
+.days { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.day { background: var(--panel-2); border-radius: 8px; padding: 8px 10px; text-decoration: none; color: var(--ink); display: grid; gap: 1px; }
+.day:hover { outline: 1px solid var(--accent); }
+.loglines { background: var(--panel-2); border-radius: 8px; padding: 8px 10px; font: 12px/1.45 var(--mono); max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.win { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
+.win input { width: 130px; }
+.form label.switch { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; color: var(--ink); }
+.form input[type=checkbox] { min-height: 0; padding: 0; margin: 3px 0 0; width: 16px; height: 16px; flex: none; }
+.ev-yield { color: var(--warn); } .ev-error { color: var(--bad); } .ev-sonde { color: var(--ok); }
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="home" href="/rf" title="Back to Starlab">← Starlab</a>
+  <h1>Sonde Watch</h1>
+  <span class="tag acc" title="radiosonde_auto_rx on OBS-R07, 400-406 MHz, borrowed between ISS passes">OBS-R07 · 400-406 MHz</span>
+  <span class="spacer"></span>
+  <span class="muted small" id="updated"></span>
+</header>
+<main class="wrap" id="view"><div class="panel muted">Loading…</div></main>
+<script src="/ui/logs.js"></script>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const BASE = "/watches/sonde";
+const TABS = [["live", "Live"], ["today", "Today"], ["archive", "Archive"], ["reach", "Reach"], ["settings", "Settings"], ["logs", "Logs"]];
+const store = {get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+               set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } }};
+const S = {route: null, timer: null, gen: 0, st: null, live: null, sel: null, map: null, mapOn: store.get("starlab.sonde.map") !== "0",
+           range: store.get("starlab.sonde.range") || "auto", flight: null};
+
+// ------------------------------------------------------------------ helpers
+async function api(path, opts = {}) {
+  const r = await fetch(path, {credentials: "same-origin", method: opts.method || "GET",
+    headers: {"X-AOBS-RF": "1", ...(opts.method === "POST" ? {"Content-Type": "application/json"} : {})},
+    body: opts.method === "POST" ? JSON.stringify(opts.body || {}) : undefined});
+  let d = {};
+  try { d = await r.json(); } catch (e) { /* not JSON */ }
+  if (r.status === 401) throw Object.assign(new Error("not signed in"), {signin: true, detail: d.detail});
+  if (!r.ok) throw Object.assign(new Error(d.error || d.detail || `HTTP ${r.status}`), {status: r.status, body: d});
+  return d;
+}
+function toast(msg) { const t = document.createElement("div"); t.className = "toast"; t.textContent = msg; document.body.append(t); setTimeout(() => t.remove(), 3200); }
+const fmtN = (n, d = 0) => n == null ? "–" : Number(n).toLocaleString([], {maximumFractionDigits: d, minimumFractionDigits: d});
+const km = (m) => m == null ? "–" : `${fmtN(m / 1000, 1)} km`;
+const hhmm = (iso) => iso ? new Date(iso).toISOString().slice(11, 16) + "Z" : "–";
+const local = (iso) => iso ? new Date(iso).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}) : "–";
+const ago = (iso) => { if (!iso) return "–"; const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  return s < 90 ? `${Math.max(0, Math.round(s))} s ago` : s < 5400 ? `${Math.round(s / 60)} min ago` : s < 172800 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`; };
+const COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+const compass = (d) => d == null ? "" : COMPASS[Math.round(((d % 360) + 360) % 360 / 22.5) % 16];
+function stat(n, label, sub) {
+  return `<div class="stat"><span class="muted small">${esc(label)}</span><b>${esc(n ?? "–")}</b>${sub ? `<span class="muted small">${esc(sub)}</span>` : ""}</div>`;
+}
+const SITE_TIP = {sondehub: "SondeHub's launch-site match", guess: "a guess: the nearest site to where it was first heard"};
+const site = (f) => f.site ? `${esc(f.site)}${f.site_source === "guess" ? `<span class="muted" title="${SITE_TIP.guess}">?</span>` : ""}` : `<span class="muted">${f.site_source ? "unknown" : "…"}</span>`;
+
+// ------------------------------------------------------------------ the state line and controls
+const BADGE = {live: ["ok", "live"], scanning: ["ok", "scanning"], waiting: ["", "waiting for a window"], yielding: ["warn", "R07 is with the ISS"],
+               off: ["", "off"], error: ["bad", "error"], starting: ["", "starting"]};
+function drawState() {
+  const el = $("state"), st = S.st;
+  if (!el || !st) return;
+  const [cls, label] = BADGE[st.badge] || BADGE[st.state] || ["", st.state];
+  const set = st.settings || {};
+  const paused = set.paused_until && new Date(set.paused_until) > new Date();
+  const manual = set.manual_until && new Date(set.manual_until) > new Date();
+  const nb = st.next_booking;
+  el.innerHTML = `<span class="tag ${cls}">${esc(label)}</span><span class="grow small">${esc(st.detail)}
+      ${nb ? `<br><span class="muted">Next booking on R07: ${esc(nb.title)} at ${hhmm(nb.start)} (${local(nb.start)} local). Sonde Watch lets R07 go ${fmtN(st.release_before_s / 60)} min before.</span>` : ""}
+      ${st.schedule_note ? `<br><span class="tag warn">${esc(st.schedule_note)}</span>` : ""}
+      <br><span class="muted">Bias tee (LaNA): ${esc(st.bias_tee)} · lease ${st.lease_held ? "held" : "not held"}</span></span>
+    <div class="ctl">${paused ? `<button class="btn small primary" data-act="resume">Resume</button>`
+      : `<button class="btn small ${st.lease_held ? "" : "primary"}" data-act="start" title="Scan for 2 hours regardless of the windows (bookings on R07 still win)">${manual ? "Scan 2 h more" : "Scan now"}</button>`}
+      ${st.lease_held || manual ? `<button class="btn small" data-act="stop" title="Give R07 back and stop until the end of this window">Stop</button>` : ""}</div>`;
+}
+async function control(act) {
+  try {
+    S.st = await api(`/v1/sonde/${act}`, {method: "POST", body: act === "start" ? {minutes: 120} : {}});
+    toast({start: "Scanning: Sonde Watch takes R07 if it's free", stop: "Stopped: R07 goes back", resume: "Back on the windows"}[act]);
+  } catch (e) { toast(e.message); }
+  drawState();
+}
+
+// ------------------------------------------------------------------ the map (the station in the middle; units: 0.1 nm)
+// The outline map is basemap.json, built once on the observatory (python -m aobs.sonde basemap); every point the watch
+// sends carries its own map position (xy, tenths of a nautical mile east/north of the station), so this page never
+// knows where the station is. Nothing is fetched from outside.
+const KM_RANGES = [50, 100, 200, 300, 400, 600];
+const NM = 1.852;
+const W = 600, C = W / 2, R = C - 30;
+const RANGE_AUTO_KM = [50, 100, 150, 200, 300, 400, 600];       // rings stay round in km
+function pathOf(lines) {
+  let d = "";
+  for (const l of lines) { d += `M${l[0]} ${l[1]}L`; for (let i = 2; i < l.length; i += 2) d += `${l[i]} ${l[i + 1]} `; }
+  return d;
+}
+function drawMap(range) {
+  const m = S.map && S.map.layers;
+  if (!m || !S.mapOn) return "";
+  const k = R / (range * 10), lim = range * 10 * 1.02;
+  const sx = (x) => (C + x * k).toFixed(1), sy = (y) => (C - y * k).toFixed(1);
+  const inR = (x, y) => x * x + y * y <= lim * lim;
+  const minPop = range <= 30 ? 10000 : range <= 60 ? 50000 : range <= 170 ? 150000 : 400000;
+  let g = `<g transform="translate(${C},${C}) scale(${k},${-k})">`;
+  if (range <= 100) g += `<path class="m-county" d="${pathOf(m.counties)}"/>`;
+  if (range <= 50 && m.roads2) g += `<path class="m-road m-road2" d="${pathOf(m.roads2)}"/>`;
+  g += `<path class="m-road" d="${pathOf(m.roads)}"/><path class="m-water" d="${pathOf(m.coast)}${pathOf(m.lakes)}"/>`;
+  g += `<path class="m-state" d="${pathOf(m.states)}"/></g>`;
+  let labels = 0;
+  for (const [x, y, name, pop] of m.cities) {
+    if (pop < minPop || !inR(x, y) || labels >= 30) continue;
+    labels++;
+    g += `<circle class="m-city" cx="${sx(x)}" cy="${sy(y)}" r="2.5"/><text class="m-cityl" x="${(+sx(x) + 5).toFixed(1)}" y="${(+sy(y) - 4).toFixed(1)}">${esc(name)}</text>`;
+  }
+  return g;
+}
+const P = (range, xy) => [C + xy[0] / (range * 10) * R, C - xy[1] / (range * 10) * R];
+function drawBase(el, range, sites) {
+  const key = `${range}|${S.mapOn}|${!!S.map}|${(sites || []).length}`;
+  if (!el || el.dataset.key === key) return;
+  let g = `<defs><clipPath id="clip"><circle cx="${C}" cy="${C}" r="${R}"/></clipPath></defs><circle class="bg" cx="${C}" cy="${C}" r="${R}"/>`;
+  g += `<g clip-path="url(#clip)">${drawMap(range)}`;
+  for (const s of sites || []) {
+    const [x, y] = P(range, s.xy);
+    g += `<g class="site" transform="translate(${x.toFixed(1)},${y.toFixed(1)})"><title>${esc(s.code)} ${esc(s.name)}: ${esc(s.types)} launches ~11:00Z and ~23:00Z</title>
+      <path d="M0,-8 L7,5 L-7,5 Z"/><text x="10" y="5">${esc(s.code)}</text></g>`;
+  }
+  g += `</g>`;
+  for (const f of [0.25, 0.5, 0.75, 1]) g += `<circle class="ring" cx="${C}" cy="${C}" r="${R * f}"/><text class="rl" x="${C + 4}" y="${C - R * f + 16}">${fmtN(range * f * NM)} km</text>`;
+  for (const [b, l] of [[0, "N"], [90, "E"], [180, "S"], [270, "W"]]) {
+    const a = b * Math.PI / 180, r = R + 14;
+    g += `<text x="${C + r * Math.sin(a)}" y="${C - r * Math.cos(a) + 4}" text-anchor="middle">${l}</text>`;
+  }
+  g += `<circle class="home" cx="${C}" cy="${C}" r="4"><title>Starlab</title></circle>`;
+  el.innerHTML = g;
+  el.dataset.key = key;
+}
+function fitRange(flights, sites) {
+  if (S.range !== "auto") return +S.range / NM;
+  let far = 0;
+  const see = (xy) => { if (xy) far = Math.max(far, Math.hypot(xy[0], xy[1]) / 10); };
+  for (const f of flights) {
+    (f.track || []).forEach((p) => see(p.xy));
+    if (f.prediction) { (f.prediction.path_xy || []).forEach(see); see(f.prediction.landing && f.prediction.landing.xy); }
+  }
+  if (!flights.length) (sites || []).forEach((s) => see(s.xy));
+  for (const r of RANGE_AUTO_KM) if (far * NM <= r * 0.95) return r / NM;
+  return 600 / NM;
+}
+function drawFlights(el, range, flights) {
+  let g = `<defs><clipPath id="clip2"><circle cx="${C}" cy="${C}" r="${R + 2}"/></clipPath></defs><g clip-path="url(#clip2)">`;
+  const pts = (a) => a.map((xy) => P(range, xy).map((v) => v.toFixed(1)).join(",")).join(" ");
+  for (const f of flights) {
+    const sel = f.serial === S.sel, last = f.track && f.track[f.track.length - 1];
+    const old = f.last && (Date.now() - new Date(f.last_heard).getTime()) > 120000;
+    if (f.prediction && f.prediction.path_xy && f.prediction.path_xy.length > 1 && !old) {
+      const start = last ? [last.xy] : [];
+      g += `<polyline class="pred" points="${pts([...start, ...f.prediction.path_xy])}"/>`;
+    }
+    if (f.track && f.track.length > 1) g += `<polyline class="trk ${sel ? "sel" : ""} ${old ? "old" : ""}" points="${pts(f.track.map((p) => p.xy))}"/>`;
+    if (f.burst_xy) { const [x, y] = P(range, f.burst_xy); g += `<path class="burst" d="M${x - 7},${y - 7}L${x + 7},${y + 7}M${x + 7},${y - 7}L${x - 7},${y + 7}"><title>Burst at ${km(f.max_alt)}</title></path>`; }
+    const pb = f.prediction && f.prediction.burst;
+    if (pb && !f.burst) { const [x, y] = P(range, pb.xy); g += `<path class="burst" stroke-dasharray="3 2" d="M${x - 6},${y - 6}L${x + 6},${y + 6}M${x + 6},${y - 6}L${x - 6},${y + 6}"><title>Predicted burst ${km(pb.alt)} at ${hhmm(pb.t)}</title></path>`; }
+    const pl = f.prediction && f.prediction.landing;
+    if (pl) { const [x, y] = P(range, pl.xy); g += `<g class="land"><title>Predicted landing ${hhmm(pl.t)}, ${fmtN(pl.km)} km ${compass(pl.az)} of the station</title><circle cx="${x}" cy="${y}" r="7"/><path d="M${x - 11},${y}H${x + 11}M${x},${y - 11}V${y + 11}"/></g>`; }
+    if (last) {
+      const [x, y] = P(range, last.xy);
+      g += `<g class="sonde ${sel ? "sel" : ""}" data-serial="${esc(f.serial)}" transform="translate(${x.toFixed(1)},${y.toFixed(1)})">
+        <title>${esc(f.serial)} · ${km(last.alt)} · ${fmtN(last.km, 1)} km away</title><circle r="6"/>
+        <text x="10" y="-2">${esc(f.serial)}</text><text x="10" y="14">${fmtN((last.alt || 0) / 1000, 1)} km</text></g>`;
+    }
+  }
+  el.innerHTML = g + `</g>`;
+}
+function mapShell() {
+  return `<div class="scopewrap"><svg class="scope" id="base" viewBox="0 0 ${W} ${W}" aria-hidden="true"></svg>
+    <svg class="scope over" id="over" viewBox="0 0 ${W} ${W}" role="img" aria-label="Sondes around the station"></svg></div>
+    <p class="note">The station is in the middle; north is up. ▲ launch sites · red line: the track heard · dashed: the predicted path
+    (SondeHub's Tawhiri) · ✕ burst · ⊕ predicted landing. <span id="mapnote"></span></p>`;
+}
+function mapControls() {
+  return `<label class="small muted">Range <select id="range">${[["auto", "Auto"], ...KM_RANGES.map((r) => [String(r), `${r} km`])]
+      .map(([v, l]) => `<option value="${v}" ${S.range === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+    <label class="small muted"><input type="checkbox" id="mapon" ${S.mapOn ? "checked" : ""}> Map</label>`;
+}
+async function loadMap() {
+  if (S.map !== null) return;
+  try {
+    S.map = await api("/v1/sonde/basemap");
+    if ($("mapnote")) $("mapnote").textContent = `Map: ${S.map.attribution}, built ${S.map.built_at.slice(0, 10)}.`;
+  } catch (e) {
+    S.map = false;
+    if ($("mapnote")) $("mapnote").textContent = e.status === 404 ? "No outline map yet: python -m aobs.sonde basemap on the observatory builds it." : "";
+  }
+}
+function redrawMap(flights, sites) {
+  const range = fitRange(flights, sites);
+  drawBase($("base"), range, sites);
+  drawFlights($("over"), range, flights);
+}
+
+// ------------------------------------------------------------------ telemetry
+function rateText(v) { return v == null ? "–" : `${v >= 0 ? "▲" : "▼"} ${fmtN(Math.abs(v), 1)} m/s`; }
+function telemetry(f) {
+  if (!f) return `<div class="empty">No sonde in the air right now.${S.st && S.st.badge === "waiting" ? " Waiting for the next launch window." : ""}</div>`;
+  const l = f.last || (f.track && f.track[f.track.length - 1]) || {};
+  const p = f.prediction || {};
+  const pl = p.landing, pb = p.burst;
+  return `<h3>${esc(f.serial)} <span class="muted small">${esc([f.subtype || f.type, f.freq_mhz ? `${fmtN(f.freq_mhz, 3)} MHz` : ""].filter(Boolean).join(" · "))}</span>
+      <span class="tag ${f.burst ? "warn" : "ok"}">${f.burst ? "descending" : (l.vel_v ?? 0) > 0 ? "climbing" : "–"}</span></h3>
+    <div class="tele">
+      ${stat(km(l.alt), "altitude", `max ${km(f.max_alt)}`)}
+      ${stat(rateText(l.vel_v), l.vel_v < 0 ? "descent rate" : "ascent rate")}
+      ${stat(l.temp == null ? "–" : `${fmtN(l.temp, 1)} °C`, "temperature")}
+      ${stat(l.humidity == null ? "–" : `${fmtN(l.humidity)} %`, "humidity", l.pressure ? `${fmtN(l.pressure)} hPa` : "")}
+      ${stat(l.km == null ? "–" : `${fmtN(l.km, 1)} km`, "from the station", l.az == null ? "" : `${compass(l.az)} (${fmtN(l.az)}°)`)}
+      ${stat(l.elev == null ? "–" : `${fmtN(l.elev, 1)}°`, "elevation")}
+      ${stat(l.snr == null ? "–" : `${fmtN(l.snr, 1)} dB`, "signal (SNR)", `best ${fmtN(f.best_snr, 1)} dB`)}
+      ${stat(ago(l.t || f.last_heard), "last heard", `${fmtN(f.frames)} frames`)}
+    </div>
+    <dl class="kv" style="margin-top:10px">
+      <dt>Launch site</dt><dd>${site(f)} <span class="muted small">${f.site_source ? esc(SITE_TIP[f.site_source] || "") : ""}</span></dd>
+      <dt>Burst</dt><dd>${f.burst ? `at ${km(f.max_alt)}, ${hhmm(f.max_alt_at)}` : pb ? `predicted ${km(pb.alt)} at ${hhmm(pb.t)}, ${fmtN(pb.km)} km ${compass(pb.az)}` : "–"}</dd>
+      <dt>Landing</dt><dd>${pl ? `predicted ${hhmm(pl.t)} (${local(pl.t)} local), ${fmtN(pl.km)} km ${compass(pl.az)} of the station <span class="muted small">${pl.lat.toFixed(4)}, ${pl.lon.toFixed(4)} · predicted ${ago(f.predicted_at)}</span>` : "–"}</dd>
+      <dt>Position</dt><dd class="mono">${l.lat != null ? `${l.lat.toFixed(5)}, ${l.lon.toFixed(5)}` : "–"}</dd>
+      <dt>Export</dt><dd>${["csv", "geojson", "kml"].map((k) => `<a href="/v1/sonde/flights/${f.id}/export.${k}">${k.toUpperCase()}</a>`).join(" · ")}</dd>
+    </dl>`;
+}
+function flightsTable(list, cls = "flights") {
+  if (!list.length) return `<div class="empty">No sondes.</div>`;
+  return `<div class="tablewrap tblpanel"><table class="${cls}"><thead><tr><th>Serial</th><th>Type</th><th class="num">MHz</th><th>Site</th>
+    <th class="num">First heard</th><th class="num">Last heard</th><th class="num">Max alt</th><th class="num opt">Burst</th>
+    <th class="num opt">Frames</th><th class="num opt">Best SNR</th><th class="num opt">Range</th></tr></thead><tbody>
+    ${list.map((f) => `<tr class="click ${f.serial === S.sel ? "sel" : ""}" data-flight="${f.id}" data-serial="${esc(f.serial)}">
+      <td><b>${esc(f.serial)}</b></td><td>${esc(f.subtype || f.type || "–")}</td><td class="num">${f.freq_mhz ? fmtN(f.freq_mhz, 3) : "–"}</td><td>${site(f)}</td>
+      <td class="num">${hhmm(f.first_heard)}</td><td class="num" title="${esc(f.last_heard)}">${hhmm(f.last_heard)}</td><td class="num">${km(f.max_alt)}</td>
+      <td class="num opt">${f.burst ? "✓" : ""}</td><td class="num opt">${fmtN(f.frames)}</td><td class="num opt">${f.best_snr == null ? "–" : fmtN(f.best_snr, 1)}</td>
+      <td class="num opt">${f.min_km == null ? "–" : `${fmtN(f.min_km)}–${fmtN(f.max_km)} km`}</td></tr>`).join("")}</tbody></table></div>`;
+}
+function eventsList(evs) {
+  if (!evs.length) return `<div class="empty">Nothing yet.</div>`;
+  return `<div class="tl">${evs.map((e) => `<div class="ev"><span class="t">${esc(e.t.slice(5, 16).replace("T", " "))}Z</span>
+    <span class="small ev-${esc(e.kind)}">${esc(e.text)}</span><span class="tag">${esc(e.kind)}</span></div>`).join("")}</div>`;
+}
+
+// ------------------------------------------------------------------ charts (SVG, no libraries)
+function chart(points, {xl, yl, xmax, ymin, ymax, color = "var(--accent)", line = false, cls = []}) {
+  const Wc = 640, Hc = 260, L = 46, B = 30, T = 10, Rr = 10;
+  if (!points.length) return `<div class="empty">No data.</div>`;
+  const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]);
+  const x0 = Math.min(0, ...xs), x1 = xmax ?? Math.max(...xs, 1), y0 = ymin ?? Math.min(...ys), y1 = ymax ?? Math.max(...ys, y0 + 1);
+  const X = (v) => L + (v - x0) / (x1 - x0 || 1) * (Wc - L - Rr), Y = (v) => Hc - B - (v - y0) / (y1 - y0 || 1) * (Hc - B - T);
+  let g = "";
+  for (let i = 0; i <= 4; i++) {
+    const yv = y0 + (y1 - y0) * i / 4, xv = x0 + (x1 - x0) * i / 4;
+    g += `<line class="grid" x1="${L}" x2="${Wc - Rr}" y1="${Y(yv)}" y2="${Y(yv)}"/><text x="${L - 6}" y="${Y(yv) + 4}" text-anchor="end">${fmtN(yv)}</text>`;
+    g += `<text x="${X(xv)}" y="${Hc - 8}" text-anchor="middle">${fmtN(xv)}</text>`;
+  }
+  if (line) g += `<polyline fill="none" stroke="${color}" stroke-width="2" points="${points.map((p) => `${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join(" ")}"/>`;
+  else g += points.map((p, i) => `<circle cx="${X(p[0]).toFixed(1)}" cy="${Y(p[1]).toFixed(1)}" r="2.2" fill="${cls[i] || color}" opacity=".7"/>`).join("");
+  return `<svg class="chart" viewBox="0 0 ${Wc} ${Hc}" role="img" aria-label="${esc(yl)} against ${esc(xl)}">${g}
+    <text x="${Wc - Rr}" y="${Hc - B - 6}" text-anchor="end">${esc(xl)}</text><text x="${L + 4}" y="${T + 12}">${esc(yl)}</text></svg>`;
+}
+const ELEV_COLOR = (e) => e == null ? "var(--unk)" : e < 2 ? "var(--c4)" : e < 5 ? "var(--c3)" : e < 15 ? "var(--c2)" : "var(--c1)";
+
+// ------------------------------------------------------------------ views
+const VIEWS = {
+  async live(gen) {
+    $("view").innerHTML = `<div class="panel"><div class="state" id="state"></div></div>
+      <div class="live"><div class="panel"><h2>Around the station <span class="spacer"></span>${mapControls()}</h2>${mapShell()}</div>
+      <div class="panel tblpanel"><h2>Telemetry</h2><div id="tele"></div></div></div>
+      <div class="panel tblpanel"><h2>Heard in the last 15 minutes</h2><div id="list"></div></div>
+      <div class="panel"><h2>Recent events</h2><div id="events"></div></div>`;
+    loadMap().then(() => { if (gen === S.gen && S.live) redrawMap(S.live.sondes, S.live.sites); });
+    const tick = async () => {
+      const [st, live, ev] = await Promise.all([api("/v1/sonde"), api("/v1/sonde/live"), api("/v1/sonde/events?hours=24")]);
+      if (gen !== S.gen) return;
+      S.st = st; S.live = live;
+      const list = live.sondes || [];
+      if (!list.some((f) => f.serial === S.sel)) S.sel = list.length ? list[list.length - 1].serial : null;
+      drawState();
+      redrawMap(list, live.sites);
+      $("tele").innerHTML = telemetry(list.find((f) => f.serial === S.sel));
+      $("list").innerHTML = flightsTable(list, "sondes");
+      $("events").innerHTML = eventsList((ev.events || []).slice(0, 12));
+      $("updated").textContent = `updated ${new Date().toLocaleTimeString()}`;
+    };
+    await tick();
+    every(5000, tick, gen);
+  },
+  async today(gen) {
+    $("view").innerHTML = `<div class="panel"><div class="state" id="state"></div></div>
+      <div class="panel tblpanel"><h2>Today's sondes <span class="muted small" style="text-transform:none;letter-spacing:0">(UTC day)</span></h2><div id="list"></div>
+      <p class="note">Launch sites: SondeHub's match when SondeHub upload is on, otherwise the nearest of KGSO, KRNK, KMHX and KLWX to where the
+      sonde was first heard (marked ?). Click a row for its flight.</p></div>`;
+    const tick = async () => {
+      const [st, fl] = await Promise.all([api("/v1/sonde"), api("/v1/sonde/flights")]);
+      if (gen !== S.gen) return;
+      S.st = st; drawState();
+      $("list").innerHTML = flightsTable(fl.flights || []);
+      $("updated").textContent = `updated ${new Date().toLocaleTimeString()}`;
+    };
+    await tick();
+    every(30000, tick, gen);
+  },
+  async archive(gen) {
+    const r = S.route;
+    if (r.flight) return flightView(gen, r.flight);
+    if (r.day) {
+      const fl = await api(`/v1/sonde/flights?day=${encodeURIComponent(r.day)}`);
+      if (gen !== S.gen) return;
+      $("view").innerHTML = `<div class="panel tblpanel"><h2><a href="${BASE}/archive" data-nav>Archive</a> › ${esc(r.day)}</h2>${flightsTable(fl.flights || [])}</div>`;
+      return;
+    }
+    const d = await api("/v1/sonde/days");
+    if (gen !== S.gen) return;
+    $("view").innerHTML = `<div class="panel"><h2>Archive</h2>${(d.days || []).length ? `<div class="days">${d.days.map((x) =>
+      `<a class="day" href="${BASE}/archive/${esc(x.day)}" data-nav><b>${esc(x.day)}</b><span class="muted small">${fmtN(x.flights)} sonde${x.flights === 1 ? "" : "s"} · max ${km(x.max_alt)}</span></a>`).join("")}</div>`
+      : `<div class="empty">No flights yet.</div>`}
+      <p class="note">Every flight is kept in /data/archive/sonde-watch (sonde.sqlite3 and auto_rx's own per-sonde logs in autorx-log/).</p></div>`;
+  },
+  async reach(gen) {
+    const hours = store.get("starlab.sonde.reach") || "168";
+    $("view").innerHTML = `<div class="panel"><h2>How far R07 hears <span class="spacer"></span>
+        <label class="small muted">Over <select id="reachh">${[["24", "24 hours"], ["168", "7 days"], ["720", "30 days"]].map(([v, l]) =>
+          `<option value="${v}" ${v === hours ? "selected" : ""}>${l}</option>`).join("")}</select></label></h2>
+      <div id="reach"></div>
+      <div class="legend"><span><i style="background:var(--c4)"></i>elevation &lt; 2°</span><span><i style="background:var(--c3)"></i>2–5°</span>
+        <span><i style="background:var(--c2)"></i>5–15°</span><span><i style="background:var(--c1)"></i>15°+</span></div>
+      <p class="note">Every decoded frame: its SNR against the sonde's distance from the station, coloured by how high it stood above the horizon.
+      The furthest frames at low elevation show what the eggbeater › bandstop › LaNA chain reaches.</p></div>
+      <div class="cols" id="reachstats"></div>`;
+    const d = await api(`/v1/sonde/reach?hours=${hours}`);
+    if (gen !== S.gen) return;
+    const fr = d.frames || [];
+    $("reach").innerHTML = chart(fr.map((f) => [f.km, f.snr]), {xl: "km", yl: "SNR dB", ymin: 0, cls: fr.map((f) => ELEV_COLOR(f.elev))});
+    const far = fr.reduce((a, f) => (!a || f.km > a.km ? f : a), null);
+    const low = fr.filter((f) => f.elev != null && f.elev < 2);
+    $("reachstats").innerHTML = `<div class="panel"><div class="stats">
+      ${stat(fmtN(fr.length), "frames decoded")}
+      ${stat(far ? `${fmtN(far.km, 1)} km` : "–", "furthest frame", far ? `${far.serial} at ${km(far.alt)}, ${fmtN(far.elev, 1)}°` : "")}
+      ${stat(low.length ? `${fmtN(Math.min(...low.map((f) => f.elev)), 1)}°` : "–", "lowest elevation decoded")}
+      ${stat(new Set(fr.map((f) => f.serial)).size, "sondes")}</div></div>`;
+  },
+  async settings(gen) {
+    const [st, ev] = await Promise.all([api("/v1/sonde"), api("/v1/sonde/events?hours=168")]);
+    if (gen !== S.gen) return;
+    S.st = st;
+    const s = st.settings || {};
+    $("view").innerHTML = `<div class="panel"><div class="state" id="state"></div></div>
+      <div class="cols"><div class="panel"><h2>When to scan</h2><div class="form" id="form">
+        <label class="switch"><input type="checkbox" id="enabled" ${s.enabled ? "checked" : ""}> <span><b>Sonde Watch on</b><br><span class="muted small">Off: it never takes R07.</span></span></label>
+        <div><div class="muted small" style="margin-bottom:4px">Launch windows (UTC, HH:MM-HH:MM; may run past midnight)</div><div id="wins">
+          ${(s.windows || []).map((w) => `<div class="win"><input value="${esc(w)}" pattern="\\d\\d:\\d\\d-\\d\\d:\\d\\d" aria-label="window"><button class="btn small" data-rmwin>Remove</button></div>`).join("")}</div>
+          <button class="btn small" id="addwin">Add a window</button></div>
+        <label class="switch"><input type="checkbox" id="idle" ${s.always_when_idle ? "checked" : ""}> <span><b>Always scan when R07 is idle</b><br><span class="muted small">Also outside the windows, whenever nothing is booked on R07.</span></span></label>
+        <p class="note">ISS passes always win: Sonde Watch won't take R07 within ${fmtN(10)} minutes of a booking and gives it back ${fmtN(st.release_before_s / 60)} minutes before one starts.</p>
+      </div></div>
+      <div class="panel"><h2>SondeHub</h2><div class="form">
+        <label>Uploader callsign<input id="callsign" value="${esc(s.callsign)}" maxlength="32" placeholder="not set"></label>
+        <label class="switch"><input type="checkbox" id="upload" ${s.upload ? "checked" : ""} ${s.callsign ? "" : "disabled"}> <span><b>Upload to SondeHub</b><br>
+          <span class="muted small">${s.callsign ? "auto_rx sends what it decodes to SondeHub under this callsign. Launch sites then come from SondeHub's match." : "Set and save a callsign first."}</span></span></label>
+        <label class="switch"><input type="checkbox" id="share" ${s.share_position ? "checked" : ""} ${s.upload ? "" : "disabled"}> <span><b>Show the station on SondeHub's map</b><br>
+          <span class="muted small">Uploads the station's position as a listener. Off: SondeHub gets the telemetry only.</span></span></label>
+      </div></div></div>
+      <div class="panel"><button class="btn primary" id="save">Save settings</button> <span class="small muted" id="saved"></span></div>
+      <div class="panel"><h2>Events, last 7 days</h2>${eventsList(ev.events || [])}</div>`;
+    drawState();
+  },
+  async logs(gen) {
+    $("view").innerHTML = `<div class="panel"><h2>auto_rx's own log <span class="spacer"></span><span class="muted small" id="arstate"></span></h2>
+        <div class="loglines" id="arlog">Loading…</div></div>
+      <div class="panel"><h2>starlab-sonde in System › Logs</h2><div id="logs"></div></div>`;
+    if (window.StarlabLogs) StarlabLogs.mount($("logs"), {units: ["starlab-sonde.service"]});
+    else $("logs").innerHTML = `<p class="muted">The log viewer didn't load. <a href="/system/logs">System › Logs</a></p>`;
+    const tick = async () => {
+      const d = await api("/v1/sonde/autorx-log");
+      if (gen !== S.gen) return;
+      const el = $("arlog"), stick = el.scrollTop + el.clientHeight >= el.scrollHeight - 20;
+      el.textContent = (d.lines || []).join("\n") || (d.running ? "auto_rx is starting…" : "auto_rx isn't running (it runs only while Sonde Watch holds R07).");
+      if (stick) el.scrollTop = el.scrollHeight;
+      $("arstate").textContent = d.running ? "running" : "not running";
+    };
+    await tick();
+    every(5000, tick, gen);
+  },
+};
+
+async function flightView(gen, id) {
+  const f = await api(`/v1/sonde/flights/${encodeURIComponent(id)}?every=2`);
+  if (gen !== S.gen) return;
+  S.sel = f.serial;
+  const tr = f.track || [];
+  const t0 = tr.length ? new Date(tr[0].t).getTime() : 0;
+  $("view").innerHTML = `<div class="panel"><h2><a href="${BASE}/archive" data-nav>Archive</a> › <a href="${BASE}/archive/${esc(f.day)}" data-nav>${esc(f.day)}</a> › ${esc(f.serial)}</h2>
+      ${telemetry({...f, last: tr[tr.length - 1]})}</div>
+    <div class="live"><div class="panel"><h2>Track <span class="spacer"></span>${mapControls()}</h2>${mapShell()}</div>
+      <div class="panel"><h2>Altitude</h2>${chart(tr.map((p) => [(new Date(p.t).getTime() - t0) / 60000, (p.alt || 0) / 1000]), {xl: "minutes", yl: "km", ymin: 0, line: true})}
+      <h2 style="margin-top:12px">Signal against distance</h2>${chart(tr.filter((p) => p.snr != null && p.km != null).map((p) => [p.km, p.snr]),
+        {xl: "km", yl: "SNR dB", ymin: 0, cls: tr.filter((p) => p.snr != null && p.km != null).map((p) => ELEV_COLOR(p.elev))})}</div></div>`;
+  S.flight = f;
+  await loadMap();
+  if (gen === S.gen) redrawMap([f], []);
+}
+
+// ------------------------------------------------------------------ routing
+function parseRoute(path) {
+  const m = new RegExp("^" + BASE + "/([a-z]+)(?:/([0-9]{4}-[0-9]{2}-[0-9]{2}|flight/([0-9]+)))?/?$").exec(path);
+  if (!m || !TABS.some(([k]) => k === m[1])) return null;
+  return {tab: m[1], day: m[3] ? null : m[2] || null, flight: m[3] || null};
+}
+function go(path) { history.pushState(null, "", path); route(); }
+function drawTabs() {
+  StarlabShell.tabs(document.querySelector("header.top"), {crumb: "Watches", title: "Sonde Watch", base: BASE, tabs: TABS,
+    tab: S.route.tab, onTab: (k) => go(`${BASE}/${k}`)});
+}
+async function route() {
+  const r = parseRoute(location.pathname);
+  if (!r) { history.replaceState(null, "", BASE + "/live"); S.route = {tab: "live"}; } else S.route = r;
+  if (window.StarlabShell) drawTabs();
+  clearInterval(S.timer);
+  const gen = ++S.gen;
+  $("view").innerHTML = `<div class="panel muted">Loading…</div>`;
+  try { await VIEWS[S.route.tab](gen); } catch (e) { showError(e); }
+}
+function showError(e) {
+  clearInterval(S.timer);
+  if (e.signin) {
+    $("view").innerHTML = `<div class="panel"><h2>Not signed in</h2><p>On the computer Starlab runs on, run <code>starlab web-link</code>
+      and open the link it prints, then come back to this page.</p></div>`;
+  } else if (e.status === 404 && e.body && e.body.installed === false) {
+    $("view").innerHTML = `<div class="panel"><h2>Not installed</h2><p>Sonde Watch is not installed:
+      <code>sudo deploy/sonde/setup-sonde.sh</code>. See docs/sonde-watch.md.</p></div>`;
+  } else $("view").innerHTML = `<div class="panel"><span class="tag bad">Error</span> ${esc(e.message)}</div>`;
+}
+function every(ms, fn, gen) { S.timer = setInterval(() => { if (!document.hidden && gen === S.gen) fn().catch(() => {}); }, ms); }
+
+async function saveSettings() {
+  const windows = [...document.querySelectorAll("#wins input")].map((i) => i.value.trim()).filter(Boolean);
+  const body = {enabled: $("enabled").checked, windows, always_when_idle: $("idle").checked, callsign: $("callsign").value.trim(),
+                upload: $("upload").checked && !!$("callsign").value.trim(), share_position: $("share").checked};
+  if (!body.upload) body.share_position = false;
+  try {
+    await api("/v1/sonde/settings", {method: "POST", body});
+    toast("Saved");
+    route();
+  } catch (e) { $("saved").textContent = e.message; }
+}
+document.addEventListener("click", (e) => {
+  const a = e.target.closest("[data-act]");
+  if (a) return control(a.dataset.act);
+  const nav = e.target.closest("a[data-nav]");
+  if (nav) { e.preventDefault(); return go(nav.getAttribute("href")); }
+  if (e.target.id === "save") return saveSettings();
+  if (e.target.id === "addwin") { $("wins").insertAdjacentHTML("beforeend", `<div class="win"><input placeholder="HH:MM-HH:MM" aria-label="window"><button class="btn small" data-rmwin>Remove</button></div>`); return; }
+  if (e.target.closest("[data-rmwin]")) { e.target.closest(".win").remove(); return; }
+  const row = e.target.closest("tr[data-flight]");
+  if (row && S.route.tab !== "live") return go(`${BASE}/archive/flight/${row.dataset.flight}`);
+  const hit = e.target.closest("[data-serial]");
+  if (hit && S.route.tab === "live" && S.live) {
+    S.sel = hit.dataset.serial;
+    const list = S.live.sondes || [];
+    redrawMap(list, S.live.sites);
+    $("tele").innerHTML = telemetry(list.find((f) => f.serial === S.sel));
+    $("list").innerHTML = flightsTable(list, "sondes");
+  }
+});
+document.addEventListener("change", (e) => {
+  if (e.target.id === "reachh") { store.set("starlab.sonde.reach", e.target.value); return route(); }
+  if (e.target.id === "callsign" || e.target.id === "upload") {
+    const cs = $("callsign").value.trim();
+    $("upload").disabled = !cs; if (!cs) $("upload").checked = false;
+    $("share").disabled = !$("upload").checked; if (!$("upload").checked) $("share").checked = false;
+    return;
+  }
+  if (e.target.id === "range") { S.range = e.target.value; store.set("starlab.sonde.range", S.range); }
+  else if (e.target.id === "mapon") { S.mapOn = e.target.checked; store.set("starlab.sonde.map", S.mapOn ? "1" : "0"); }
+  else return;
+  if (S.route.tab === "live" && S.live) redrawMap(S.live.sondes, S.live.sites);
+  else if (S.flight && S.route.flight) redrawMap([S.flight], []);
+});
+document.addEventListener("input", (e) => { if (e.target.id === "callsign") e.target.dispatchEvent(new Event("change", {bubbles: true})); });
+window.addEventListener("popstate", route);
+
+route();
+</script>
+<script src="/ui/shell.js"></script>
+<script>
+StarlabShell.init({page: "sonde", here: "watches/sonde", navigate: (pq) => {
+  const p = new URL(pq, location.origin).pathname;
+  if (!p.startsWith(BASE)) return false;
+  history.pushState(null, "", pq); route(); return true;
+}});
+if (S.route) drawTabs();
+</script>
+<script src="/ui/brain.js" defer></script>
+</body>
+</html>
