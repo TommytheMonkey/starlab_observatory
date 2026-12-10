@@ -419,7 +419,7 @@ def test_proxy_status_never_borrows_and_the_page_heartbeat_does(stack):
     write = {**cookie, "X-AOBS-RF": "1"}
     assert call("/v1/adsb")[0] == 401
     code, body, _ = call("/v1/adsb", headers=cookie)                   # the sidebar's probe
-    assert code == 200 and body["state"] == "starting" and body["wanted"] is False
+    assert code == 200 and body["state"] == "starting" and body["wanted"] is False and body["antenna"] == "discone (via the LaNA)"
     assert call("/v1/adsb/scope", headers=cookie)[1] == {"tracking": False, "state": "starting", "now": None,
                                                           "messages": None, "aircraft": []}
     assert call("/v1/adsb/want", "POST", {}, cookie)[0] == 403          # writes need X-AOBS-RF
@@ -444,7 +444,7 @@ def test_page_sidebar_and_deploy():
     page = (ROOT / "src/aobs/web/aircraft.html").read_text()
     assert set(re.findall(r"/v1/adsb(?:/[a-z]+)?", page)) <= {"/v1/adsb", "/v1/adsb/want", "/v1/adsb/done",
                                                               "/v1/adsb/scope", "/v1/adsb/report"}
-    assert "Give R09 back now" in page and "visibilitychange" in page and "HEARTBEAT_MS = 30000" in page
+    assert "Give ${rx} back now" in page and "on_demand === false" in page and "visibilitychange" in page and "HEARTBEAT_MS = 30000" in page
     shell = (ROOT / "src/aobs/web/shell.js").read_text()
     assert 'name: "Aircraft Tracker", href: "/watches/aircraft/live"' in shell and 'probe("/v1/adsb")' in shell
     assert "adsb_proxy.register(app, ui_auth, api_token" in (ROOT / "src/aobs/coordination/api.py").read_text()

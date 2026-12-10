@@ -224,7 +224,7 @@ class Watch:
 
     def status(self) -> dict[str, Any]:
         return {"at": iso(self.clock()), "pid": os.getpid(), "started_at": self.started_at, "state": self.state,
-                "detail": self.detail, "receiver": self.s.receiver, "gain": self.s.gain,
+                "detail": self.detail, "receiver": self.s.receiver, "antenna": self.s.antenna, "gain": self.s.gain,
                 "lease_held": self.keeper.held,
                 "lease_expires": iso(self.keeper.expires_at) if self.keeper.held and self.keeper.expires_at else None,
                 "readsb_pid": self.proc.pid if self.running() else None, "stall_restarts": self.restarts,

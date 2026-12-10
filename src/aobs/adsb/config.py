@@ -6,6 +6,7 @@
     lat = 0.0                     # the observatory's position: written by deploy/adsb/setup-adsb.sh, never committed
     lon = 0.0
     on_demand = true              # track only while the Aircraft Tracker page is open (false: around the clock)
+    antenna = "discone"           # what the receiver is wired to, for the page
 
 On demand (the Aircraft Tracker, Watches › Aircraft Tracker): the page says "I'm watching" every 30 s; for hold_s after
 the last of those the watch borrows the receiver from the RF log (POST /v1/rflog/lend on rflog_url, renewed every
@@ -47,6 +48,7 @@ def parse_gain(v: Any) -> str:
 @dataclasses.dataclass
 class Settings:
     receiver: str = "OBS-R09"
+    antenna: str = "discone (via the LaNA)"  # shown on the page; says nothing to readsb
     gain: str = "49.6"
     lat: float | None = None
     lon: float | None = None

@@ -179,23 +179,23 @@ const alt = (a) => a.alt_ft === "ground" ? "ground" : a.alt_ft == null ? "–" :
 // Opening the page borrows R09 from the RF log; the heartbeat keeps it while the page is visible. Hidden or closed,
 // the beats stop and R09 goes back to the RF log by itself about two minutes later. "Give R09 back now" stops at once.
 async function beat() {
-  if (S.paused || document.hidden) return;
+  if (S.paused || document.hidden || (S.st && S.st.on_demand === false)) return;   // around the clock: nothing to borrow
   try { S.st = await api("/v1/adsb/want", {method: "POST"}); } catch (e) { if (e.signin || e.status === 404) showError(e); }
 }
 function startBeats() { clearInterval(S.beat); beat(); S.beat = setInterval(beat, HEARTBEAT_MS); }
 document.addEventListener("visibilitychange", () => { if (!document.hidden && !S.paused) beat(); });
 async function giveBack() {
   S.paused = true;
-  try { S.st = await api("/v1/adsb/done", {method: "POST"}); toast("R09 goes back to the RF log now"); } catch (e) { toast(e.message); }
+  try { S.st = await api("/v1/adsb/done", {method: "POST"}); toast(`${S.st.receiver} goes back to the RF log now`); } catch (e) { toast(e.message); }
   drawState();
 }
-function trackAgain() { S.paused = false; startBeats(); toast("Borrowing R09 from the RF log…"); drawState(); }
+function trackAgain() { S.paused = false; startBeats(); toast(`Borrowing ${S.st ? S.st.receiver : "the receiver"} from the RF log…`); drawState(); }
 
 function stateLine(st) {
   if (!st) return {tag: "", text: "…"};
-  const rx = esc(st.receiver);
+  const rx = esc(st.receiver), ant = st.antenna ? ` (${esc(st.antenna)})` : "";
   if (st.state === "running") return {tag: `<span class="tag ok">tracking</span>`,
-    text: `readsb on ${rx} (discone), gain ${esc(st.gain)}. The RF log is paused until you leave this page.`};
+    text: `readsb on ${rx}${ant}, gain ${esc(st.gain)}.` + (st.on_demand ? " The RF log is paused until you leave this page." : " Around the clock.")};
   if (S.paused || st.state === "idle") return {tag: `<span class="tag">not tracking</span>`,
     text: `${rx} is with the RF log. ${S.paused ? "You gave it back." : ""}`};
   if (st.state === "waiting") return {tag: `<span class="tag warn">waiting for ${rx}</span>`, text: esc(st.detail)};
@@ -206,9 +206,11 @@ function drawState() {
   const el = $("state");
   if (!el) return;
   const {tag, text} = stateLine(S.st);
+  const rx = esc(S.st ? S.st.receiver : "the receiver");
+  if (S.st && S.st.on_demand === false) { el.innerHTML = `${tag}<span class="grow small">${text}</span>`; return; }
   el.innerHTML = `${tag}<span class="grow small">${text}</span>` + (S.paused
     ? `<button class="btn small primary" id="again">Track again</button>`
-    : `<button class="btn small" id="back" title="Stop readsb and give R09 back to the RF log now, without waiting two minutes">Give R09 back now</button>`);
+    : `<button class="btn small" id="back" title="Stop readsb and give ${rx} back to the RF log now, without waiting two minutes">Give ${rx} back now</button>`);
   const b = $("back"), a = $("again");
   if (b) b.onclick = giveBack;
   if (a) a.onclick = trackAgain;
@@ -216,8 +218,8 @@ function drawState() {
 
 // ------------------------------------------------------------------ the scope (distance and bearing from the observatory)
 function niceRange(maxNm) {
-  for (const r of [25, 50, 100, 150, 200, 250, 300]) if (maxNm <= r * 0.95) return r;
-  return 300;
+  for (const r of [20, 40, 80, 120, 160, 200, 240, 320]) if (maxNm <= r * 0.95) return r;   // quarters stay whole
+  return 320;
 }
 const PLANE = "M0,-9 L2,-2 L8,2 L8,4 L2,2 L1,7 L3,9 L3,10 L0,9 L-3,10 L-3,9 L-1,7 L-2,2 L-8,4 L-8,2 L-2,-2 Z";
 function drawScope(list) {
@@ -293,7 +295,7 @@ const VIEWS = {
       $("stats").innerHTML = [stat(sc.tracking ? fmtN(n.messages_per_s, 1) : "–", "messages / s", "Mode S, CRC checked"),
         stat(sc.tracking ? fmtN(list.length) : "–", "aircraft now"),
         stat(n.max_range_nm == null || !sc.tracking ? "–" : `${fmtN(n.max_range_nm, 1)} nm`, "furthest this minute", n.furthest ? n.furthest.filter(Boolean).join(" ") : ""),
-        stat(st.receiver, "receiver", "discone, 1090 MHz")].join("");
+        stat(st.receiver, "receiver", `${st.antenna ? st.antenna + ", " : ""}1090 MHz`)].join("");
       $("updated").textContent = `updated ${new Date().toLocaleTimeString()}`;
     };
     await tick();
