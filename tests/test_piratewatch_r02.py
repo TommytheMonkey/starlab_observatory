@@ -160,3 +160,14 @@ def test_unit_runs_the_installed_starlab() -> None:
     assert "ExecStart=/opt/starlab/venv/bin/python -m aobs.piratewatch run" in text
     assert "starlab-dev/.venv" not in text and "WorkingDirectory=/home/tommy/starlab-dev" not in text
     assert "User=tommy" in text and "PIRATEWATCH_CONFIG=/home/tommy/.config/starlab/piratewatch.toml" in text
+
+
+def test_make_lendable_follows_the_config_backs_up_and_restarts_only_when_quiet() -> None:
+    sh = (ROOT / "deploy" / "piratewatch" / "make-lendable.sh").read_text()
+    assert '["piratewatch"]["receiver"]' in sh and not __import__("re").search(r'RX="?OBS-R\d', sh)   # from the config
+    i_quiet = sh.index("while why=$(busy)")
+    i_backup = sh.index('cp -p "$STARLAB_TOML" "$STARLAB_TOML.bak-piratewatch"')
+    i_restart = sh.index("systemctl restart starlab.service")
+    assert i_quiet < i_backup < i_restart
+    assert sh.count("systemctl restart") == 1 and "starlab-rf-log" not in sh and "uhubctl" not in sh
+    assert 'if lendable; then say "$RX is already lendable' in sh                   # idempotent: no second restart
