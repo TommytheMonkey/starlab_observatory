@@ -442,7 +442,7 @@ def test_proxy_status_never_borrows_and_the_page_heartbeat_does(stack):
 
 def test_page_sidebar_and_deploy():
     page = (ROOT / "src/aobs/web/aircraft.html").read_text()
-    assert set(re.findall(r"/v1/adsb(?:/[a-z]+)?", page)) <= {"/v1/adsb", "/v1/adsb/want", "/v1/adsb/done",
+    assert set(re.findall(r"/v1/adsb(?:/[a-z]+)?", page)) <= {"/v1/adsb", "/v1/adsb/want", "/v1/adsb/done", "/v1/adsb/basemap",
                                                               "/v1/adsb/scope", "/v1/adsb/report"}
     assert "Give ${rx} back now" in page and "on_demand === false" in page and "visibilitychange" in page and "HEARTBEAT_MS = 30000" in page
     shell = (ROOT / "src/aobs/web/shell.js").read_text()
@@ -452,3 +452,67 @@ def test_page_sidebar_and_deploy():
     for script in ("deploy/adsb/setup-adsb.sh", "deploy/adsb/check-aircraft.sh"):
         subprocess.run(["bash", "-n", str(ROOT / script)], check=True)
     assert "OBS-R09" in (ROOT / "deploy/systemd/starlab-adsb.service").read_text()
+
+
+# ------------------------------------------------------------------ the outline map (basemap.py)
+def test_projection_and_clipping_keep_what_is_inside_the_circle():
+    from aobs.adsb import basemap
+    proj = basemap.Projection(LAT, LON, 50)
+    x, y = proj.xy(LAT + 0.5, LON)                       # 30 nm north
+    assert x == pytest.approx(0, abs=0.01) and y == pytest.approx(30.0, abs=0.1)
+    x, y = proj.xy(LAT, LON + 0.5)                       # east
+    assert x > 20 and abs(y) < 0.3
+    line = [[LON, LAT - 2], [LON, LAT - 0.5], [LON, LAT], [LON, LAT + 0.5], [LON, LAT + 2], [LON + 5, LAT + 5]]
+    runs = list(basemap.clip_line(proj, line))
+    assert len(runs) == 1                                 # one run, with one point beyond each edge, straight -> simplified
+    ys = runs[0][1::2]
+    assert ys[0] < -500 and ys[-1] > 500 and len(ys) == 2
+    assert list(basemap.clip_line(proj, [[LON + 20, LAT], [LON + 21, LAT]])) == []
+    assert basemap.simplify([(0, 0), (1, 0.01), (2, 0)]) == [(0, 0), (2, 0)]
+    assert basemap.simplify([(0, 0), (1, 1), (2, 0)]) == [(0, 0), (1, 1), (2, 0)]
+
+
+def test_build_from_small_sources(tmp_path):
+    from aobs.adsb import basemap
+    feat = lambda geom, **p: {"type": "Feature", "properties": p, "geometry": geom}           # noqa: E731
+    line = {"type": "LineString", "coordinates": [[LON - 0.3, LAT], [LON + 0.3, LAT]]}
+    gj = lambda *f: json.dumps({"type": "FeatureCollection", "features": list(f)})           # noqa: E731
+    src = {}
+    for k in ("coast", "lakes", "states", "counties"):
+        src[k] = tmp_path / f"{k}.geojson"
+        src[k].write_text(gj(feat(line)))
+    src["roads"] = tmp_path / "roads.geojson"
+    src["roads"].write_text(gj(feat(line, type="Major Highway"), feat(line, type="Secondary Highway"), feat(line, type="Ferry")))
+    src["cities"] = tmp_path / "cities.geojson"
+    src["cities"].write_text(gj(feat({"type": "Point", "coordinates": [LON, LAT + 0.1]}, name="Town", pop_max=5000),
+                                feat({"type": "Point", "coordinates": [LON + 40, LAT]}, name="Far", pop_max=9)))
+    src["airports"] = tmp_path / "airports.csv"
+    src["airports"].write_text("ident,type,name,latitude_deg,longitude_deg\nKAAA,large_airport,Big,45.1,10.0\n"
+                               "H1,heliport,Pad,45.0,10.0\nKBBB,small_airport,Strip,45.0,10.1\n")
+    src["runways"] = tmp_path / "runways.csv"
+    src["runways"].write_text("airport_ident,closed,le_latitude_deg,le_longitude_deg,he_latitude_deg,he_longitude_deg\n"
+                              "KAAA,0,45.09,10.0,45.11,10.0\nKBBB,0,45.0,10.09,45.0,10.11\n")
+    doc = basemap.build(LAT, LON, 60, src)
+    L = doc["layers"]
+    assert len(L["roads"]) == 1 and len(L["roads2"]) == 1 and len(L["coast"]) == 1
+    assert [c[2] for c in L["cities"]] == ["Town"] and [a[2] for a in L["airports"]] == ["KAAA", "KBBB"]
+    assert len(L["runways"]) == 1                          # only large/medium airports get runways
+    assert str(LAT) not in json.dumps(doc) and str(LON) not in json.dumps(doc)    # relative coordinates only
+
+
+def test_basemap_through_the_api(tmp_path):
+    w, s, procs, bias, mono = make_watch(tmp_path)
+    srv = control.ControlServer(s, "tok", w, port=0)
+    srv.start()
+    url = f"http://127.0.0.1:{srv.port}/v1/adsb/basemap"
+    req = lambda: urllib.request.Request(url, headers={"Authorization": "Bearer tok"})   # noqa: E731
+    try:
+        with pytest.raises(urllib.error.HTTPError) as exc:
+            urllib.request.urlopen(req(), timeout=5)
+        assert exc.value.code == 404
+        s.path("basemap.json").parent.mkdir(parents=True, exist_ok=True)
+        s.path("basemap.json").write_text('{"version": 1, "layers": {}}')
+        with urllib.request.urlopen(req(), timeout=5) as r:
+            assert json.loads(r.read())["version"] == 1
+    finally:
+        srv.stop()

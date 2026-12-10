@@ -117,7 +117,21 @@ pre.json { background: var(--panel-2); border-radius: 8px; padding: 8px 10px; ma
 @media (max-width: 640px) { .wrap { padding: 12px; gap: 12px; } .panel { padding: 12px; } .top { padding: 8px 12px; } .cols { grid-template-columns: 1fr; } }
 .live { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px; align-items: start; }
 @media (max-width: 900px) { .live { grid-template-columns: 1fr; } }
-.scope { width: 100%; height: auto; display: block; max-width: 640px; margin: 0 auto; }
+.scopewrap { position: relative; max-width: 640px; margin: 0 auto; }
+.scope { width: 100%; height: auto; display: block; }
+.scope.over { position: absolute; inset: 0; }
+#base { pointer-events: auto; }
+.scope .m-county { fill: none; stroke: var(--ink-2); stroke-width: .6; opacity: .22; vector-effect: non-scaling-stroke; }
+.scope .m-state { fill: none; stroke: var(--ink-2); stroke-width: 1.3; opacity: .55; vector-effect: non-scaling-stroke; }
+.scope .m-road { fill: none; stroke: var(--c3); stroke-width: 1.2; opacity: .5; vector-effect: non-scaling-stroke; }
+.scope .m-road2 { stroke-width: .8; opacity: .35; }
+.scope .m-water { fill: none; stroke: var(--c6); stroke-width: 1.2; opacity: .8; vector-effect: non-scaling-stroke; }
+.scope .m-rwy { fill: none; stroke: var(--ink); stroke-width: 3; opacity: .6; vector-effect: non-scaling-stroke; }
+.scope .m-city { fill: var(--ink-2); opacity: .7; }
+.scope text.m-cityl { fill: var(--ink-2); font: 12px system-ui, sans-serif; opacity: .85; }
+.scope .m-apt { fill: var(--c5); } .scope .m-apt.S { opacity: .6; }
+.scope text.m-aptl { fill: var(--c5); font: 600 11px var(--mono); }
+.scope text.rl { paint-order: stroke; stroke: var(--panel-2); stroke-width: 3px; }
 .scope .bg { fill: var(--panel-2); }
 .scope .ring { fill: none; stroke: var(--line); }
 .scope .spoke { stroke: var(--line); stroke-dasharray: 2 4; }
@@ -130,6 +144,8 @@ pre.json { background: var(--panel-2); border-radius: 8px; padding: 8px 10px; ma
 .scope .ac.emerg path { fill: var(--bad); }
 .scope .ac text { fill: var(--ink); font: 600 15px var(--mono); paint-order: stroke; stroke: var(--panel-2); stroke-width: 3px; }
 .scope .ac { cursor: pointer; }
+h2 label { text-transform: none; letter-spacing: 0; font-weight: 400; display: inline-flex; gap: 4px; align-items: center; }
+h2 select { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 2px 4px; font-size: 12.5px; }
 .state { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
 .state .grow { flex: 1; min-width: 200px; }
 .acs td { font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -155,7 +171,10 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<
 const BASE = "/watches/aircraft";
 const TABS = [["live", "Live"], ["stats", "Stats"]];
 const HEARTBEAT_MS = 30000;          // the watch keeps R09 for hold_s (120 s) after the last one
-const S = {route: null, timer: null, gen: 0, st: null, sc: null, sel: null, trails: new Map(), paused: false, beat: null};
+const store = {get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+               set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } }};
+const S = {route: null, timer: null, gen: 0, st: null, sc: null, sel: null, trails: new Map(), paused: false, beat: null,
+           map: null, mapOn: store.get("starlab.aircraft.map") !== "0", range: store.get("starlab.aircraft.range") || "auto"};
 
 // ------------------------------------------------------------------ helpers
 async function api(path, opts = {}) {
@@ -217,27 +236,79 @@ function drawState() {
 }
 
 // ------------------------------------------------------------------ the scope (distance and bearing from the observatory)
+// Two stacked SVGs: the map and rings (redrawn only when the range or the map switch changes) and the aircraft (every
+// tick). The map is basemap.json, built once on the observatory (python -m aobs.adsb basemap): points are tenths of a
+// nautical mile east/north of the observatory, the scope's own projection. Nothing is fetched from outside.
+const RANGES = [20, 40, 80, 120, 160, 240, 320];
+const W = 600, C = W / 2, R = C - 30;
 function niceRange(maxNm) {
   for (const r of [20, 40, 80, 120, 160, 200, 240, 320]) if (maxNm <= r * 0.95) return r;   // quarters stay whole
   return 320;
 }
+function scopeRange(list) {
+  if (S.range !== "auto") return +S.range;
+  return niceRange(Math.max(20, ...list.filter((a) => a.dist_nm != null).map((a) => a.dist_nm)));
+}
+const xy = (range, d, b) => [C + (d / range) * R * Math.sin(b * Math.PI / 180), C - (d / range) * R * Math.cos(b * Math.PI / 180)];
 const PLANE = "M0,-9 L2,-2 L8,2 L8,4 L2,2 L1,7 L3,9 L3,10 L0,9 L-3,10 L-3,9 L-1,7 L-2,2 L-8,4 L-8,2 L-2,-2 Z";
+
+function pathOf(lines) {
+  let d = "";
+  for (const l of lines) { d += `M${l[0]} ${l[1]}L`; for (let i = 2; i < l.length; i += 2) d += `${l[i]} ${l[i + 1]} `; }
+  return d;
+}
+function drawMap(range) {
+  const m = S.map && S.map.layers;
+  if (!m || !S.mapOn) return "";
+  const k = R / (range * 10), lim = range * 10 * 1.02;
+  const sx = (x) => (C + x * k).toFixed(1), sy = (y) => (C - y * k).toFixed(1);
+  const inR = (x, y) => x * x + y * y <= lim * lim;
+  const minPop = range <= 20 ? 0 : range <= 40 ? 10000 : range <= 80 ? 50000 : range <= 160 ? 200000 : 500000;
+  let g = `<g transform="translate(${C},${C}) scale(${k},${-k})">`;
+  if (range <= 120) g += `<path class="m-county" d="${pathOf(m.counties)}"/>`;
+  if (range <= 80 && m.roads2) g += `<path class="m-road m-road2" d="${pathOf(m.roads2)}"/>`;
+  g += `<path class="m-road" d="${pathOf(m.roads)}"/><path class="m-water" d="${pathOf(m.coast)}${pathOf(m.lakes)}"/>`;
+  g += `<path class="m-state" d="${pathOf(m.states)}"/>`;
+  if (range <= 80) g += `<path class="m-rwy" d="${m.runways.map((r) => `M${r[0]} ${r[1]}L${r[2]} ${r[3]}`).join("")}"/>`;
+  g += `</g>`;
+  let labels = 0;
+  for (const [x, y, name, pop] of m.cities) {
+    if (pop < minPop || !inR(x, y) || labels >= 40) continue;
+    labels++;
+    g += `<circle class="m-city" cx="${sx(x)}" cy="${sy(y)}" r="2.5"/><text class="m-cityl" x="${(+sx(x) + 5).toFixed(1)}" y="${(+sy(y) - 4).toFixed(1)}">${esc(name)}</text>`;
+  }
+  for (const [x, y, ident, name, kind] of m.airports) {
+    const show = kind === "L" || (kind === "M" && range <= 160) || (kind === "S" && range <= 40);
+    if (!show || !inR(x, y)) continue;
+    const label = kind === "L" ? range <= 240 : kind === "M" ? range <= 80 : range <= 20;
+    g += `<circle class="m-apt ${kind}" cx="${sx(x)}" cy="${sy(y)}" r="${kind === "S" ? 2 : 3}"><title>${esc(ident)} ${esc(name)}</title></circle>`;
+    if (label) g += `<text class="m-aptl" x="${(+sx(x) + 5).toFixed(1)}" y="${(+sy(y) + 12).toFixed(1)}">${esc(ident)}</text>`;
+  }
+  return g;
+}
+function drawBase(range) {
+  const key = `${range}|${S.mapOn}|${!!S.map}`;
+  const el = $("base");
+  if (!el || el.dataset.key === key) return;
+  let g = `<defs><clipPath id="clip"><circle cx="${C}" cy="${C}" r="${R}"/></clipPath></defs><circle class="bg" cx="${C}" cy="${C}" r="${R}"/>`;
+  g += `<g clip-path="url(#clip)">${drawMap(range)}</g>`;
+  for (const f of [0.25, 0.5, 0.75, 1]) g += `<circle class="ring" cx="${C}" cy="${C}" r="${R * f}"/><text class="rl" x="${C + 4}" y="${C - R * f + 16}">${fmtN(range * f)} nm</text>`;
+  for (let b = 0; b < 360; b += 45) { const [x, y] = xy(range, range, b); g += `<line class="spoke" x1="${C}" y1="${C}" x2="${x}" y2="${y}"/>`; }
+  for (const [b, l] of [[0, "N"], [90, "E"], [180, "S"], [270, "W"]]) { const [x, y] = xy(range, range * 1.07, b); g += `<text x="${x}" y="${y + 4}" text-anchor="middle">${l}</text>`; }
+  g += `<circle class="home" cx="${C}" cy="${C}" r="4"/>`;
+  el.innerHTML = g;
+  el.dataset.key = key;
+}
 function drawScope(list) {
-  const W = 600, C = W / 2, R = C - 30;
-  const withPos = list.filter((a) => a.dist_nm != null);
-  const range = niceRange(Math.max(20, ...withPos.map((a) => a.dist_nm)));
-  const xy = (d, b) => [C + (d / range) * R * Math.sin(b * Math.PI / 180), C - (d / range) * R * Math.cos(b * Math.PI / 180)];
-  let g = `<circle class="bg" cx="${C}" cy="${C}" r="${R}"/>`;
-  for (const f of [0.25, 0.5, 0.75, 1]) g += `<circle class="ring" cx="${C}" cy="${C}" r="${R * f}"/><text x="${C + 4}" y="${C - R * f + 16}">${fmtN(range * f)} nm</text>`;
-  for (let b = 0; b < 360; b += 45) { const [x, y] = xy(range, b); g += `<line class="spoke" x1="${C}" y1="${C}" x2="${x}" y2="${y}"/>`; }
-  for (const [b, l] of [[0, "N"], [90, "E"], [180, "S"], [270, "W"]]) { const [x, y] = xy(range * 1.07, b); g += `<text x="${x}" y="${y + 4}" text-anchor="middle">${l}</text>`; }
+  const range = scopeRange(list);
+  drawBase(range);
+  let g = `<g clip-path="url(#clip2)">`;
   for (const [hex, pts] of S.trails) {
     if (pts.length < 2) continue;
-    g += `<polyline class="trail" points="${pts.map(([d, b]) => xy(d, b).map((v) => v.toFixed(1)).join(",")).join(" ")}"/>`;
+    g += `<polyline class="trail" points="${pts.map(([d, b]) => xy(range, d, b).map((v) => v.toFixed(1)).join(",")).join(" ")}"/>`;
   }
-  g += `<circle class="home" cx="${C}" cy="${C}" r="4"/>`;
-  for (const a of withPos) {
-    const [x, y] = xy(a.dist_nm, a.bearing);
+  for (const a of list.filter((a) => a.dist_nm != null && a.dist_nm <= range * 1.05)) {
+    const [x, y] = xy(range, a.dist_nm, a.bearing);
     const cls = ["ac", a.seen_pos > 15 ? "old" : "", a.hex === S.sel ? "sel" : "", a.emergency !== "none" ? "emerg" : ""].join(" ");
     const label = a.flight || a.hex;
     const sub = a.alt_ft === "ground" ? "gnd" : a.alt_ft != null ? `${Math.round(a.alt_ft / 100)}` : "";
@@ -246,9 +317,32 @@ function drawScope(list) {
       <path d="${PLANE}" transform="rotate(${a.track ?? 0}) scale(1.4)"/>
       <text x="15" y="-2">${esc(label)}</text><text x="15" y="14">${esc(sub)}</text></g>`;
   }
-  return `<svg class="scope" viewBox="0 0 ${W} ${W}" role="img" aria-label="Aircraft around the observatory">${g}</svg>
-    <p class="note">The observatory is in the middle; north is up. Altitude under the callsign in hundreds of feet. Grey: position more than 15 s old.</p>`;
+  $("over").innerHTML = `<defs><clipPath id="clip2"><circle cx="${C}" cy="${C}" r="${R + 24}"/></clipPath></defs>${g}</g>`;
+  const off = list.filter((a) => a.dist_nm != null && a.dist_nm > range * 1.05).length;
+  $("scopenote").textContent = off ? `${off} more beyond ${range} nm.` : "";
 }
+function scopeShell() {
+  return `<div class="scopewrap"><svg class="scope" id="base" viewBox="0 0 ${W} ${W}" aria-hidden="true"></svg>
+    <svg class="scope over" id="over" viewBox="0 0 ${W} ${W}" role="img" aria-label="Aircraft around the observatory"></svg></div>
+    <p class="note">The observatory is in the middle; north is up. Altitude under the callsign in hundreds of feet. Grey: position more than
+    15 s old. <span id="scopenote"></span> <span id="mapnote"></span></p>`;
+}
+function scopeControls() {
+  return `<label class="small muted">Range <select id="range">${[["auto", "Auto"], ...RANGES.map((r) => [String(r), `${r} nm`])]
+      .map(([v, l]) => `<option value="${v}" ${S.range === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+    <label class="small muted"><input type="checkbox" id="mapon" ${S.mapOn ? "checked" : ""}> Map</label>`;
+}
+async function loadMap() {
+  if (S.map !== null) return;
+  try {
+    S.map = await api("/v1/adsb/basemap");
+    $("mapnote").textContent = `Map: ${S.map.attribution}, built ${S.map.built_at.slice(0, 10)}.`;
+  } catch (e) {
+    S.map = false;
+    if ($("mapnote")) $("mapnote").textContent = e.status === 404 ? "No map yet: python -m aobs.adsb basemap on the observatory builds it." : "";
+  }
+}
+
 function rememberTrails(list) {
   const now = Date.now(), seen = new Set();
   for (const a of list) {
@@ -278,9 +372,11 @@ function drawTable(list) {
 const VIEWS = {
   async live(gen) {
     $("view").innerHTML = `<div class="panel"><div class="state" id="state"></div></div>
-      <div class="live"><div class="panel"><h2>Around the observatory <span class="spacer"></span><span class="muted small" id="count"></span></h2><div id="scope"></div></div>
+      <div class="live"><div class="panel"><h2>Around the observatory <span class="spacer"></span>${scopeControls()}</h2>
+      <div class="muted small" id="count"></div><div id="scope">${scopeShell()}</div></div>
       <div class="panel tblpanel"><h2>Aircraft heard in the last minute</h2><div id="table"></div></div></div>
       <div class="panel"><div class="stats" id="stats"></div></div>`;
+    loadMap().then(() => { if (gen === S.gen && S.sc) drawScope(S.sc.aircraft || []); });
     const tick = async () => {
       const [st, sc] = await Promise.all([api("/v1/adsb"), api("/v1/adsb/scope")]);
       if (gen !== S.gen) return;
@@ -288,7 +384,7 @@ const VIEWS = {
       rememberTrails(sc.aircraft || []);
       const list = sc.aircraft || [];
       drawState();
-      $("scope").innerHTML = drawScope(list);
+      drawScope(list);
       $("table").innerHTML = drawTable(list);
       $("count").textContent = sc.tracking ? `${list.length} aircraft, ${list.filter((a) => a.dist_nm != null).length} with a position` : "";
       const n = st.now || {};
@@ -356,7 +452,13 @@ document.addEventListener("click", (e) => {
   const hit = e.target.closest("[data-hex]");
   if (!hit) return;
   S.sel = S.sel === hit.dataset.hex ? null : hit.dataset.hex;
-  if (S.sc) { $("scope").innerHTML = drawScope(S.sc.aircraft || []); $("table").innerHTML = drawTable(S.sc.aircraft || []); }
+  if (S.sc) { drawScope(S.sc.aircraft || []); $("table").innerHTML = drawTable(S.sc.aircraft || []); }
+});
+document.addEventListener("change", (e) => {
+  if (e.target.id === "range") { S.range = e.target.value; store.set("starlab.aircraft.range", S.range); }
+  else if (e.target.id === "mapon") { S.mapOn = e.target.checked; store.set("starlab.aircraft.map", S.mapOn ? "1" : "0"); }
+  else return;
+  if (S.sc) drawScope(S.sc.aircraft || []);
 });
 window.addEventListener("popstate", route);
 

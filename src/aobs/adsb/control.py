@@ -4,6 +4,7 @@
   GET  /v1/adsb/report?minutes=30    messages/s, aircraft, max range over the last N minutes (1-1440)
   GET  /v1/adsb/aircraft             readsb's aircraft.json as it is (Starlab's cross-check with World Watch reads it)
   GET  /v1/adsb/scope                the aircraft heard in the last minute with distance and bearing, nearest first
+  GET  /v1/adsb/basemap              the outline map around the observatory (basemap.py; 404 until built)
   POST /v1/adsb/want                 the Aircraft Tracker page's heartbeat: track for hold_s from now (on demand)
   POST /v1/adsb/done                 give the receiver back now
 
@@ -71,6 +72,11 @@ def make_handler(s: Settings, token: str, watch: Watch) -> type[BaseHTTPRequestH
                 return self._send(200, {"tracking": watch.running(), "state": watch.state,
                                         "now": doc.get("now"), "messages": doc.get("messages"),
                                         "aircraft": scope(doc, float(s.lat), float(s.lon)) if doc else []})
+            if path == "/v1/adsb/basemap":
+                try:
+                    return self._send(200, s.path("basemap.json").read_bytes())
+                except OSError:
+                    return self._send(404, {"error": "no map yet: python -m aobs.adsb basemap", "built": False})
             if path == "/v1/adsb/aircraft":
                 try:
                     return self._send(200, (pathlib.Path(s.json_dir) / "aircraft.json").read_bytes())

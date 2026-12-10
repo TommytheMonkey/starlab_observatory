@@ -1,4 +1,4 @@
-"""python -m aobs.adsb run | status | report [MINUTES]   (ADSB_CONFIG for the settings)"""
+"""python -m aobs.adsb run | status | report [MINUTES] | basemap [--radius-nm N]   (ADSB_CONFIG for the settings)"""
 from __future__ import annotations
 
 import argparse
@@ -30,8 +30,16 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("status")
     r = sub.add_parser("report", help="messages/s, aircraft and max range over the last MINUTES (default 30)")
     r.add_argument("minutes", nargs="?", type=float, default=30)
+    b = sub.add_parser("basemap", help="build the Aircraft Tracker's outline map once (downloads public-domain data)")
+    b.add_argument("--radius-nm", type=float, default=320)
+    b.add_argument("--cache", default="~/.cache/starlab/basemap-src")
     args = ap.parse_args(argv)
     s = load(args.config)
+    if args.cmd == "basemap":
+        if not 10 <= args.radius_nm <= 500:
+            ap.error("--radius-nm must be 10-500")
+        from .basemap import main as build
+        return build(s, args.radius_nm, args.cache)
     if args.cmd == "run":
         from .daemon import main as run
         logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")

@@ -6,6 +6,7 @@ forwarded.
   GET  /watches/aircraft, /watches/aircraft/<tab>      the page
   GET  /v1/adsb                                        status (404 until installed: the sidebar shows it only then)
   GET  /v1/adsb/{scope,report}                         aircraft heard now; messages/s, aircraft and range over time
+  GET  /v1/adsb/basemap                                the outline map (built once on disk; nothing fetched live)
   POST /v1/adsb/want                                   the open page's heartbeat: borrow R09 and track (on demand)
   POST /v1/adsb/done                                   give R09 back to the RF log now
 
@@ -33,7 +34,7 @@ PAGE = pathlib.Path(__file__).resolve().parent / "aircraft.html"
 UNIT = pathlib.Path("/etc/systemd/system/starlab-adsb.service")
 DOWN = ("The Aircraft Tracker is not answering at {url}. It may be stopped (systemctl status starlab-adsb) or "
         "restarting.")
-GET_PATHS = re.compile(r"(scope|report)")
+GET_PATHS = re.compile(r"(scope|report|basemap)")
 POST_PATHS = re.compile(r"(want|done)")
 
 

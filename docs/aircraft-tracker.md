@@ -29,6 +29,12 @@ The sidebar's probe (`GET /v1/adsb`) never borrows anything. Only the open page 
   short trails, and a table of every aircraft heard in the last minute (callsign, ICAO, altitude, speed, track,
   distance, bearing, squawk, RSSI). Distance and bearing are computed by the watch, so the page never needs the
   observatory's position. There are no map tiles: Starlab's CSP allows no outside images.
+- **Map**: an outline map under the scope (coast and lakes, state and county lines, major roads, towns, airports and
+  runways), detail chosen by the range (Auto or 20-320 nm). Built once, offline afterwards:
+  `/opt/starlab/venv/bin/python -m aobs.adsb basemap [--radius-nm 320]` as tommy downloads Natural Earth and
+  OurAirports data (public domain, ~115 MB into ~/.cache/starlab/basemap-src) and writes
+  /data/archive/adsb/basemap.json (~0.6 MB, points relative to the observatory). The page never fetches map data
+  from outside.
 - **Stats**: messages/s, aircraft and furthest position over 30 min and 24 h, counting only the time the tracker ran.
 
 ## Settings
