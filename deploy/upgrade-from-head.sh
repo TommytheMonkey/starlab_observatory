@@ -14,7 +14,8 @@
 #
 # Refuses to start while a scheduled capture runs, while the pirate watch is recording, or when a booked recording's
 # reservation starts within GUARD_MIN minutes (default 20). Waits up to MAX_WAIT_MIN (default 30) for a quiet moment.
-# Never installs uncommitted edits. The pirate watch runs from ~/starlab-dev/.venv and is not restarted.
+# Never installs uncommitted edits. The pirate watch, RF log and other watches run from /opt/starlab/venv and are not
+# restarted: each keeps the code it started with until its own restart.
 set -euo pipefail
 DEV=/home/tommy/starlab-dev
 # the watch writes status.json in its data_dir (piratewatch.toml), which can move (swap test 2026-11-15)

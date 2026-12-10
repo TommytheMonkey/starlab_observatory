@@ -1,7 +1,7 @@
 """RF log control API on 127.0.0.1 (broker bearer token; Starlab's web UI reaches it through web/rflog_proxy.py):
 
-  GET  /v1/rflog                    status, who has the receiver, the pirate watch's state
-  POST /v1/rflog/owner   {"owner": "rflog" | "piratewatch" | "none"}   the handover (daemon.set_owner)
+  GET  /v1/rflog                    status and who has the receiver
+  POST /v1/rflog/owner   {"owner": "rflog" | "none"}                   RF log on / off (daemon.set_owner)
   POST /v1/rflog/antenna {"port": 1 | 2}                               ANTSW-01 for the RF log (only the discone,
                                                                         port 2, covers 315/433/915 MHz)
   POST /v1/rflog/gain    {"gain": "auto" | dB}                         R09's tuner gain for the RF log (rtl_433 -g;
@@ -20,34 +20,29 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 from .config import TUNER_GAINS, Settings, parse_gain
-from .daemon import (ANTENNAS, BORROWERS, Pirate, Watch, lend, pirate_summary, read_control, set_owner,
-                     write_control)
+from .daemon import ANTENNAS, BORROWERS, Watch, lend, set_owner, write_control
 
 LOG = logging.getLogger("aobs.rflog.control")
 COVERAGE_NOTE = "Only the discone (port 2) covers 315, 433.92 and 915 MHz; the M2 Eggbeater is a 135-150 MHz antenna."
 
 
-def who_has(s: Settings, owner: str, pirate: dict[str, Any], lent_to: str | None = None,
-            lent_until: str | None = None) -> str:
+def who_has(s: Settings, owner: str, lent_to: str | None = None, lent_until: str | None = None) -> str:
     if owner == "rflog" and lent_to:
         return f"{s.receiver} is lent to {BORROWERS.get(lent_to, lent_to)} until {(lent_until or '')[11:19]} UTC"
     if owner == "rflog":
-        return f"{s.receiver} is the RF log's (pirate watch off until turned back on)"
-    if owner == "piratewatch":
-        return f"{s.receiver} is the pirate watch's (RF log off)"
-    return f"{s.receiver}: RF log and pirate watch both off"
+        return f"{s.receiver} is the RF log's"
+    return f"{s.receiver}: RF log off"
 
 
-def snapshot(s: Settings, watch: Watch, pirate: Pirate) -> dict[str, Any]:
+def snapshot(s: Settings, watch: Watch) -> dict[str, Any]:
     st = watch.status()
-    p = pirate_summary(pirate.status())
-    return {"status": st, "owner": st["owner"], "pirate": p, "who_has": who_has(s, st["owner"], p, st.get("lent_to"), st.get("lent_until")),
+    return {"status": st, "owner": st["owner"], "who_has": who_has(s, st["owner"], st.get("lent_to"), st.get("lent_until")),
             "antennas": {} if s.direct else {str(k): v for k, v in ANTENNAS.items()},
             "coverage_note": "" if s.direct else COVERAGE_NOTE,
             "gains": ["auto"] + [f"{g:.1f}" for g in TUNER_GAINS]}
 
 
-def make_handler(s: Settings, token: str, watch: Watch, pirate: Pirate) -> type[BaseHTTPRequestHandler]:
+def make_handler(s: Settings, token: str, watch: Watch) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         server_version = "starlab-rflog"
         sys_version = ""
@@ -83,7 +78,7 @@ def make_handler(s: Settings, token: str, watch: Watch, pirate: Pirate) -> type[
             if not self._authorized():
                 return
             if self.path.split("?")[0] == "/v1/rflog":
-                return self._send(200, snapshot(s, watch, pirate))
+                return self._send(200, snapshot(s, watch))
             self._send(404, {"detail": "not found"})
 
         def do_POST(self) -> None:  # noqa: N802
@@ -92,12 +87,12 @@ def make_handler(s: Settings, token: str, watch: Watch, pirate: Pirate) -> type[
             try:
                 if self.path == "/v1/rflog/owner":
                     owner = self._body().get("owner")
-                    done = set_owner(s, watch.status, pirate, owner)
-                    return self._send(200, {**done, **snapshot(s, watch, pirate)})
+                    done = set_owner(s, watch.status, owner)
+                    return self._send(200, {**done, **snapshot(s, watch)})
                 if self.path == "/v1/rflog/lend":
                     body = self._body()
                     done = lend(s, watch.status, body.get("to"), body.get("seconds"), clock=watch.clock)
-                    return self._send(200, {**done, **snapshot(s, watch, pirate)})
+                    return self._send(200, {**done, **snapshot(s, watch)})
                 if self.path == "/v1/rflog/antenna":
                     port = self._body().get("port")
                     if s.direct:
@@ -106,23 +101,17 @@ def make_handler(s: Settings, token: str, watch: Watch, pirate: Pirate) -> type[
                                                           "rflog.toml)"})
                     if isinstance(port, bool) or port not in ANTENNAS:
                         raise ValueError("port must be 1 (M2 Eggbeater) or 2 (discone)")
-                    if read_control(s)["owner"] == "piratewatch":
-                        return self._send(409, {"detail": "the pirate watch has the receiver and uses its own antenna "
-                                                          "setting (antenna_port in piratewatch.toml)"})
                     write_control(s, antenna_port=port)
-                    out = snapshot(s, watch, pirate)
+                    out = snapshot(s, watch)
                     out["status"]["antenna_port"], out["status"]["antenna"] = port, ANTENNAS[port]
                     if port != 2:
                         out["warning"] = COVERAGE_NOTE
                     return self._send(200, out)
                 if self.path == "/v1/rflog/gain":
                     gain = parse_gain(self._body().get("gain"))
-                    if read_control(s)["owner"] == "piratewatch":
-                        return self._send(409, {"detail": "the pirate watch has the receiver and uses its own gain "
-                                                          "setting (piratewatch.toml)"})
                     write_control(s, gain=gain)
                     LOG.info("gain -> %s", gain)
-                    out = snapshot(s, watch, pirate)
+                    out = snapshot(s, watch)
                     out["status"]["gain"] = gain
                     return self._send(200, out)
             except ValueError as exc:
@@ -135,9 +124,9 @@ def make_handler(s: Settings, token: str, watch: Watch, pirate: Pirate) -> type[
 
 
 class ControlServer:
-    def __init__(self, s: Settings, token: str, watch: Watch, pirate: Pirate, port: int | None = None):
+    def __init__(self, s: Settings, token: str, watch: Watch, port: int | None = None):
         self.httpd = ThreadingHTTPServer(("127.0.0.1", s.control_port if port is None else port),
-                                         make_handler(s, token, watch, pirate))
+                                         make_handler(s, token, watch))
         self.port = self.httpd.server_address[1]
         self._thread = threading.Thread(target=self.httpd.serve_forever, kwargs={"poll_interval": 0.5},
                                         name="rflog-control", daemon=True)

@@ -12,24 +12,19 @@ BlueWatch has no USB device but the W10 Meshtastic node (bluewatch.service `Devi
 The fork's change is one class (`rtl433.Rtl433Feed`) that reads the same lines from loopback that it used to read
 from its own rtl_433 child, with the same parser.
 
-## Who has R09
+## On / off
 
-One setting, `owner` in `/data/archive/rf-log/control.json`: `rflog`, `piratewatch` or `none`. The toggles on R09's
-receiver card, on the Bluetooth page and on the Pirate Watch page change it through `/v1/rflog/owner`, and the
-handover goes in a safe order:
+R09 is the RF log's alone. One setting, `owner` in `/data/archive/rf-log/control.json`: `rflog` (on) or `none`
+(off). The toggle on R09's receiver card and on the Bluetooth page changes it through `/v1/rflog/owner`; off waits
+until the watch has let go of R09. It is kept on disk and the unit is enabled, so it survives reboots.
 
-- **RF log on**: the pirate watch is released *until it is turned back on* (its own release, `minutes: 0`; its
-  config, baseline and history are kept). Only after it confirms does the RF log lease R09. A timed release is made
-  permanent first, so it can't hand R09 back on its own.
-- **Pirate watch on**: the RF log stops rtl_433 and gives the lease back first; only then is the pirate watch resumed.
-- **Off**: the side that was on stops; the other stays off.
-
-Both watches keep their state on disk and both units are enabled, so it survives reboots. The pirate watch's unit
-keeps running while released (idle, no lease), which is what lets the web page turn it back on without sudo.
+Until 2026-12-10 R09 was handed over between the RF log and the pirate watch (`owner` could be `piratewatch`). The
+pirate watch now has its own receiver (OBS-R02, see pirate-watch.md) and nothing couples the two; an old
+`piratewatch` value reads as `none`.
 
 ## Scheduled recordings always win
 
-The RF log holds R09 only through the broker's ad-hoc lease (the pirate watch's `LeaseKeeper`): the broker ends it 30 s
+The RF log holds R09 only through the broker's ad-hoc lease (the same `LeaseKeeper` as the pirate watch): the broker ends it 30 s
 before any booked job on R09 and a starting job takes R09 from the lease. The watch stops rtl_433 at once when its
 lease runs short or ends, and asks again a minute later; a refused lease is a wait, never a fight. Booking never looks
 at leases, so nothing about the RF log changes what can be scheduled on R09.
@@ -85,10 +80,10 @@ at 912.6M would do better; left as is because you asked for 915.
 
     sudo deploy/upgrade-from-head.sh --ref feature/bluewatch [--leave 2cb054e]
     sudo deploy/bluewatch/setup-bluewatch.sh        # BlueWatch with the feed (fork 0e3a7e3)
-    sudo deploy/rflog/setup-rflog.sh                # the watch, then R09 -> RF log, pirate watch off
+    sudo deploy/rflog/setup-rflog.sh                # the watch, then RF log on
 
-`python -m aobs.rflog status | owner rflog|piratewatch|none | antenna 1|2 | gain auto|dB` (as tommy) does what the page does.
-`sudo deploy/rflog/setup-rflog.sh --give-back` hands R09 back to the pirate watch; `--remove` also removes the unit.
+`python -m aobs.rflog status | owner rflog|none | antenna 1|2 | gain auto|dB` (as tommy) does what the page does.
+`sudo deploy/rflog/setup-rflog.sh --off` turns the RF log off; `--remove` also removes the unit.
 
 ## R09's history
 
@@ -96,4 +91,4 @@ R09 is the permanent RF log receiver. From 2026-11-15 it stood in R05's place be
 answer "does R05's USB dropout follow the dongle?". Its data says R09 never dropped off USB (0 kernel disconnects, 0
 `-71` errors on 3-11; 12 brief data stalls in 20 days, each fixed by one USB reset in ~2 s), where R05 vanished for
 hours on Nov 13-14: that points at R05 itself. On 2026-12-05 it became the RF log's; on 2026-12-08 the switch came
-out of its path and R05 became an HF SSTV receiver (MLA-30 + Ham It Up). The pirate watch is disabled.
+out of its path and R05 became an HF SSTV receiver (MLA-30 + Ham It Up). On 2026-12-10 the pirate watch moved to OBS-R02 and the handover was removed.

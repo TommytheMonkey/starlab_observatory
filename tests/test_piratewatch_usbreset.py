@@ -48,7 +48,7 @@ class Usb:
 @pytest.fixture
 def rig(tmp_path: pathlib.Path) -> Any:
     def make(usb: Usb, now: dt.datetime = dt.datetime(2026, 11, 13, 15, 0, tzinfo=UTC), **kw: Any) -> Any:
-        s = Settings(data_dir=str(tmp_path / "d"), tool_prefix=str(tmp_path), usb_reenumerate_s=0.2, **kw)
+        s = Settings(receiver="OBS-R05", data_dir=str(tmp_path / "d"), tool_prefix=str(tmp_path), usb_reenumerate_s=0.2, **kw)
         fb = FakeBroker()
         keeper = LeaseKeeper(fb, s.receiver, s.lease_owner, 2, 120, renew_every_s=3600)  # type: ignore[arg-type]
         alerts: list[tuple[str, dict]] = []

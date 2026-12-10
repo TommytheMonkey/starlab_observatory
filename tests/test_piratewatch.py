@@ -219,11 +219,32 @@ def test_store_history_and_heatmap(tmp_path: pathlib.Path) -> None:
 
 def test_settings_reject_unknown_keys(tmp_path: pathlib.Path) -> None:
     p = tmp_path / "pw.toml"
-    p.write_text("[piratewatch]\nantenna_port = 3\n")
+    p.write_text("[piratewatch]\nreceiver = 'OBS-R05'\nantenna_port = 3\n")
     assert load(p).antenna_port == 3
-    p.write_text("[piratewatch]\nantena_port = 3\n")
+    p.write_text("[piratewatch]\nreceiver = 'OBS-R05'\nantena_port = 3\n")
     with pytest.raises(ValueError, match="antena_port"):
         load(p)
+
+
+def test_the_receiver_comes_from_the_config_only(tmp_path: pathlib.Path) -> None:
+    assert Settings().receiver == ""                             # no receiver in the code
+    p = tmp_path / "pw.toml"
+    for body in ("[piratewatch]\n", '[piratewatch]\nreceiver = ""\n', '[piratewatch]\nreceiver = "  "\n', ""):
+        p.write_text(body)
+        with pytest.raises(ValueError, match="receiver is required"):
+            load(p)
+    p.write_text('[piratewatch]\nreceiver = "OBS-R02"\n')
+    assert load(p).receiver == "OBS-R02"
+    with pytest.raises(ValueError, match="no receiver set"):
+        Watch(Settings(data_dir=str(tmp_path / "d")), keeper=LeaseKeeper(FakeBroker(), "", "pirate-watch", None, 120, 3600))  # type: ignore[arg-type]
+    assert not (tmp_path / "d").exists()                         # refused before touching anything
+
+
+def test_no_receiver_is_named_in_the_watch_code() -> None:
+    src = pathlib.Path(__file__).resolve().parents[1] / "src" / "aobs" / "piratewatch"
+    for f in ("config.py", "daemon.py", "lease.py", "cli.py", "control.py", "__init__.py"):
+        code = (src / f).read_text()
+        assert '"OBS-R' not in code, f                           # quoted serials: only piratewatch.toml names one
 
 
 def test_read_token(tmp_path: pathlib.Path) -> None:
@@ -347,7 +368,7 @@ def test_watch_end_to_end(tmp_path: pathlib.Path) -> None:
     _mock(tools / "rtl_power", MOCK_POWER.format(py=sys.executable, state=str(tmp_path / "power-runs")))
     _mock(tools / "rtl_fm", MOCK_FM.format(py=sys.executable, argv_log=str(tmp_path / "fm-argv")))
     (tmp_path / "fake_whisper.py").write_text(FAKE_WHISPER)
-    s = Settings(data_dir=str(tmp_path / "data"), learn_sweeps=20, silence_s=1.0, tool_prefix=str(tools))
+    s = Settings(receiver="OBS-R05", data_dir=str(tmp_path / "data"), learn_sweeps=20, silence_s=1.0, tool_prefix=str(tools))
     fb = FakeBroker()
     keeper = LeaseKeeper(fb, s.receiver, s.lease_owner, None, 120, renew_every_s=3600)  # type: ignore[arg-type]
     bias_offs: list[str] = []
@@ -398,7 +419,7 @@ def test_watch_end_to_end(tmp_path: pathlib.Path) -> None:
 
 
 def test_watch_waits_while_another_process_holds_the_dongle(tmp_path: pathlib.Path) -> None:
-    s = Settings(data_dir=str(tmp_path / "d"), tool_prefix=str(tmp_path))
+    s = Settings(receiver="OBS-R05", data_dir=str(tmp_path / "d"), tool_prefix=str(tmp_path))
     fb = FakeBroker()
     keeper = LeaseKeeper(fb, s.receiver, s.lease_owner, None, 120, renew_every_s=3600)  # type: ignore[arg-type]
     watch = Watch(s, keeper=keeper, device_index=lambda _s: 0, holders=lambda _s: ["sdrpp[123]"],
@@ -448,7 +469,7 @@ def test_eeprom_bias_flag_is_read(tmp_path: pathlib.Path, flag: str, expected: b
 
 
 def test_watch_refuses_to_run_while_the_eeprom_forces_the_bias_tee(tmp_path: pathlib.Path) -> None:
-    s = Settings(data_dir=str(tmp_path / "d"), tool_prefix=str(tmp_path))      # no rtl_power mock: must not get that far
+    s = Settings(receiver="OBS-R05", data_dir=str(tmp_path / "d"), tool_prefix=str(tmp_path))      # no rtl_power mock: must not get that far
     fb = FakeBroker()
     keeper = LeaseKeeper(fb, s.receiver, s.lease_owner, None, 120, renew_every_s=3600)  # type: ignore[arg-type]
     offs: list[str] = []
@@ -466,9 +487,9 @@ def test_antenna_port_direct_or_a_switch_port(tmp_path: pathlib.Path) -> None:
     assert Settings(antenna_port=None).lease_port is None
     assert Settings(antenna_port=3).lease_port == 3
     p = tmp_path / "pw.toml"
-    p.write_text('[piratewatch]\nantenna_port = "direct"\n')
+    p.write_text('[piratewatch]\nreceiver = "OBS-R05"\nantenna_port = "direct"\n')
     assert load(p).lease_port is None
-    p.write_text('[piratewatch]\nantenna_port = "discone"\n')
+    p.write_text('[piratewatch]\nreceiver = "OBS-R05"\nantenna_port = "discone"\n')
     with pytest.raises(ValueError, match="direct"):
         load(p)
 
@@ -478,7 +499,7 @@ def test_control_endpoint_releases_and_resumes(tmp_path: pathlib.Path) -> None:
     import urllib.request
     from aobs.piratewatch.control import ControlServer
 
-    s = Settings(data_dir=str(tmp_path / "d"))
+    s = Settings(receiver="OBS-R05", data_dir=str(tmp_path / "d"))
     s.root.mkdir(parents=True)
     (s.path("status.json")).write_text(json.dumps({"state": "released", "at": "2026-11-11T20:00:00Z"}))
     srv = ControlServer(s, "sekrit", host="127.0.0.1", port=0)
@@ -530,7 +551,7 @@ def test_a_hung_rtl_fm_ends_the_clip_and_frees_the_receiver(tmp_path: pathlib.Pa
     tools.mkdir()
     _mock(tools / "rtl_power", MOCK_POWER.format(py=sys.executable, state=str(tmp_path / "power-runs")))
     _mock(tools / "rtl_fm", MOCK_FM_HANG.format(py=sys.executable))
-    s = Settings(data_dir=str(tmp_path / "data"), learn_sweeps=20, silence_s=30.0, stall_s=1.5, tool_prefix=str(tools))
+    s = Settings(receiver="OBS-R05", data_dir=str(tmp_path / "data"), learn_sweeps=20, silence_s=30.0, stall_s=1.5, tool_prefix=str(tools))
     fb = FakeBroker()
     keeper = LeaseKeeper(fb, s.receiver, s.lease_owner, None, 120, renew_every_s=3600)  # type: ignore[arg-type]
     watch = Watch(s, keeper=keeper, device_index=lambda _s: 0, holders=lambda _s: [], bias_forced=lambda _i: False,
@@ -577,7 +598,7 @@ def test_rtl_power_replaying_one_sweep_is_no_data_and_not_learned(tmp_path: path
     tools = tmp_path / "tools"
     tools.mkdir()
     _mock(tools / "rtl_power", MOCK_POWER_FROZEN.format(py=sys.executable))
-    s = Settings(data_dir=str(tmp_path / "data"), learn_sweeps=100, tool_prefix=str(tools))
+    s = Settings(receiver="OBS-R05", data_dir=str(tmp_path / "data"), learn_sweeps=100, tool_prefix=str(tools))
     fb = FakeBroker()
     keeper = LeaseKeeper(fb, s.receiver, s.lease_owner, None, 120, renew_every_s=3600)  # type: ignore[arg-type]
     watch = Watch(s, keeper=keeper, device_index=lambda _s: 0, holders=lambda _s: [], bias_forced=lambda _i: False,
@@ -592,12 +613,12 @@ def test_control_host_defaults_to_this_computers_tailscale_address(tmp_path, mon
     """No address is written into the code: an empty control_host is the Tailscale IPv4, else 127.0.0.1 only."""
     from aobs.piratewatch import config as pwconfig
     cfg = tmp_path / "piratewatch.toml"
-    cfg.write_text("[piratewatch]\n")
+    cfg.write_text("[piratewatch]\nreceiver = 'OBS-R05'\n")
     monkeypatch.setattr(pwconfig, "tailscale_ipv4", lambda: "100.101.102.103")
     assert load(cfg).control_host == "100.101.102.103"
     monkeypatch.setattr(pwconfig, "tailscale_ipv4", lambda: None)            # Tailscale not installed or down
     assert load(cfg).control_host == "127.0.0.1"
-    cfg.write_text('[piratewatch]\ncontrol_host = "10.9.8.7"\n')             # an explicit address is used as given
+    cfg.write_text('[piratewatch]\nreceiver = "OBS-R05"\ncontrol_host = "10.9.8.7"\n')             # an explicit address is used as given
     assert load(cfg).control_host == "10.9.8.7"
 
 

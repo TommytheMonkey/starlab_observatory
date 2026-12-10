@@ -1,7 +1,7 @@
-"""The satcom pirate watch job: sweep 243-270 MHz on OBS-R05, record voice-width bursts, transcribe them.
+"""The satcom pirate watch job: sweep 243-270 MHz on its receiver (piratewatch.toml), record voice-width bursts, transcribe them.
 
 Loop:
-  1. Hold R05 through the broker (LeaseKeeper). Without a lease nothing touches the dongle.
+  1. Hold the receiver through the broker (LeaseKeeper). Without a lease nothing touches the dongle.
   2. Run rtl_power continuously; every sweep goes to the history and the baseline.
   3. A candidate (15-25 kHz wide, >8 dB over the floor, not a learned steady carrier) stops the
      sweep; rtl_fm records NFM on that channel until 10 s without a carrier, then sweeping resumes.
@@ -14,7 +14,7 @@ serial is back. A power cycle is put off while a scheduled recording is due with
 usb_resets_per_hour (both methods count) it stops (control.json usb_halted) and sends an alert through the broker's notification feed;
 `resume` lifts it.
 
-`release` (control.json) stops the radio and hands the lease back so SDR++ server can use R05;
+`release` (control.json) stops the radio and hands the lease back so SDR++ server can use the receiver;
 `resume` takes it back once no other process holds the dongle. Losing the lease (a scheduled
 recording) stops the radio at once and retries later.
 """
@@ -103,6 +103,8 @@ class Watch:
                  usb_port: UsbPort | None = None, usb_reset: UsbReset | None = None, hub: HubPorts | None = None,
                  alert: Callable[[str, dict[str, Any]], None] | None = None,
                  clock: Callable[[], dt.datetime] = lambda: dt.datetime.now(UTC)):
+        if not s.receiver:
+            raise ValueError("no receiver set: [piratewatch] receiver in piratewatch.toml")
         self.s = s
         self.clock = clock
         s.root.mkdir(parents=True, exist_ok=True)

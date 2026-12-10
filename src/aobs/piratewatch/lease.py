@@ -1,4 +1,4 @@
-"""Holds OBS-R05 through the Starlab broker's ad-hoc lease (POST /v1/lease), so the watch never
+"""Holds the watch's receiver through the Starlab broker's ad-hoc lease (POST /v1/lease), so the watch never
 fights scheduled recordings, the Starlab Brain, or anything else that asks the broker.
 
 The broker caps an ad-hoc lease to end 30 s before the next scheduled job on the receiver,

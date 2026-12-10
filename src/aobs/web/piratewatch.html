@@ -163,9 +163,7 @@ details[open] > summary::after { transform: rotate(90deg); }
   <span class="spacer"></span>
   <span class="muted small" id="updated"></span>
 </header>
-<div class="panel" id="r09share" style="margin:12px 16px 0"><h2 style="margin-top:0">OBS-R09: RF log / pirate watch</h2><div id="r09owner"></div></div>
 <div id="app"></div>
-<script src="/ui/rflog.js"></script>
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
@@ -587,7 +585,6 @@ setInterval(() => { if (!document.hidden) loadHeat(); }, 60000);
 setInterval(() => { if (!document.hidden) loadIgnored(); }, 120000);
 setInterval(() => { if (S.status) renderStatus(); }, 30000);   // uptime and "ago" tick between changes
 </script>
-<script>if (window.StarlabRflog) StarlabRflog.mount(document.getElementById("r09owner"));</script>
 <script src="/ui/shell.js"></script>
 <script>
 // Sidebar + tabs (layout only): /watches/piratewatch/<tab>; each tab shows its part of this page.

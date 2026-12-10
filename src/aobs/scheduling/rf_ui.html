@@ -361,6 +361,7 @@ body.sl-parts .lanes { display: none; } body.sl-parts .layout { grid-template-co
 <script src="/ui/integrations.js"></script>
 <script src="/ui/rflog.js"></script>
 <script src="/ui/sonde-card.js"></script>
+<script src="/ui/piratewatch-card.js"></script>
 <script src="/ui/shell.js"></script>
 <script src="/ui/logs.js"></script>
 <script src="/ui/stations.js"></script>
@@ -2730,7 +2731,7 @@ const Lab = (() => {
     if (r.in_service) return `<div class="banner warn" style="margin:8px 0 0">Recording since before the inventory existed (from observatory.toml), but not yet verified by a Starlab hardware test.</div>`;
     return `<div class="banner warn" style="margin:8px 0 0">Not verified yet. Only tests can use it until one captures real IQ samples from it.</div>`;
   }
-  const RFLOG_RX = "OBS-R09";                // the receiver the RF log and the pirate watch hand over (/ui/rflog.js)
+  const RFLOG_RX = "OBS-R09";                // the RF log's receiver: its on / off, antenna and gain (/ui/rflog.js)
   const SONDE_RX = "OBS-R07";                // Sonde Watch borrows it between ISS passes (/ui/sonde-card.js: the IQ check)
   function rxCard(r) {
     const p = r.presence || {}, u = r.usage;
@@ -2745,7 +2746,8 @@ const Lab = (() => {
         ${r.remote ? `<dt>Host</dt><dd>${esc(r.host)}</dd>` : `<dt>Tests</dt><dd>${esc(r.test_kinds.map((k) => TYPE_LABEL[k] || k).join(", "))}</dd>`}</dl>
       ${r.identification ? identText(r.identification) : ""}
       ${r.remote ? `<div class="banner" style="margin:8px 0 0;background:var(--unk-bg)">${esc(r.remote_note)}.</div>` : readinessLine(r)}
-      ${r.serial === RFLOG_RX || r.id === RFLOG_RX ? `<div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--line, #ddd)"><b>Shared: RF log / pirate watch</b><div data-rflog-slot></div></div>` : ""}
+      ${r.serial === RFLOG_RX || r.id === RFLOG_RX ? `<div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--line, #ddd)"><b>RF log</b><div data-rflog-slot></div></div>` : ""}
+      ${r.remote ? "" : `<div data-pw-slot="${esc(r.serial || r.id)}" hidden></div>`}
       ${r.serial === SONDE_RX || r.id === SONDE_RX ? `<div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--line, #ddd)"><b>Sonde Watch · IQ check 400-406 MHz</b><div data-sonde-slot></div></div>` : ""}
       ${r.editable ? `<div class="row2" style="margin-top:10px"><div class="field"><label>Name</label><input data-invf="name" value="${esc(r.name)}" maxlength="120"></div><div class="field"><label>Notes</label><input data-invf="notes" value="${esc(r.notes)}" maxlength="2000"></div></div>` : ""}
       <div class="addrow" style="margin-top:8px">
@@ -2837,6 +2839,7 @@ const Lab = (() => {
       ${docs.map((r) => `<div class="card rxcard"><div class="rxh"><b>${esc(r.label || r.id)}</b><span class="tag">documentation only</span></div><div class="muted" style="font-size:12.5px">${esc([r.id, r.hardware, r.serial && "serial " + r.serial, r.host].filter(Boolean).join(" · "))}</div></div>`).join("") || `<p class="muted">None.</p>`}`;
     if (window.StarlabRflog) body().querySelectorAll("[data-rflog-slot]").forEach((el) => StarlabRflog.mount(el));
     if (window.StarlabSonde) body().querySelectorAll("[data-sonde-slot]").forEach((el) => StarlabSonde.mount(el));
+    if (window.StarlabPirateCard) body().querySelectorAll("[data-pw-slot]").forEach((el) => StarlabPirateCard.mount(el));   // the watch's receiver only
   }
   // ---- recordings on a receiver that is being removed (or already was): move each one, or cancel it
   // L.ra = {mode: "remove" | "disable" | "stranded", rid, revision, groups: [plan, ...]}
@@ -5035,7 +5038,7 @@ async function pirateWatchButton() {
     $("b-pw").hidden = !st;
     $("b-pw-live").hidden = !(st && st.state === "recording");
     if (st && st.state === "recording") $("b-pw").title = `Recording ${(st.recording_hz / 1e6).toFixed(4)} MHz now`;
-    else $("b-pw").title = "Satcom pirate watch on OBS-R05";
+    else $("b-pw").title = `Satcom pirate watch on ${st ? st.receiver : "?"}`;
   } catch (e) { /* not on this station, or not reachable: no button */ }
 }
 pirateWatchButton();

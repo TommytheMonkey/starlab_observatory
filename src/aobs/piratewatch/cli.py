@@ -139,7 +139,7 @@ def cmd_transcribe(s: config.Settings, a: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="python -m aobs.piratewatch", description="Satcom pirate watch on OBS-R05")
+    ap = argparse.ArgumentParser(prog="python -m aobs.piratewatch", description="Satcom pirate watch (receiver: piratewatch.toml)")
     ap.add_argument("--config", type=pathlib.Path, help=f"settings file (default {config.DEFAULT_CONFIG})")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("run", help="run the watch (foreground; the systemd unit runs this)")

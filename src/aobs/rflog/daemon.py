@@ -1,18 +1,17 @@
 """RF log watch: holds a receiver (OBS-R09) through the broker's ad-hoc lease, runs rtl_433 on it, and serves the
 output lines to BlueWatch on 127.0.0.1 (BlueWatch's BLUEWATCH_RTL433_FEED). BlueWatch never touches the radio.
 
-Who has the receiver is one setting, `owner` in <data_dir>/control.json:
-  "rflog"        this watch leases it and runs rtl_433 (the pirate watch is released until resumed)
-  "piratewatch"  the pirate watch has it; this watch holds nothing
-  "none"         neither (both off)
-set_owner() makes the handover in the safe order: the side giving the receiver up lets go first (lease released,
-radio stopped), then the other side starts. It survives restarts: both control files are on disk.
+On or off is one setting, `owner` in <data_dir>/control.json (it survives restarts):
+  "rflog"        this watch leases the receiver and runs rtl_433
+  "none"         off: this watch holds nothing
+The receiver is the RF log's alone: nothing hands it over to another watch (the pirate watch has its own receiver
+since 2026-12-10). An old "piratewatch" owner from the former R09 handover reads as "none".
 
 lend() lends the receiver for a while without changing the owner: the Aircraft Tracker (aobs.adsb) borrows R09 that
 way while its page is open and renews the lend every 30 s. The RF log lets go at once and takes the receiver back by
 itself when the lend runs out, so a borrower that dies can never keep it off the air for longer than one lend.
 
-Scheduled recordings always win, the same way as for the pirate watch: the broker caps the lease to end 30 s before
+Scheduled recordings always win: the broker caps the lease to end 30 s before
 the next booked job on the receiver and a starting job ends the lease; the keeper notices (lost) and the watch stops
 rtl_433 at once, then asks again after retry_lease_s. It never pre-empts anything: a refused lease is just a wait.
 """
@@ -29,8 +28,6 @@ import socketserver
 import subprocess
 import threading
 import time
-import urllib.error
-import urllib.request
 from typing import Any, Callable
 
 from ..piratewatch.lease import BrokerClient, LeaseError, LeaseKeeper, read_token
@@ -38,7 +35,7 @@ from .config import Settings, parse_gain
 
 LOG = logging.getLogger("aobs.rflog")
 UTC = dt.timezone.utc
-OWNERS = ("rflog", "piratewatch", "none")
+OWNERS = ("rflog", "none")
 BORROWERS = {"adsb": "the Aircraft Tracker"}     # who may borrow the receiver with lend(), and how the page names them
 MAX_LEND_S = 900
 ANTENNAS = {1: "M2 Eggbeater (135-150 MHz)", 2: "discone"}
@@ -179,44 +176,6 @@ class Feed:
         self.server.server_close()
 
 
-# ------------------------------------------------------------ the pirate watch, over its own control API
-class Pirate:
-    def __init__(self, url: str, token: str, timeout: float = 30.0):
-        self.url, self.token, self.timeout = url.rstrip("/"), token, timeout
-
-    def call(self, method: str, path: str, body: dict | None = None) -> dict[str, Any]:
-        req = urllib.request.Request(self.url + path, method=method,
-                                     data=json.dumps(body).encode() if body is not None else None,
-                                     headers={"Authorization": f"Bearer {self.token}",
-                                              "Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=self.timeout) as r:
-            return json.loads(r.read() or b"{}")
-
-    def status(self) -> dict[str, Any] | None:
-        try:
-            return self.call("GET", "/v1/piratewatch")
-        except (urllib.error.URLError, OSError, ValueError):
-            return None
-
-    def release(self) -> dict[str, Any]:
-        return self.call("POST", "/v1/piratewatch/release", {"minutes": 0})       # 0 = until resumed
-
-    def resume(self) -> dict[str, Any]:
-        return self.call("POST", "/v1/piratewatch/resume", {})
-
-
-def pirate_summary(snap: dict[str, Any] | None) -> dict[str, Any]:
-    if snap is None:
-        return {"reachable": False}
-    st = snap.get("status") if isinstance(snap.get("status"), dict) else snap
-    ctl = snap.get("control") if isinstance(snap.get("control"), dict) else {}
-    released = bool(st.get("released") or ctl.get("released"))
-    return {"reachable": True, "state": st.get("state"), "receiver": st.get("receiver"),
-            "lease_held": st.get("lease_held"), "released": released,
-            # a timed release would hand the receiver back by itself: only "until resumed" counts as off
-            "released_for_good": released and not (st.get("released_until") or ctl.get("until"))}
-
-
 # ------------------------------------------------------------ the watch
 class Watch:
     def __init__(self, s: Settings, keeper: LeaseKeeper, feed: Feed | None = None,
@@ -326,8 +285,7 @@ class Watch:
         if ctl["owner"] != "rflog":
             if self.running() or self.keeper.token:
                 self.let_go("off", "")
-            who = {"piratewatch": "the pirate watch has", "none": "nobody is using"}[ctl["owner"]]
-            self.set_state("off", f"{who} {self.s.receiver}")
+            self.set_state("off", f"RF log turned off; nobody is using {self.s.receiver}")
             return
         if lent_now(ctl, self.clock()):
             if self.running() or self.keeper.token:
@@ -417,37 +375,21 @@ class Watch:
         self.set_state("stopped")
 
 
-# ------------------------------------------------------------ handover
-def set_owner(s: Settings, watch_status: Callable[[], dict[str, Any]], pirate: Pirate, owner: str,
+# ------------------------------------------------------------ on / off
+def set_owner(s: Settings, watch_status: Callable[[], dict[str, Any]], owner: str,
               wait_s: float = 20.0, poll: Callable[[float], None] = time.sleep) -> dict[str, Any]:
-    """Make `owner` the one using the receiver. The side giving it up stops first; the other starts after."""
+    """Turn the RF log on ("rflog") or off ("none"). Off waits until the watch has let go of the receiver."""
     if owner not in OWNERS:
         raise ValueError(f"owner must be one of {', '.join(OWNERS)}")
     before = read_control(s)["owner"]
-    snap = pirate.status()
-    pirate_here = snap is not None and pirate_summary(snap).get("receiver") in (None, s.piratewatch_receiver)
-    notes: list[str] = []
-    if owner in ("rflog", "none") and pirate_here and not pirate_summary(snap).get("released_for_good"):
-        r = pirate.release()
-        if not r.get("confirmed"):
-            raise RuntimeError("the pirate watch has not confirmed the release yet; nothing changed, try again")
-        notes.append("pirate watch released until resumed")
-    elif snap is None and owner == "rflog":
-        notes.append("pirate watch not reachable (not running?): nothing to release")
     write_control(s, owner=owner, owner_set_at=iso(dt.datetime.now(UTC)), owner_before=before)
-    if owner != "rflog":
+    if owner == "none":
         deadline = time.monotonic() + wait_s
         while watch_status().get("lease_held") and time.monotonic() < deadline:
             poll(0.5)
         if watch_status().get("lease_held"):
-            raise RuntimeError(f"the RF log has not let go of {s.receiver} yet; the pirate watch was not resumed")
-    if owner == "piratewatch":
-        if snap is None:
-            raise RuntimeError("the pirate watch is not reachable (is starlab-pirate-watch running?); "
-                               "the RF log is off")
-        pirate.resume()
-        notes.append("pirate watch resumed")
-    return {"owner": owner, "before": before, "notes": notes}
+            raise RuntimeError(f"the RF log has not let go of {s.receiver} yet; it will shortly")
+    return {"owner": owner, "before": before, "notes": []}
 
 
 def lend(s: Settings, watch_status: Callable[[], dict[str, Any]], to: str, seconds: float, wait_s: float = 20.0,
@@ -504,8 +446,7 @@ def main(s: Settings) -> int:
     feed = Feed(s)
     feed.start()
     watch = Watch(s, keeper, feed)
-    pirate = Pirate(s.piratewatch_url, token)
-    control = ControlServer(s, token, watch, pirate)
+    control = ControlServer(s, token, watch)
     control.start()
 
     def stop(*_: Any) -> None:

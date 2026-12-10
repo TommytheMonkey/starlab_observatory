@@ -296,7 +296,7 @@ def test_the_status_counts_both_methods(make: Any) -> None:
 
 
 def test_default_hub_ports_never_run_uhubctl_in_tests(tmp_path: pathlib.Path) -> None:
-    s = Settings(data_dir=str(tmp_path / "d"))
+    s = Settings(receiver="OBS-R05", data_dir=str(tmp_path / "d"))
     hub = HubPorts(s, sysfs=make_sysfs(tmp_path / "sys"))
     ok, why = hub.switchable(hub.locate("OBS-R05"))
     assert not ok and "not running uhubctl" in why

@@ -1,6 +1,8 @@
 """RF log watch (aobs.rflog): rtl_433 on OBS-R09 under a broker lease, decodes fed to BlueWatch on loopback,
-the R09 handover with the pirate watch, and yielding to scheduled recordings."""
+on / off (no handover with any other watch since 2026-12-10), and yielding to scheduled recordings."""
 from __future__ import annotations
+
+import dataclasses
 
 import datetime as dt
 import io
@@ -59,28 +61,6 @@ class FakeProc:
 
     def kill(self):
         self.returncode = -9
-
-
-class FakePirate:
-    def __init__(self, state="sweeping", released=False, until=None, confirm=True, reachable=True):
-        self.snap = {"receiver": "OBS-R09", "state": state, "lease_held": not released, "released": released,
-                     "released_until": until}
-        self.confirm, self.reachable = confirm, reachable
-        self.log: list[str] = []
-
-    def status(self):
-        return dict(self.snap) if self.reachable else None
-
-    def release(self):
-        self.log.append("release")
-        if self.confirm:
-            self.snap.update(state="released", released=True, released_until=None, lease_held=False)
-        return {**self.snap, "confirmed": self.confirm}
-
-    def resume(self):
-        self.log.append("resume")
-        self.snap.update(state="sweeping", released=False, released_until=None)
-        return self.snap
 
 
 @pytest.fixture
@@ -144,7 +124,7 @@ def test_direct_antenna_leases_no_switch_port(tmp_path):
     assert st["antenna"] == "discone (via the LaNA)" and "discone (via the LaNA)" in w.detail
     w.step()                                                  # nothing tries to select a port while running
     assert not any("/port" in c[1] for c in broker.calls)
-    srv = control.ControlServer(s, TOKEN, w, FakePirate(), port=0)
+    srv = control.ControlServer(s, TOKEN, w, port=0)
     srv.start()
     try:
         code, out = _call(srv.port, "POST", "/v1/rflog/antenna", {"port": 2})
@@ -200,14 +180,26 @@ def test_rtl433_exiting_at_start_releases(s):
     assert w.state == "error" and "on USB" in w.detail and w.keeper.token is None
 
 
-def test_handing_r09_to_the_pirate_watch_stops_the_radio_first(s):
+def test_turning_the_rf_log_off_stops_the_radio_and_gives_r09_back(s):
     daemon.write_control(s, owner="rflog")
     w, broker, events = make(s)
     w.step()
     proc = w.proc
-    daemon.write_control(s, owner="piratewatch")
+    daemon.write_control(s, owner="none")
     w.step()
-    assert proc.terminated and w.keeper.token is None and w.state == "off" and "pirate watch has" in w.detail
+    assert proc.terminated and w.keeper.token is None and w.state == "off" and "turned off" in w.detail
+    assert ("DELETE", "/v1/lease/L1") in [c[:2] for c in broker.calls]
+
+
+def test_an_old_piratewatch_owner_reads_as_off(s):
+    # the R09 handover is gone: control.json from before 2026-12-10 may still say "piratewatch"
+    daemon.write_control(s, owner="rflog")
+    path = s.path("control.json")
+    path.write_text(path.read_text().replace('"rflog"', '"piratewatch"'))
+    assert daemon.read_control(s)["owner"] == "none"
+    w, broker, events = make(s)
+    w.step()
+    assert w.state == "off" and broker.calls == [] and events == []
 
 
 def test_antenna_change_while_running_goes_through_the_lease(s):
@@ -247,51 +239,29 @@ def test_bad_gain_in_control_file_falls_back_to_the_config(s):
     assert daemon.read_control(s)["gain"] == "auto"
 
 
-# ------------------------------------------------------------ handover
-def test_set_owner_rflog_releases_the_pirate_watch_until_resumed_first(s):
-    p = FakePirate()
-    out = daemon.set_owner(s, lambda: {"lease_held": False}, p, "rflog")
-    assert p.log == ["release"] and daemon.read_control(s)["owner"] == "rflog"
-    assert out["before"] == "none" and "released until resumed" in out["notes"][0]
+# ------------------------------------------------------------ on / off
+def test_set_owner_is_only_on_or_off_and_never_calls_another_watch(s, monkeypatch):
+    import urllib.request
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: pytest.fail("set_owner called out over HTTP"))
+    out = daemon.set_owner(s, lambda: {"lease_held": False}, "rflog")
+    assert daemon.read_control(s)["owner"] == "rflog" and out == {"owner": "rflog", "before": "none", "notes": []}
+    with pytest.raises(ValueError, match="rflog, none"):
+        daemon.set_owner(s, lambda: {"lease_held": False}, "piratewatch")
+    assert daemon.read_control(s)["owner"] == "rflog"
 
 
-def test_set_owner_rflog_changes_nothing_if_the_pirate_watch_does_not_confirm(s):
-    p = FakePirate(confirm=False)
-    with pytest.raises(RuntimeError, match="not confirmed"):
-        daemon.set_owner(s, lambda: {"lease_held": False}, p, "rflog")
-    assert daemon.read_control(s)["owner"] == "none"
-
-
-def test_a_timed_pirate_release_is_made_permanent(s):
-    p = FakePirate(state="released", released=True, until="2026-12-05T01:00:00Z")
-    daemon.set_owner(s, lambda: {"lease_held": False}, p, "rflog")
-    assert p.log == ["release"]
-    p2 = FakePirate(state="released", released=True, until=None)
-    daemon.set_owner(s, lambda: {"lease_held": False}, p2, "rflog")
-    assert p2.log == []
-
-
-def test_set_owner_piratewatch_waits_for_the_rf_log_to_let_go_then_resumes(s):
+def test_off_waits_for_the_rf_log_to_let_go(s):
     daemon.write_control(s, owner="rflog")
-    p = FakePirate(state="released", released=True)
     held = iter([True, True, False, False])
-    daemon.set_owner(s, lambda: {"lease_held": next(held)}, p, "piratewatch", poll=lambda x: None)
-    assert p.log == ["resume"] and daemon.read_control(s)["owner"] == "piratewatch"
-
-
-def test_pirate_is_not_resumed_while_the_rf_log_still_holds_r09(s):
+    daemon.set_owner(s, lambda: {"lease_held": next(held)}, "none", poll=lambda x: None)
+    assert daemon.read_control(s)["owner"] == "none"
     daemon.write_control(s, owner="rflog")
-    p = FakePirate(state="released", released=True)
     with pytest.raises(RuntimeError, match="not let go"):
-        daemon.set_owner(s, lambda: {"lease_held": True}, p, "piratewatch", wait_s=0.01, poll=lambda x: None)
-    assert p.log == []
+        daemon.set_owner(s, lambda: {"lease_held": True}, "none", wait_s=0.01, poll=lambda x: None)
 
 
-def test_pirate_on_another_receiver_is_left_alone(s):
-    p = FakePirate()
-    p.snap["receiver"] = "OBS-R05"
-    daemon.set_owner(s, lambda: {"lease_held": False}, p, "rflog")
-    assert p.log == []
+def test_settings_have_no_pirate_watch_link(tmp_path):
+    assert not any("pirate" in f.name for f in dataclasses.fields(config.Settings))
 
 
 # ------------------------------------------------------------ feed and control API
@@ -330,16 +300,15 @@ def _call(port, method, path, body=None, token=TOKEN):
 
 def test_control_api(s):
     w, broker, events = make(s)
-    p = FakePirate()
-    srv = control.ControlServer(s, TOKEN, w, p, port=0)
+    srv = control.ControlServer(s, TOKEN, w, port=0)
     srv.start()
     try:
         assert srv.httpd.server_address[0] == "127.0.0.1"
         assert _call(srv.port, "GET", "/v1/rflog", token="wrong")[0] == 401
         code, snap = _call(srv.port, "GET", "/v1/rflog")
-        assert code == 200 and snap["owner"] == "none" and snap["pirate"]["state"] == "sweeping"
+        assert code == 200 and snap["owner"] == "none" and "pirate" not in snap
         code, out = _call(srv.port, "POST", "/v1/rflog/owner", {"owner": "rflog"})
-        assert code == 200 and out["owner"] == "rflog" and p.log == ["release"] and "RF log's" in out["who_has"]
+        assert code == 200 and out["owner"] == "rflog" and "RF log's" in out["who_has"]
         code, out = _call(srv.port, "POST", "/v1/rflog/antenna", {"port": 1})
         assert code == 200 and "discone" in out["warning"] and out["status"]["antenna_port"] == 1
         assert _call(srv.port, "POST", "/v1/rflog/antenna", {"port": 3})[0] == 400
@@ -350,10 +319,10 @@ def test_control_api(s):
         assert _call(srv.port, "POST", "/v1/rflog/gain", {"gain": 0})[0] == 400      # rtl_433: -g 0 = auto
         assert _call(srv.port, "POST", "/v1/rflog/gain", {"gain": "max"})[0] == 400
         assert _call(srv.port, "POST", "/v1/rflog/owner", {"owner": "sdrpp"})[0] == 400
-        code, out = _call(srv.port, "POST", "/v1/rflog/owner", {"owner": "piratewatch"})
-        assert code == 200 and p.log == ["release", "resume"] and "pirate watch's" in out["who_has"]
-        assert _call(srv.port, "POST", "/v1/rflog/antenna", {"port": 2})[0] == 409
-        assert _call(srv.port, "POST", "/v1/rflog/gain", {"gain": "auto"})[0] == 409
+        assert _call(srv.port, "POST", "/v1/rflog/owner", {"owner": "piratewatch"})[0] == 400   # no handover any more
+        code, out = _call(srv.port, "POST", "/v1/rflog/owner", {"owner": "none"})
+        assert code == 200 and out["owner"] == "none" and "RF log off" in out["who_has"]
+        assert _call(srv.port, "POST", "/v1/rflog/gain", {"gain": "auto"})[0] == 200   # settable while off
     finally:
         srv.stop()
 
@@ -434,7 +403,7 @@ def test_lend_waits_for_the_rf_log_to_let_go(s):
 def test_lend_through_the_api(s):
     daemon.write_control(s, owner="rflog")
     w, broker, events = make(s)
-    srv = control.ControlServer(s, TOKEN, w, FakePirate(), port=0)
+    srv = control.ControlServer(s, TOKEN, w, port=0)
     srv.start()
     try:
         assert _call(srv.port, "POST", "/v1/rflog/lend", {"to": "adsb", "seconds": 60}, token="wrong")[0] == 401

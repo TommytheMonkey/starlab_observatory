@@ -52,8 +52,6 @@ class Settings:
     lease_ttl_s: int = 120
     renew_every_s: float = 5.0
     retry_lease_s: float = 60.0
-    piratewatch_url: str = "http://127.0.0.1:8752"
-    piratewatch_receiver: str = "OBS-R09"   # the handover only applies while the pirate watch uses this receiver
     rtl_433: str = "rtl_433"
 
     @property

@@ -2,13 +2,13 @@
 Description=Starlab RF log watch (rtl_433 on OBS-R09, discone, for BlueWatch's RF log, receive only)
 Documentation=file:///home/tommy/starlab-bluewatch/docs/rflog.md
 Wants=network-online.target
-After=network-online.target starlab.service starlab-pirate-watch.service
+After=network-online.target starlab.service
 RequiresMountsFor=/data/archive
 
 [Service]
 Type=simple
-# Runs as tommy, like the pirate watch: the broker token (~/.config/observatory/broker.env), the dongle (plugdev)
-# and the pirate watch's control endpoint for the R09 handover. It holds R09 only through the broker's lease, so
+# Runs as tommy, like the pirate watch: the broker token (~/.config/observatory/broker.env) and the dongle (plugdev).
+# R09 is the RF log's alone (no handover with any other watch). It holds R09 only through the broker's lease, so
 # scheduled recordings take it back whenever they need it. Code: the installed Starlab (/opt/starlab).
 User=tommy
 Group=tommy

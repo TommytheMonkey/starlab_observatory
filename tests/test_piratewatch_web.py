@@ -110,7 +110,7 @@ class _Worker(WhisperProcess):
 
 
 def test_non_speech_audio_is_kept_then_pruned(tmp_path: pathlib.Path) -> None:
-    s = Settings(data_dir=str(tmp_path))
+    s = Settings(receiver="OBS-R05", data_dir=str(tmp_path))
     st = Store(s.path("piratewatch.sqlite3"))
     clip = _clip(s, "n.wav")
     hid = st.add_hit(detected_at="2026-11-12T12:00:00.000Z", start_utc="2026-11-12T12:00:00.000Z",
@@ -132,7 +132,7 @@ def test_non_speech_audio_is_kept_then_pruned(tmp_path: pathlib.Path) -> None:
 
 # ------------------------------------------------------------ queries
 def test_reader_filters_pages_and_hides_paths(tmp_path: pathlib.Path) -> None:
-    s = Settings(data_dir=str(tmp_path))
+    s = Settings(receiver="OBS-R05", data_dir=str(tmp_path))
     ids = _populate(s)
     r = Reader(s.path("piratewatch.sqlite3"))
     assert [h["id"] for h in r.hits()["hits"]] == [ids["speech"]]
@@ -195,7 +195,7 @@ def _get(port: int, path: str, token: str = TOKEN, headers: dict[str, str] | Non
 
 @pytest.fixture
 def served(tmp_path: pathlib.Path) -> Any:
-    s = Settings(data_dir=str(tmp_path / "data"))
+    s = Settings(receiver="OBS-R05", data_dir=str(tmp_path / "data"))
     ids = _populate(s)
     s.path("status.json").write_text(json.dumps({"state": "recording", "detail": "260.2545 MHz", "at": "x",
                                                  "started_at": "2026-11-12T12:00:00.000Z", "recording_hz": 260_254_500,
@@ -259,10 +259,10 @@ def test_comb_mask_expands_across_the_band_and_validates(tmp_path: pathlib.Path)
         assert any(lo <= f <= hi for lo, hi in teeth)
     assert all(hi - lo == 20_000 for lo, hi in teeth)
     p = tmp_path / "pw.toml"
-    p.write_text("[piratewatch]\ncomb_masks = [[245254000, 750000, 10000]]\n")
+    p.write_text("[piratewatch]\nreceiver = 'OBS-R05'\ncomb_masks = [[245254000, 750000, 10000]]\n")
     assert load(p).static_ranges() == teeth
     for bad in ("[[245254000, 750000]]", "[[245254000, 15000, 10000]]", '[["x", 1, 2]]'):
-        p.write_text(f"[piratewatch]\ncomb_masks = {bad}\n")
+        p.write_text(f"[piratewatch]\nreceiver = 'OBS-R05'\ncomb_masks = {bad}\n")
         with pytest.raises(ValueError, match="comb_masks"):
             load(p)
 
@@ -287,7 +287,7 @@ def test_comb_teeth_are_never_detected_but_channels_between_them_are() -> None:
 
 def test_control_ignored_view_lists_the_comb(tmp_path: pathlib.Path) -> None:
     from aobs.piratewatch.control import ignored_view
-    s = Settings(data_dir=str(tmp_path), comb_masks=COMB)
+    s = Settings(receiver="OBS-R05", data_dir=str(tmp_path), comb_masks=COMB)
     ig = ignored_view(s)
     assert ig["combs"] == [{"tooth_hz": 245_254_000, "spacing_hz": 750_000, "half_width_hz": 10_000}]
     assert len(ig["configured"]) == 37 and ig["saved"] is False

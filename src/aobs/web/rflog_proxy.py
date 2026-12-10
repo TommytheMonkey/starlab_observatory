@@ -1,9 +1,8 @@
-"""The RF log watch (aobs.rflog) through Starlab's web UI: its status, the OBS-R09 handover between the RF log and
-the pirate watch, and the RF log's ANTSW-01 port. Same sign-in as the rest of Starlab (ui_auth: the session cookie
+"""The RF log watch (aobs.rflog) through Starlab's web UI: its status, on / off, its antenna port and gain. Same sign-in as the rest of Starlab (ui_auth: the session cookie
 plus X-AOBS-RF on writes); the watch's own endpoint (127.0.0.1:8757) takes the broker token, added here.
 
   GET  /v1/rflog
-  POST /v1/rflog/owner    {"owner": "rflog" | "piratewatch" | "none"}
+  POST /v1/rflog/owner    {"owner": "rflog" | "none"}         RF log on / off
   POST /v1/rflog/antenna  {"port": 1 | 2}
   POST /v1/rflog/gain     {"gain": "auto" | dB}
 
@@ -67,10 +66,10 @@ def register(app: FastAPI, ui_auth: Callable[..., str], api_token: str, url: Cal
     @app.post("/v1/rflog/owner")
     def rflog_owner(body: dict[str, Any], who: str = Depends(ui_auth)) -> Response:
         owner = body.get("owner")
-        if owner not in ("rflog", "piratewatch", "none"):
-            return JSONResponse({"error": "owner must be rflog, piratewatch or none"}, status_code=400)
-        LOG.info("OBS-R09 handover to %s by %s", owner, who)
-        return forward("POST", "owner", {"owner": owner}, timeout=60.0)       # waits for both watches to confirm
+        if owner not in ("rflog", "none"):
+            return JSONResponse({"error": "owner must be rflog or none"}, status_code=400)
+        LOG.info("RF log %s by %s", "on" if owner == "rflog" else "off", who)
+        return forward("POST", "owner", {"owner": owner}, timeout=60.0)       # off waits for the watch to let go
 
     @app.post("/v1/rflog/antenna")
     def rflog_antenna(body: dict[str, Any], who: str = Depends(ui_auth)) -> Response:

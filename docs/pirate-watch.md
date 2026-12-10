@@ -1,13 +1,20 @@
-# Satcom pirate watch (OBS-R05)
+# Satcom pirate watch
 
 Watches the UHF military satcom downlink band (243–270 MHz) for intermittent voice channels,
 records each burst as NFM audio, and transcribes it with Whisper on the local GPU.
 
-Code: `src/aobs/piratewatch/`. Run: `python -m aobs.piratewatch <command>` from the starlab-dev venv.
+Code: `src/aobs/piratewatch/`. Run: `python -m aobs.piratewatch <command>` from the installed Starlab venv
+(`/opt/starlab/venv`). The receiver is `receiver` in `~/.config/starlab/piratewatch.toml` (required, by serial).
+
+Receivers: OBS-R05 (discone) until 2026-11-15, OBS-R09 until 2026-12-05 (then the RF log's), **OBS-R02 since
+2026-12-10**: Trivec Avant AV2055-3 (RHCP UHF satcom, attic, south ~45°) > 230-297 MHz bandpass > OBS-R02, no LNA,
+bias tee off, 44.5 dB (signal path test t20261210184631842a8b: -26 dBFS, no clipping), data in
+`/data/archive/pirate-watch-r02`. On / off: R02's receiver card and the Pirate Watch page. The R05-era notes below
+are kept as measured.
 
 ## How it works
 
-1. **Receiver.** The watch borrows OBS-R05 through the Starlab broker's ad-hoc lease
+1. **Receiver.** The watch borrows its receiver through the Starlab broker's ad-hoc lease
    (`POST /v1/lease`, owner `pirate-watch`), the same way the SSTV watch does. Scheduled
    recordings still win: the broker caps the lease before a reservation, and a job that starts
    ends it. The watch renews every 5 s and stops its radio as soon as the lease ends or is
@@ -79,7 +86,7 @@ reset a receiver that is not there; that is left to whoever answers the alert. `
 
 ## Antenna and bias tee
 
-OBS-R05 is wired straight to the discone (owner, 2026-11-11), so `antenna_port = "direct"` (the default):
+OBS-R02 is wired straight to the Trivec (no antenna switch), so `antenna_port = "direct"` (the default):
 the lease never selects an ANTSW-01 port. There is no amplifier in that line, so the bias tee must stay off:
 
 - the rtl_power and rtl_fm commands never carry `-T`, and the radio layer refuses any command that does;

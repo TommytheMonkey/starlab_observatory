@@ -23,6 +23,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 LOG = logging.getLogger("aobs.piratewatch.web")
 PAGE = pathlib.Path(__file__).resolve().parent / "piratewatch.html"
+CARD = pathlib.Path(__file__).resolve().parent / "piratewatch-card.js"   # on / off on the watch receiver's card
 DEFAULT_URL = "http://127.0.0.1:8752"
 READ_PATHS = re.compile(r"hits|heatmap|ignored|clips/\d{1,12}")
 PASS_HEADERS = ("Content-Type", "Content-Range", "Accept-Ranges", "Cache-Control")
@@ -65,6 +66,10 @@ def register(app: FastAPI, ui_auth: Callable[..., str], api_token: str, url: Cal
     @app.get("/watches/piratewatch/{tab}", response_class=HTMLResponse)   # the sidebar's address for each tab
     def piratewatch_page(tab: str = "") -> HTMLResponse:         # read per request, like /rf, so page edits need no restart
         return HTMLResponse(PAGE.read_text(), headers=page_headers)
+
+    @app.get("/ui/piratewatch-card.js")
+    def pw_card() -> Response:                                    # read per request, like the page
+        return Response(CARD.read_text(), media_type="text/javascript", headers={"Cache-Control": "no-cache"})
 
     @app.get("/v1/piratewatch")
     def pw_status(who: str = Depends(ui_auth)) -> Response:

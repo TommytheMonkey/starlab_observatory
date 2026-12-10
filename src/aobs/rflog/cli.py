@@ -1,4 +1,4 @@
-"""python -m aobs.rflog run | status | owner rflog|piratewatch|none | antenna 1|2   (RFLOG_CONFIG for the settings)"""
+"""python -m aobs.rflog run | status | owner rflog|none | antenna 1|2   (RFLOG_CONFIG for the settings)"""
 from __future__ import annotations
 
 import argparse
@@ -31,7 +31,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("run")
     sub.add_parser("status")
     o = sub.add_parser("owner")
-    o.add_argument("owner", choices=["rflog", "piratewatch", "none"])
+    o.add_argument("owner", choices=["rflog", "none"])
     a = sub.add_parser("antenna")
     a.add_argument("port", type=int, choices=[1, 2])
     g = sub.add_parser("gain", help='"auto" or tuner gain in dB (0-49.6)')

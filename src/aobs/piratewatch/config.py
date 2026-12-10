@@ -14,8 +14,8 @@ DEFAULT_CONFIG = pathlib.Path(os.environ.get("PIRATEWATCH_CONFIG", "~/.config/st
 
 @dataclass
 class Settings:
-    receiver: str = "OBS-R05"
-    # "direct" (or unset): the receiver is wired straight to its antenna (OBS-R05 -> discone since 2026-11-11), so
+    receiver: str = ""                      # the serial to lease and open; required, from piratewatch.toml only
+    # "direct" (or unset): the receiver is wired straight to its antenna (no antenna switch), so
     # the lease never selects a switch port. An integer selects that ANTSW-01 port while watching.
     antenna_port: int | str | None = "direct"
     data_dir: str = "/data/archive/pirate-watch"
@@ -26,7 +26,7 @@ class Settings:
     bin_hz: int = 10_000                    # rtl_power rounds to a power-of-two FFT: 10 kHz asked = 5.07 kHz bins (measured)
     integration_s: int = 2                  # rtl_power -i (whole seconds); one full sweep per interval
     crop: float = 0.2                       # drop each hop's edges (tuner roll-off)
-    gain_db: float | None = 16.6            # fixed gain; None = tuner AGC (clips on R05)
+    gain_db: float | None = 16.6            # fixed gain; None = tuner AGC (clipped on R05). Set it per receiver
     ppm: int = 0
     history_days: float = 14.0
 
@@ -155,6 +155,9 @@ def load(path: pathlib.Path | None = None) -> Settings:
     s = Settings(**raw)
     if not s.control_host:  # Tailscale only, without writing this computer's address into the code
         s.control_host = tailscale_ipv4() or "127.0.0.1"
+    if not (isinstance(s.receiver, str) and s.receiver.strip()):
+        raise ValueError(f'{path}: [piratewatch] receiver is required: the serial of the receiver to use '
+                         '(receiver = "<serial>")')
     s.lease_port            # validates antenna_port
     s.static_ranges()       # validates comb_masks
     return s

@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from aobs.rflog import config, control, daemon
 from aobs.web import rflog_proxy
 from test_piratewatch_proxy import _call, _serve, ui_auth
-from test_rflog import FakePirate, make
+from test_rflog import make
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 TOKEN = "broker-token"          # what test_piratewatch_proxy.ui_auth accepts as the bearer token
@@ -22,14 +22,13 @@ WRITE = {**COOKIE, "X-AOBS-RF": "1"}
 def stack(tmp_path):
     s = config.Settings(data_dir=str(tmp_path))
     w, broker, events = make(s)
-    pirate = FakePirate()
-    srv = control.ControlServer(s, TOKEN, w, pirate, port=0)
+    srv = control.ControlServer(s, TOKEN, w, port=0)
     srv.start()
     url = {"value": f"http://127.0.0.1:{srv.port}"}
     app = FastAPI()
     rflog_proxy.register(app, ui_auth, TOKEN, lambda: url["value"])
     port, server = _serve(app)
-    yield _call(port), s, pirate, url
+    yield _call(port), s, None, url
     server.should_exit = True
     srv.stop()
 
@@ -38,18 +37,20 @@ def test_status_needs_the_sign_in(stack):
     call, s, pirate, url = stack
     assert call("/v1/rflog")[0] == 401
     code, d, _ = call("/v1/rflog", headers=COOKIE)
-    assert code == 200 and d["owner"] == "none" and d["pirate"]["state"] == "sweeping"
+    assert code == 200 and d["owner"] == "none" and "pirate" not in d
     assert "discone" in d["coverage_note"]
 
 
-def test_handover_through_the_web_needs_x_aobs_rf(stack):
+def test_on_off_through_the_web_needs_x_aobs_rf(stack):
     call, s, pirate, url = stack
     assert call("/v1/rflog/owner", "POST", {"owner": "rflog"}, COOKIE)[0] == 403
-    assert pirate.log == []
+    assert daemon.read_control(s)["owner"] == "none"
     code, d, _ = call("/v1/rflog/owner", "POST", {"owner": "rflog"}, WRITE)
-    assert code == 200 and d["owner"] == "rflog" and pirate.log == ["release"]
+    assert code == 200 and d["owner"] == "rflog"
     assert daemon.read_control(s)["owner"] == "rflog"
     assert call("/v1/rflog/owner", "POST", {"owner": "sdr++"}, WRITE)[0] == 400
+    assert call("/v1/rflog/owner", "POST", {"owner": "piratewatch"}, WRITE)[0] == 400    # the R09 handover is gone
+    assert daemon.read_control(s)["owner"] == "rflog"
 
 
 def test_antenna_through_the_web(stack):
@@ -84,16 +85,19 @@ def test_widget_script_is_served(stack):
 
 
 # ------------------------------------------------------------ pages
-def test_pages_mount_the_r09_controls_once():
+def test_pages_mount_the_r09_controls_once_and_none_of_them_touches_the_pirate_watch():
     bt = (ROOT / "src/aobs/web/bluetooth.html").read_text()
     assert '<div id="rflog"></div>' in bt and bt.count("StarlabRflog.mount") == 1
     body = bt[bt.index("function render(d)"):bt.index("async function load()")]
     assert "rflog" not in body                                   # not inside the 30 s re-render
     rf = (ROOT / "src/aobs/scheduling/rf_ui.html").read_text()
     assert 'const RFLOG_RX = "OBS-R09"' in rf and "data-rflog-slot" in rf and '<script src="/ui/rflog.js">' in rf
+    assert "Shared: RF log / pirate watch" not in rf
     pw = (ROOT / "src/aobs/web/piratewatch.html").read_text()
-    assert 'id="r09owner"' in pw and pw.count("StarlabRflog.mount") == 1
+    assert "r09owner" not in pw and "StarlabRflog" not in pw and "/ui/rflog.js" not in pw
     js = (ROOT / "src/aobs/web/rflog.js").read_text()
+    assert "piratewatch" not in js and "Pirate watch" not in js
+    assert js.count('toggle("') == 1                              # one toggle: the RF log
     assert '"X-AOBS-RF": "1"' in js and "el.isConnected" in js and js.count("setInterval") == 1
     assert "confirm(" not in js and "alert(" not in js
 
@@ -129,13 +133,13 @@ def test_example_config_loads_and_is_the_us_plan(tmp_path):
     assert s.frequencies == config.US_PLAN and s.antenna_port == "direct" and s.lease_port is None and s.hop_s == 15
 
 
-def test_setup_hands_over_only_after_the_watch_answers_and_never_touches_the_scheduler():
+def test_setup_turns_on_only_after_the_watch_answers_and_never_touches_the_scheduler():
     sh = (ROOT / "deploy/rflog/setup-rflog.sh").read_text()
     i_start = sh.index("systemctl restart starlab-rf-log.service")
     i_answer = sh.index('snap=$(rflog status) || die')
     i_hand = sh.index("out=$(rflog owner rflog)")
     assert i_start < i_answer < i_hand
-    assert "rflog owner piratewatch" in sh                      # --give-back / --remove
+    assert "rflog owner none" in sh and "piratewatch" not in sh  # --off / --remove; no pirate watch handover
     for forbidden in ("systemctl stop starlab-pirate-watch", "systemctl restart starlab.service",
                       "/v1/jobs", "tailscale"):
         assert forbidden not in sh, forbidden

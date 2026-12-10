@@ -1,1 +1,1 @@
-"""Satcom pirate watch: UHF satcom (243-270 MHz) voice-burst monitor on OBS-R05. See docs/pirate-watch.md."""
+"""Satcom pirate watch: UHF satcom (243-270 MHz) voice-burst monitor on the receiver set in piratewatch.toml. See docs/pirate-watch.md."""

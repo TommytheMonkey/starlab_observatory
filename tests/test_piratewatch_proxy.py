@@ -64,7 +64,7 @@ def ui_auth(request: Request, authorization: str = Header(default=""), aobs_rf: 
 
 @pytest.fixture
 def stack(tmp_path):
-    s = Settings(data_dir=str(tmp_path / "data"))
+    s = Settings(receiver="OBS-R05", data_dir=str(tmp_path / "data"))
     ids = _populate(s)
     s.path("status.json").write_text(json.dumps({"state": "sweeping", "at": "x"}))
     watch = ControlServer(s, TOKEN, host="127.0.0.1", port=0)
