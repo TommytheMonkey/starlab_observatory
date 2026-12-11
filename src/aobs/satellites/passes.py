@@ -58,7 +58,8 @@ class PassService:
             raise SchedulerError("downloading orbital elements is off (Settings → Satellites → Download current "
                                  "orbital elements)", 409)
         rules = getattr(self.s, "rules", None)
-        norads = sorted(set(sats.get("selected") or []) | (rules.satellites() if rules is not None else set()))
+        norads = sorted(set(sats.get("selected") or []) | (rules.satellites() if rules is not None else set())
+                        | predict.ALWAYS_REFRESH)
         try:
             sources = predict.source_list(sats)
         except ValueError as exc:

@@ -71,7 +71,23 @@ CATALOG: dict[int, dict[str, Any]] = {
         _dl("voice-145", 145_800_000, "Voice and SSTV (FM; SSTV usually PD120 or Robot36)", 25_000, "sstv", False),
         _dl("aprs-145", 145_825_000, "APRS digipeater (AFSK 1200, FM)", 25_000, "aprs", False),
     ]),
+    # 2 m amateur satellites for the 2m Sats watch on OBS-R05 (aobs.sats2m books them; 2026-12-11). Pipeline None:
+    # Starlab records them and the watch decodes (AO-73: gr-satellites from the Doppler-corrected IQ).
+    39444: _sat("AO-73", 10, [_dl("bpsk-145", 145_935_000, "FUNcube telemetry (BPSK 1k2)", 20_000, None, True)]),
+    7530: _sat("AO-7", 10, [
+        _dl("modeb-145", 145_950_000, "Mode B transponder 145.925-145.975 MHz (USB/CW, sunlit only)", 50_000, None, True),
+        _dl("beacon-145", 145_977_500, "Mode B CW beacon", 3_000, None, False),
+    ]),
+    59112: _sat("SONATE-2", 10, [
+        _dl("aprs-145", 145_825_000, "APRS digipeater (AFSK 1200, FM)", 25_000, "aprs", True),
+        _dl("sstv-145", 145_880_000, "SSTV in announced windows (FM; Martin M1)", 25_000, "sstv", False),
+    ]),
+    26931: _sat("NO-44", 10, [_dl("aprs-145", 145_825_000, "APRS digipeater (AFSK 1200, FM)", 25_000, "aprs", True)]),
 }
+
+# Satellites whose elements are refreshed even when nobody selected them in Settings → Satellites or a rule: the
+# 2m Sats watch plans their passes itself.
+ALWAYS_REFRESH: frozenset[int] = frozenset({39444, 7530, 59112, 26931})
 
 
 def downlink_key(norad: int, downlink_id: str) -> str:

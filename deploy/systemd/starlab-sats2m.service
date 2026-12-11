@@ -1,0 +1,29 @@
+[Unit]
+Description=Starlab 2m Sats (2 m amateur satellite passes on OBS-R05 through the scheduler, idle APRS 144.390 between, receive only)
+Documentation=file:///home/tommy/starlab-dev/docs/2m-sats.md
+Wants=network-online.target
+After=network-online.target starlab.service
+RequiresMountsFor=/data/archive
+
+[Service]
+Type=simple
+# Runs as tommy, like the other watches: the broker token (~/.config/observatory/broker.env), the dongle (plugdev) and
+# R05's hub port (uhubctl via the plugdev udev rules). Passes are ordinary Starlab bookings on R05; between them it
+# holds R05 only through the broker's lease (yields) for rtl_fm | direwolf, and lets go 2 min before any booking.
+# Outbound HTTPS: SatNOGS DB and AMSAT status reads (GET, once a day). Nothing is uploaded anywhere: Direwolf has no
+# APRS-IS, gr-satellites runs with telemetry submission off. Code: the installed Starlab (/opt/starlab).
+User=tommy
+Group=tommy
+Environment=PYTHONUNBUFFERED=1
+Environment=SATS2M_CONFIG=/home/tommy/.config/starlab/sats2m.toml
+ExecStart=/opt/starlab/venv/bin/python -m aobs.sats2m run
+Restart=on-failure
+RestartSec=30
+# SIGTERM: stop rtl_fm and direwolf, bias tee off, hand the lease back. Bookings already made stay with Starlab.
+TimeoutStopSec=60
+NoNewPrivileges=true
+Nice=5
+MemoryMax=1G
+
+[Install]
+WantedBy=multi-user.target

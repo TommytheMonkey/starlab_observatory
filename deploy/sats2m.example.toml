@@ -1,0 +1,11 @@
+# 2m Sats settings: copy to ~/.config/starlab/sats2m.toml (setup-sats2m.sh does). Every key is optional; defaults in
+# src/aobs/sats2m/config.py. What the page changes (on/off, idle APRS, booking, per-target settings) lives in
+# /data/archive/2m-sats/control.json instead.
+[sats2m]
+receiver = "OBS-R05"          # M2 eggbeater 135-150 > Nooelec LaNA (own USB power) > NESDR SMArt v5; bias tee off
+gain_db = 25.4                # gain sweep t2026121114254353eb70 (2026-12-11): no clipping to 43.4 dB, ~19 dB headroom
+sample_rate_hz = 288000       # every 2 m target fits; IQ is kept (9k6 later)
+data_dir = "/data/archive/2m-sats"
+# USB recovery: power-cycle this one hub port only (Plugable 3-8.4 port 2). Port 4 (R07) is never switchable.
+usb_port = "3-8.4.2"
+hub_unswitchable_ports = ["0bda:5411:4"]

@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2m Sats · Starlab</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='8' y='8' width='48' height='48' rx='12' fill='%232f6fdb'/%3E%3Cpath d='M18 46L46 18' stroke='white' stroke-width='4'/%3E%3Ccircle cx='22' cy='22' r='6' fill='white'/%3E%3Ccircle cx='42' cy='42' r='6' fill='white'/%3E%3C/svg%3E">
+<style>
+:root {
+  --bg: #f5f6f8; --panel: #ffffff; --panel-2: #f0f2f5; --ink: #16191d; --ink-2: #5b6470; --line: #dde1e6;
+  --accent: #2f6fdb; --accent-ink: #ffffff; --ok: #1f9d55; --warn: #c98a00; --bad: #d64545; --unk: #8a94a0;
+  --ok-bg: #e5f6ec; --warn-bg: #fdf3dc; --bad-bg: #fbe7e7; --unk-bg: #eef0f3; --acc-bg: #e6eefc;
+  --c1: #2f6fdb; --c2: #1f9d55; --c3: #c98a00; --c4: #d64545; --c5: #8a5cd6; --c6: #0f9fb0;
+  --shadow: 0 1px 2px rgba(0,0,0,.06), 0 2px 8px rgba(0,0,0,.05);
+  --radius: 10px; --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111418; --panel: #1a1e24; --panel-2: #222731; --ink: #e8ebef; --ink-2: #9aa4b0; --line: #2d333d;
+    --accent: #5b8ff0; --ok: #3fbf74; --warn: #e3a72a; --bad: #f06a6a; --unk: #7d8794;
+    --ok-bg: #16301f; --warn-bg: #33290f; --bad-bg: #3a1a1a; --unk-bg: #242a33; --acc-bg: #1c2a44;
+    --c1: #5b8ff0; --c2: #3fbf74; --c3: #e3a72a; --c4: #f06a6a; --c5: #a983f0; --c6: #2cc3d4;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 2px 10px rgba(0,0,0,.3);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111418; --panel: #1a1e24; --panel-2: #222731; --ink: #e8ebef; --ink-2: #9aa4b0; --line: #2d333d;
+  --accent: #5b8ff0; --ok: #3fbf74; --warn: #e3a72a; --bad: #f06a6a; --unk: #7d8794;
+  --ok-bg: #16301f; --warn-bg: #33290f; --bad-bg: #3a1a1a; --unk-bg: #242a33; --acc-bg: #1c2a44;
+  --c1: #5b8ff0; --c2: #3fbf74; --c3: #e3a72a; --c4: #f06a6a; --c5: #a983f0; --c6: #2cc3d4;
+  --shadow: 0 1px 2px rgba(0,0,0,.4), 0 2px 10px rgba(0,0,0,.3);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-text-size-adjust: 100%; }
+body { overflow-x: hidden; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: var(--accent); }
+.top { position: sticky; top: 0; z-index: 20; background: var(--panel); border-bottom: 1px solid var(--line);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 16px; }
+.top h1 { font-size: 17px; margin: 0; font-weight: 650; letter-spacing: -.01em; }
+.top .home { color: var(--ink-2); text-decoration: none; font-size: 13px; }
+.spacer { flex: 1; }
+.btn { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 7px 12px; min-height: 36px; }
+.btn:hover { background: var(--panel-2); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.btn.danger { color: var(--bad); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn.small { padding: 3px 9px; font-size: 12.5px; min-height: 28px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; background: var(--panel); padding: 4px 10px; font-size: 12.5px; min-height: 30px; }
+.seg button.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.wrap { max-width: 1280px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
+  padding: 14px 16px; min-width: 0; }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-2); margin: 0 0 10px; font-weight: 650;
+  display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+h2 .spacer { flex: 1; }
+h3 { font-size: 15px; margin: 0 0 6px; }
+.muted { color: var(--ink-2); }
+.small { font-size: 12.5px; }
+.mono { font-family: var(--mono); font-size: 12.5px; }
+.tag { display: inline-block; font-size: 11.5px; padding: 1px 8px; border-radius: 99px; background: var(--unk-bg);
+  color: var(--ink-2); font-weight: 600; white-space: nowrap; }
+.tag.ok { background: var(--ok-bg); color: var(--ok); } .tag.warn { background: var(--warn-bg); color: var(--warn); }
+.tag.bad { background: var(--bad-bg); color: var(--bad); } .tag.acc { background: var(--acc-bg); color: var(--accent); }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.stat { background: var(--panel-2); border-radius: 8px; padding: 9px 12px; display: grid; gap: 1px; min-width: 0; }
+.stat b { font-size: 24px; font-weight: 650; letter-spacing: -.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.stat .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--ink-2); font-weight: 600; font-size: 12px; white-space: nowrap; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+tr.click { cursor: pointer; } tr.click:hover td { background: var(--panel-2); }
+.tablewrap { overflow-x: auto; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; margin-bottom: 10px; }
+.filters label { display: grid; gap: 2px; font-size: 12px; color: var(--ink-2); }
+.filters select, .filters input, .form input, .form select, .form textarea { border: 1px solid var(--line); background: var(--panel);
+  border-radius: 8px; padding: 5px 8px; min-height: 32px; }
+.form { display: grid; gap: 8px; }
+.form label { display: grid; gap: 2px; font-size: 12px; color: var(--ink-2); }
+.form textarea { min-height: 70px; resize: vertical; }
+dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 0; font-size: 13px; }
+dl.kv dt { color: var(--ink-2); } dl.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+pre.json { background: var(--panel-2); border-radius: 8px; padding: 8px 10px; margin: 6px 0; font: 12px/1.4 var(--mono);
+  overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 420px; }
+.note { font-size: 12.5px; color: var(--ink-2); margin: 6px 0 0; }
+.banner { border-radius: 8px; padding: 8px 12px; font-size: 13px; background: var(--acc-bg); }
+.banner.warn { background: var(--warn-bg); }
+.chart { width: 100%; height: auto; display: block; overflow: visible; }
+.chart text { fill: var(--ink-2); font: 14px var(--mono); }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--ink-2); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.bars { display: grid; gap: 3px; }
+.bar { display: grid; grid-template-columns: minmax(80px, 30%) 1fr 64px; gap: 8px; align-items: center; font-size: 12.5px; }
+.bar > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar .track { background: var(--panel-2); border-radius: 3px; height: 12px; overflow: hidden; }
+.bar .fill { background: var(--accent); height: 100%; border-radius: 3px; }
+.bar .v { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.tl { display: grid; gap: 0; }
+.tl .ev { display: grid; grid-template-columns: 92px 1fr auto; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); align-items: start; }
+.tl .ev.done { opacity: .6; }
+.tl .ev .t { color: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.sev-critical { color: var(--bad); } .sev-warning { color: var(--warn); } .sev-notice { color: var(--accent); }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--unk); margin-right: 5px; vertical-align: 1px; }
+.dot.active { background: var(--ok); } .dot.recent { background: var(--warn); }
+.toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg);
+  padding: 8px 14px; border-radius: 8px; z-index: 60; }
+.empty { padding: 18px; text-align: center; color: var(--ink-2); }
+@media (max-width: 640px) { .wrap { padding: 12px; gap: 12px; } .panel { padding: 12px; } .top { padding: 8px 12px; } .cols { grid-template-columns: 1fr; } }
+.rf { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; white-space: pre-wrap; }
+td.rf { max-width: 520px; }
+.form label.switch { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; color: var(--ink); }
+.form input[type=checkbox] { min-height: 0; padding: 0; margin: 3px 0 0; width: 16px; height: 16px; flex: none; }
+.ev-booking { color: var(--accent); } .ev-error, .ev-usb { color: var(--bad); } .ev-yield { color: var(--warn); } .ev-pass { color: var(--ok); }
+.tgt { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.tgt .panel { box-shadow: none; }
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="home" href="/rf" title="Back to Starlab">← Starlab</a>
+  <h1>2m Sats</h1>
+  <span class="tag acc" id="rxtag">OBS-R05 · 2 m satellites</span>
+  <span class="spacer"></span>
+  <span class="muted small" id="updated"></span>
+</header>
+<main class="wrap" id="view"><div class="panel muted">Loading…</div></main>
+<script src="/ui/logs.js"></script>
+<script>
+"use strict";
+/* Decoded radio text (APRS comments, status, telemetry, SSTV text) is written by whoever transmits: it is shown only
+   through esc(), in monospace, and never used as markup or a link. */
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const BASE = "/watches/sats2m";
+const TABS = [["passes", "Passes"], ["decodes", "Decodes"], ["aprs", "APRS heard"], ["targets", "Targets"],
+              ["settings", "Settings"], ["events", "Events"]];
+const S = {route: null, timer: null, gen: 0, st: null};
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, {credentials: "same-origin", method: opts.method || "GET",
+    headers: {"X-AOBS-RF": "1", ...(opts.method === "POST" ? {"Content-Type": "application/json"} : {})},
+    body: opts.method === "POST" ? JSON.stringify(opts.body || {}) : undefined});
+  let d = {};
+  try { d = await r.json(); } catch (e) { /* not JSON */ }
+  if (!r.ok) {
+    const err = new Error(d.error || d.detail || `HTTP ${r.status}`);
+    err.status = r.status; err.body = d; err.signin = r.status === 401;
+    throw err;
+  }
+  return d;
+}
+const utc = (iso) => iso ? String(iso).replace("T", " ").slice(5, 16) + "Z" : "";
+const hhmm = (iso) => iso ? String(iso).slice(11, 16) + "Z" : "";
+function toast(t) { const d = document.createElement("div"); d.className = "toast"; d.textContent = t; document.body.append(d); setTimeout(() => d.remove(), 2500); }
+const DEC = {book: ["book", "acc"], booked: ["booked", "ok"], planned: ["later", ""], skip: ["skip", ""]};
+
+async function header() {
+  const st = S.st = await api("/v1/sats2m");
+  $("rxtag").textContent = `${st.receiver} · ${st.gain_db} dB · ${(st.sample_rate_hz / 1000).toFixed(0)} kS/s`;
+  $("updated").textContent = `updated ${hhmm(st.at)}`;
+  const kind = st.state === "error" ? "bad" : st.state === "aprs" ? "ok" : st.state === "yielding" ? "warn" : "";
+  return `<div class="panel"><div class="state"><span class="tag ${kind}">${esc(st.state)}</span>
+    <span class="grow">${esc(st.detail)}</span>
+    <span class="muted small">bias tee ${esc(st.bias_tee)} · lease ${st.lease_held ? "held" : "not held"}</span></div>
+    ${st.usb_note ? `<p class="note">USB (${esc(st.usb_port)}): ${esc(st.usb_note)}</p>` : ""}
+    ${st.schedule_note ? `<p class="note">${esc(st.schedule_note)}</p>` : ""}
+    ${st.plan_error ? `<p class="note">${esc(st.plan_error)}</p>` : ""}</div>`;
+}
+
+const VIEWS = {
+  async passes(gen) {
+    const draw = async () => {
+      const [h, p] = await Promise.all([header(), api("/v1/sats2m/passes")]);
+      if (gen !== S.gen) return;
+      const rows = (p.passes || []).map((r) => { const d = DEC[r.decision] || [r.decision, ""];
+        return `<tr><td>${esc(utc(r.aos))}</td><td>${esc(hhmm(r.los))}</td><td><b>${esc(r.name)}</b></td>
+          <td class="num">${esc(r.max_elevation_deg)}°</td><td class="mono small">${esc(r.downlink)}</td>
+          <td><span class="tag ${d[1]}">${esc(d[0])}</span></td>
+          <td class="small">${esc(r.why)}${r.sunlit != null ? ` <span class="muted">sunlit ${Math.round(r.sunlit * 100)}%</span>` : ""}
+            ${r.job_id ? ` <a class="mono" href="/observe/scheduler/calendar" title="on the Scheduler">${esc(r.job_id)}</a>` : ""}</td></tr>`; }).join("");
+      $("view").innerHTML = h + `<div class="panel"><h2>Passes, next 24 h <span class="spacer"></span>
+          <span class="muted small" style="text-transform:none">planned ${esc(hhmm(p.at))}; booked up to ${esc(S.st.settings.booking === false ? "0 (booking off)" : "12")} h ahead</span></h2>
+        <div class="tablewrap"><table><thead><tr><th>AOS (UTC)</th><th>LOS</th><th>Satellite</th><th class="num">Max</th>
+        <th>Downlinks</th><th>Plan</th><th>Why / job</th></tr></thead><tbody>${rows || `<tr><td colspan="7" class="empty">No passes predicted yet.</td></tr>`}</tbody></table></div>
+        <p class="note">Booked passes are ordinary Starlab recordings on ${esc(S.st.receiver)} (IQ kept); Starlab decodes SSTV and APRS and makes FM audio
+          with Doppler correction afterwards, the watch decodes AO-73's telemetry. Your own bookings on ${esc(S.st.receiver)} always win.</p></div>`;
+    };
+    await draw(); every(30000, draw, gen);
+  },
+  async decodes(gen) {
+    const [h, d, b] = await Promise.all([header(), api("/v1/sats2m/decodes?hours=168"), api("/v1/sats2m/bookings?hours=168")]);
+    if (gen !== S.gen) return;
+    const dec = (d.decodes || []).map((x) => `<tr><td>${esc(utc(x.t))}</td><td>${esc(x.target)}</td><td><span class="tag">${esc(x.kind)}</span></td>
+      <td>${esc(x.label)}</td><td class="rf">${esc(x.text || "")}</td></tr>`).join("");
+    const bk = (b.bookings || []).map((x) => `<tr><td>${esc(utc(x.aos))}</td><td><b>${esc(x.name)}</b></td><td class="num">${esc(x.max_elevation_deg)}°</td>
+      <td>${esc(x.job_status || "booked")}</td><td class="small">${x.summary ? esc(Object.entries(x.summary).filter(([k, v]) => typeof v !== "object" && v)
+        .map(([k, v]) => `${k.replace(/_/g, " ")} ${v}`).join(" · ")) : ""} ${esc(x.error || "")}</td>
+      <td><a class="mono small" href="/observe/scheduler/calendar" title="on the Scheduler">${esc(x.job_id)}</a></td></tr>`).join("");
+    $("view").innerHTML = h + `<div class="panel"><h2>Last decodes (7 days)</h2><div class="tablewrap"><table><thead><tr><th>When</th><th>Target</th>
+      <th>Kind</th><th>What</th><th>Decoded text (from the air: anyone can write it)</th></tr></thead>
+      <tbody>${dec || `<tr><td colspan="5" class="empty">Nothing decoded yet.</td></tr>`}</tbody></table></div>
+      <p class="note">SSTV images also go to the <a href="/watches/sstv/gallery">SSTV gallery</a>.</p></div>
+      <div class="panel"><h2>Booked passes</h2><div class="tablewrap"><table><thead><tr><th>AOS</th><th>Satellite</th><th class="num">Max</th>
+      <th>Starlab</th><th>Result</th><th>Job</th></tr></thead><tbody>${bk || `<tr><td colspan="6" class="empty">No passes booked yet.</td></tr>`}</tbody></table></div></div>`;
+  },
+  async aprs(gen) {
+    const draw = async () => {
+      const [h, p, s] = await Promise.all([header(), api("/v1/sats2m/packets?hours=24"), api("/v1/sats2m/stations?hours=24")]);
+      if (gen !== S.gen) return;
+      const pk = (p.packets || []).slice(0, 300).map((x) => `<tr><td>${esc(utc(x.t))}</td><td>${x.kind === "pass" ? `<span class="tag acc">${esc(x.sat || "sat")}</span>` : `<span class="tag">144.390</span>`}</td>
+        <td class="mono"><b>${esc(x.source)}</b></td><td class="mono small">${esc(x.heard || "")}</td>
+        <td class="rf">${esc([x.comment, x.status, x.telemetry].filter(Boolean).join(" · "))}</td></tr>`).join("");
+      const st = (s.stations || []).map((x) => `<tr><td class="mono"><b>${esc(x.source)}</b></td><td>${esc(x.kind === "pass" ? x.sat : "144.390")}</td>
+        <td class="num">${esc(x.packets)}</td><td>${esc(utc(x.last))}</td></tr>`).join("");
+      $("view").innerHTML = h + `<div class="cols"><div class="panel tblpanel"><h2>Packets, last 24 h</h2><div class="tablewrap"><table><thead><tr><th>When</th><th>Via</th>
+        <th>From</th><th>Heard via</th><th>Comment / status / telemetry (untrusted)</th></tr></thead>
+        <tbody>${pk || `<tr><td colspan="5" class="empty">No APRS heard in 24 h.</td></tr>`}</tbody></table></div></div>
+        <div class="panel"><h2>Stations</h2><div class="tablewrap"><table><thead><tr><th>Call</th><th>Via</th><th class="num">Packets</th><th>Last</th></tr></thead>
+        <tbody>${st || `<tr><td colspan="4" class="empty">None yet.</td></tr>`}</tbody></table></div>
+        <p class="note">Receive only: nothing is sent to APRS-IS, and Direwolf cannot transmit.</p></div></div>`;
+    };
+    await draw(); every(30000, draw, gen);
+  },
+  async targets(gen) {
+    const [h, t] = await Promise.all([header(), api("/v1/sats2m/targets")]);
+    if (gen !== S.gen) return;
+    $("view").innerHTML = h + `<div class="tgt">${(t.targets || []).map((x) => { const st = x.status || {}, am = st.amsat || {}, sn = st.satnogs || {};
+      return `<div class="panel"><h3>${esc(x.name)} <span class="muted small">NORAD ${esc(x.norad)}</span>
+        ${x.enabled ? (st.ok === false ? `<span class="tag bad">skipped</span>` : `<span class="tag ok">recording</span>`) : `<span class="tag">off</span>`}</h3>
+        <dl class="kv"><dt>Downlinks</dt><dd>${(x.downlinks || []).map((d) => `${esc((d.hz / 1e6).toFixed(4))} MHz ${esc(d.mode)}${d.pipeline ? ` (${esc(d.pipeline)})` : ""}`).join("<br>")}</dd>
+        <dt>Passes</dt><dd>max ≥ ${esc(x.min_max_elevation_deg)}°${x.sunlit_only ? ", sunlit only" : ""}${x.post ? `, then ${esc(x.post)}` : ""}</dd>
+        <dt>SatNOGS DB</dt><dd>${esc(sn.satellite || "?")}${sn.transmitter ? `; transmitter ${sn.transmitter.alive ? "alive" : "not alive"}` : ""}</dd>
+        <dt>AMSAT 30 d</dt><dd>${am.reports != null ? `${esc(am.heard)} of ${esc(am.reports)} reports heard${am.last_heard ? `, last ${esc(utc(am.last_heard))}` : ""}` : "?"}</dd>
+        <dt>Verdict</dt><dd>${st.ok === false ? esc(st.why) : "record"} <span class="muted small">${esc(utc(st.checked_at))}</span>${st.error ? `<br><span class="small">${esc(st.error)}</span>` : ""}</dd></dl></div>`; }).join("")}</div>`;
+  },
+  async settings(gen) {
+    const [h, t] = await Promise.all([header(), api("/v1/sats2m/targets")]);
+    if (gen !== S.gen) return;
+    const live = S.st.settings || {};
+    $("view").innerHTML = h + `<div class="panel form"><h2>Settings</h2>
+      <label class="switch"><input type="checkbox" id="enabled" ${live.enabled !== false ? "checked" : ""}> 2m Sats on (off: R05 is let go and nothing new is booked)</label>
+      <label class="switch"><input type="checkbox" id="booking" ${live.booking !== false ? "checked" : ""}> Book passes (off: plan and show them only)</label>
+      <label class="switch"><input type="checkbox" id="idle" ${live.idle_aprs !== false ? "checked" : ""}> Direwolf on 144.390 MHz between passes</label>
+      <div class="tablewrap"><table><thead><tr><th>Target</th><th>On</th><th>Min max elevation</th><th>Extra downlinks</th></tr></thead><tbody>
+      ${(t.targets || []).map((x) => `<tr data-t="${esc(x.key)}"><td>${esc(x.name)}</td><td><input type="checkbox" data-k="enabled" ${x.enabled ? "checked" : ""}></td>
+        <td><input type="number" min="0" max="90" step="1" data-k="min" value="${esc(x.min_max_elevation_deg)}" style="width:80px"> °</td>
+        <td>${(x.optional_downlinks || []).map((d) => `<label class="switch"><input type="checkbox" data-k="extra" value="${esc(d)}"
+          ${(x.downlinks || []).some((y) => y.id === d) ? "checked" : ""}> ${esc(d)}</label>`).join("") || `<span class="muted">none</span>`}</td></tr>`).join("")}
+      </tbody></table></div>
+      <div><button class="btn primary" id="save">Save</button> <span class="muted small" id="saved"></span></div></div>`;
+  },
+  async events(gen) {
+    const [h, e] = await Promise.all([header(), api("/v1/sats2m/events?hours=72")]);
+    if (gen !== S.gen) return;
+    $("view").innerHTML = h + `<div class="panel"><h2>Events, 72 h</h2><div class="tl">${(e.events || []).map((x) =>
+      `<div class="ev"><span class="t">${esc(utc(x.t))}</span><span class="ev-${esc(x.kind)}">${esc(x.text)}</span><span class="tag">${esc(x.kind)}</span></div>`).join("")
+      || `<div class="empty">No events.</div>`}</div></div>`;
+  },
+};
+
+async function saveSettings() {
+  const targets = {};
+  for (const tr of document.querySelectorAll("tr[data-t]")) {
+    targets[tr.dataset.t] = {enabled: tr.querySelector("[data-k=enabled]").checked,
+      min_max_elevation_deg: Number(tr.querySelector("[data-k=min]").value),
+      extra_downlinks: [...tr.querySelectorAll("[data-k=extra]:checked")].map((i) => i.value)};
+  }
+  try {
+    await api("/v1/sats2m/settings", {method: "POST", body: {enabled: $("enabled").checked, booking: $("booking").checked,
+      idle_aprs: $("idle").checked, targets}});
+    toast("Saved"); route();
+  } catch (e) { $("saved").textContent = e.message; }
+}
+
+function parseRoute(path) {
+  const m = new RegExp("^" + BASE + "/([a-z]+)/?$").exec(path);
+  return m && TABS.some(([k]) => k === m[1]) ? {tab: m[1]} : null;
+}
+function go(path) { history.pushState(null, "", path); route(); }
+function drawTabs() {
+  StarlabShell.tabs(document.querySelector("header.top"), {crumb: "Watches", title: "2m Sats", base: BASE, tabs: TABS,
+    tab: S.route.tab, onTab: (k) => go(`${BASE}/${k}`)});
+}
+async function route() {
+  const r = parseRoute(location.pathname);
+  if (!r) { history.replaceState(null, "", BASE + "/passes"); S.route = {tab: "passes"}; } else S.route = r;
+  if (window.StarlabShell) drawTabs();
+  clearInterval(S.timer);
+  const gen = ++S.gen;
+  $("view").innerHTML = `<div class="panel muted">Loading…</div>`;
+  try { await VIEWS[S.route.tab](gen); } catch (e) { showError(e); }
+}
+function showError(e) {
+  clearInterval(S.timer);
+  if (e.signin) {
+    $("view").innerHTML = `<div class="panel"><h2>Not signed in</h2><p>On the computer Starlab runs on, run <code>starlab web-link</code>
+      and open the link it prints, then come back to this page.</p></div>`;
+  } else if (e.status === 404 && e.body && e.body.installed === false) {
+    $("view").innerHTML = `<div class="panel"><h2>Not installed</h2><p>The 2m Sats watch is not installed:
+      <code>sudo deploy/sats2m/setup-sats2m.sh</code>. See docs/2m-sats.md.</p></div>`;
+  } else $("view").innerHTML = `<div class="panel"><span class="tag bad">Error</span> ${esc(e.message)}</div>`;
+}
+function every(ms, fn, gen) { S.timer = setInterval(() => { if (!document.hidden && gen === S.gen) fn().catch(() => {}); }, ms); }
+document.addEventListener("click", (e) => { if (e.target.id === "save") saveSettings(); });
+window.addEventListener("popstate", route);
+route();
+</script>
+<script src="/ui/shell.js"></script>
+<script>
+StarlabShell.init({page: "sats2m", here: "watches/sats2m", navigate: (pq) => {
+  const p = new URL(pq, location.origin).pathname;
+  if (!p.startsWith(BASE)) return false;
+  history.pushState(null, "", pq); route(); return true;
+}});
+if (S.route) drawTabs();
+</script>
+<script src="/ui/brain.js" defer></script>
+</body>
+</html>

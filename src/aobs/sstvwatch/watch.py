@@ -224,7 +224,8 @@ class Station:
 
     # ------------------------------------------------------------ ISS (decoded by the broker)
     def import_iss(self) -> int:
-        """File the broker's ISS SSTV images (any receiver, any downlink) in the gallery. Returns how many were new."""
+        """File the broker's satellite SSTV images (any receiver, any downlink: the ISS, and the 2m Sats watch's passes on
+        R05, e.g. SONATE-2) in the gallery, labelled with the recording's target. Returns how many were new."""
         new = 0
         for root in self.iss_roots:
             for res_path in sorted(pathlib.Path(root).glob("*/processing/*/*/result.json")):
@@ -268,7 +269,8 @@ class Station:
         hz = int((att.get("params") or {}).get("target_frequency_hz") or inp.get("target_frequency_hz") or 0)
         from .config import band_of
         return 1 if self.store.add(source="iss", status="decoded", start_utc=iso(start), end_utc=None, freq_hz=hz,
-                                   band=band_of(hz), channel="ISS", sideband="fm", receiver=inp.get("receiver_id"),
+                                   band=band_of(hz), channel=str(inp.get("target") or "ISS")[:40], sideband="fm",
+                                   receiver=inp.get("receiver_id"),
                                    mode=check.get("mode") or "unknown", decoded_mode=check.get("mode"),
                                    quality=q["score"], width=w, height=h, image_path=str(path),
                                    thumb_path=str(thumb), audio_path=None, iq_path=inp.get("path"),

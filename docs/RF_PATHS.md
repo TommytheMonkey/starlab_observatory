@@ -256,7 +256,8 @@ check and signal-path snapshot as every other recording. On top of that:
   you set the center yourself.
 - **The bias tee follows the signal path.** On a receiver whose bias tee Starlab switches, the test records with it
   on when the path calls for it, and off otherwise (see [Bias tee](#bias-tee)). The panel shows which, and why. A
-  hard-wired one keeps its state (always on for OBS-R05). Nothing else about the hardware is changed.
+  hard-wired one keeps its state (OBS-R05: off; its EEPROM flag reads "no", 2026-12-11). Nothing else about the
+  hardware is changed.
 - **Stopping:** cancelling a running test keeps the IQ captured so far, marked partial.
 - **Files:** raw IQ is kept under `/data/observatory/tests/`. Nothing is deleted automatically.
 

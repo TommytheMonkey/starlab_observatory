@@ -1,0 +1,77 @@
+# 2m Sats (Watches › 2m Sats)
+
+The 2 m amateur satellites on **OBS-R05**: M2 eggbeater 135-150 MHz (attic) › Nooelec LaNA (own USB power) › NESDR
+SMArt v5, hub 3-8.4 port 2. Bias tee **off**, always. Receive only. Code: `src/aobs/sats2m/`; unit
+`starlab-sats2m.service` (as tommy); API `127.0.0.1:8766/v1/sats2m` (broker token), and in Starlab's UI through
+`web/sats2m_proxy.py`.
+
+## What it does
+
+* **Passes, through Starlab's scheduler.** Every 10 min the watch predicts each target's passes from Starlab's own
+  orbital elements and books the wanted ones that start within 12 h as ordinary R05 recordings
+  (`POST /v1/scheduler/manual`): 25.4 dB, 288 kS/s cu8, IQ kept, the target's catalog downlinks. Starlab then does
+  what it does for any recording: SSTV and APRS decoding for downlinks with those pipelines, FM audio per channel
+  **with the Doppler curve** (`fmaudio`), waterfall and spectrum. The watch never tunes during a pass: Doppler is
+  corrected afterwards from the predicted curve (the scheduler has no live tracking).
+* **After each pass** it reads Starlab's results into its own archive (APRS packets, SSTV images, audio tracks) and,
+  for AO-73, shifts the IQ along the Doppler curve to 48 kS/s baseband and runs **gr-satellites** on it (FUNcube
+  telemetry). SSTV images also land in the SSTV gallery (its `iss_import`, now labelled by satellite).
+* **Between passes** it leases R05 (yielding) for `rtl_fm 144.390 MHz | direwolf`: APRS heard locally. It won't take
+  R05 within 5 min of a booking and lets it go 2 min before one; your own bookings on R05 always win.
+
+| Target | Downlinks (MHz) | Books | Then |
+|---|---|---|---|
+| ISS | 145.800 FM voice/SSTV | max ≥ 15° | SSTV decode, FM audio |
+| AO-73 | 145.935 BPSK telemetry | max ≥ 15° | gr-satellites (watch) |
+| SONATE-2 | 145.825 APRS (+145.880 SSTV when a window is announced: Settings) | max ≥ 15° | APRS (Direwolf), SSTV |
+| NO-44 | 145.825 APRS | max ≥ 15° | APRS |
+| AO-7 | 145.925-145.975 mode B | max ≥ 15°, **sunlit ≥ 50 %** | record only |
+
+Dropped (2026-12-11): RS44S (re-entered; it was UHF), AO-91 (mostly dead: re-check monthly), ISS APRS on 2 m (it is
+on 437.825). Overlapping passes: the higher-priority target (the order above), then the higher pass.
+
+**Status gate.** Once a day the watch reads SatNOGS DB (satellite and transmitter status) and AMSAT's status reports
+(30 days). A target is skipped while SatNOGS says it is dead/re-entered or its transmitter is not alive, or AMSAT has
+≥ 5 reports and none heard. GET only; nothing about the station is sent. Failed lookups keep the last verdict.
+
+## Receive only, and untrusted text
+
+* Direwolf's config has no MYCALL, PTT, beacons, digipeating or IGSERVER, and AGWPORT/KISSPORT 0.
+* gr-satellites runs with a private HOME (`submit_tlm = no`) and `GR_SATELLITES_SUBMIT_TLM=0`: no SatNOGS or FUNcube
+  upload.
+* The station's position is read from Starlab's settings into memory for predictions and Doppler; it is never
+  written or sent anywhere.
+* Decoded text (APRS comments, status, telemetry, SSTV text) is written by whoever transmits. The API returns it
+  cleaned (control characters out, length capped) and also wrapped in `<rf_data source="…">…</rf_data>` with any
+  `rf_data` tag inside defused (the Brain's rule); the page only ever shows it HTML-escaped.
+
+## R05's hardware
+
+* **Bias tee:** before each idle-APRS lease the watch reads R05's EEPROM (`rtl_eeprom`, read only); if "Bias Tee always
+  on" were set it refuses R05. Then the bias tee is switched off by serial; `rtl_fm` never gets `-T`. Bookings carry
+  `bias_tee: false` (R05 has `bias_tee_supported = false`).
+* **USB:** when R05 is gone from USB, or rtl_fm fails 3 times in a row, the watch power-cycles **3-8.4 port 2 only**
+  (`uhubctl -e -l 3-8.4 -p 2 -a cycle`), after checking the hub is the switchable RTS5411, the port isn't listed
+  unswitchable (`0bda:5411:4`, R07), what's on the port is R05 or nothing, and no booking on R05 is within 2 min. At
+  most 3 cycles an hour; then it leaves it and says so on the page.
+* **Gain:** 25.4 dB from the gain sweep of 2026-12-11 (Test run t2026121114254353eb70): no ADC clipping up to 43.4 dB,
+  the antenna noise 12.5 dB over the receiver's own floor at 25.4 dB with ~19 dB headroom.
+* Known in-band lines on this antenna: a 750 kHz comb (144.750 / 145.500 / 146.250), 145.78997 MHz (10 kHz below the
+  ISS) and 145.91844 MHz (16.6 kHz below AO-73).
+
+## Products
+
+`/data/archive/2m-sats/`: `sats2m.sqlite3` (bookings, packets, decodes, events), `status.json` (target verdicts),
+`aprs-log/` (Direwolf's daily CSV), `passes/<pass>/` (AO-73: `telemetry.txt`, `frames.kiss`), `control.json` (the
+page's settings). The recordings themselves are Starlab's (`/data/archive/starlab/recordings/jobs/2m-Sats-…`), IQ kept
+for 9k6 later (KNACKSAT-2, GRBBeta): about 0.58 MB/s, ~350 MB per 10-minute pass.
+
+## Setup
+
+1. Upgrade Starlab to a version with `aobs.sats2m` (`upgrade-from-head.sh`, in a quiet window).
+2. `sudo deploy/sats2m/setup-sats2m.sh --dry-run`, then without `--dry-run`: gr-satellites (apt), the data dir and
+   `sats2m.toml`, R05 out of `sstvwatch.toml` (R10 stays), `[legacy] adsb_serial` reported (blanked with
+   `--clear-legacy-adsb-serial`), the unit.
+3. `deploy/sats2m/check-sats2m.sh` as tommy.
+
+CLI: `python -m aobs.sats2m status | passes | packets [HOURS] | on | off | status-check`.

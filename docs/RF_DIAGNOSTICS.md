@@ -34,8 +34,8 @@ On top of that:
 - **Checks the receiver is free.** Before booking, the receiver must be on USB and not open in another
   program, not leased (for example to the bot's scanner), and, for the RSP1B, not being written by its
   recorder. If it can't run, the reason is shown and nothing is booked.
-- **No hardware changes.** The bias tee keeps the receiver's fixed value: always on for OBS-R05, which has it
-  permanently on, and off everywhere else. Nothing powers an LNA, switches a service off or reconfigures
+- **No hardware changes.** The bias tee keeps the receiver's fixed value: off everywhere (OBS-R05's EEPROM flag
+  was cleared on 2026-11-11 and read back "no" on 2026-12-11; its LaNA has its own USB power). Nothing powers an LNA, switches a service off or reconfigures
   another receiver. The antenna-vs-termination wizard warns about externally powered and bias-tee-powered
   parts before you disconnect anything.
 - **Cleanup.** Stepped captures close the receiver in a `finally` block, so it is released even after an

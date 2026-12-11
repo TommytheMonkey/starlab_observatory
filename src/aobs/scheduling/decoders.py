@@ -261,7 +261,9 @@ class ProfileStore:
                 return []
         by_pipe: dict[str, list[int]] = {}
         for n, c in predict.CATALOG.items():
-            if c.get("pipeline") and c["pipeline"] != "sstv":       # seed_sstv() makes that one
+            # SatDump pipelines only: seed_sstv() makes the SSTV one; APRS (Direwolf, NO-44 / SONATE-2 for 2m Sats) needs
+            # no profile, as for the ISS's APRS downlinks
+            if c.get("pipeline") and c["pipeline"] not in ("sstv", "aprs"):
                 by_pipe.setdefault(c["pipeline"], []).append(n)
         made = []
         for pipe, norads in sorted(by_pipe.items()):

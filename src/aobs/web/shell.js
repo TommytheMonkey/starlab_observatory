@@ -23,6 +23,7 @@
       {key: "watches/bluetooth", name: "Bluetooth", href: "/watches/bluetooth/status", badge: "bw", probe: "/v1/bluetooth", icon: "M7 7l10 10-5 5V2l5 5L7 17"},
       {key: "watches/rf", name: "RF devices", href: "/watches/rf/overview", badge: "ro", probe: "/v1/rfobs", icon: "M12 20v-8M8.5 8.5a5 5 0 0 1 7 0M5.6 5.6a9 9 0 0 1 12.8 0M12 12h.01"},
       {key: "watches/aircraft", name: "Aircraft Tracker", href: "/watches/aircraft/live", badge: "ac", probe: "/v1/adsb", icon: "M12 2l2 7 7 4v2l-7-2-1 6 3 2v1l-4-1-4 1v-1l3-2-1-6-7 2v-2l7-4z"},
+      {key: "watches/sats2m", name: "2m Sats", href: "/watches/sats2m/passes", badge: "s2", probe: "/v1/sats2m", icon: "M5 19l14-14M8 5a3 3 0 1 0 0 .01M16 19a3 3 0 1 0 0 .01M12 3v3M21 12h-3"},
       {key: "watches/sonde", name: "Sonde Watch", href: "/watches/sonde/live", badge: "sd", probe: "/v1/sonde", icon: "M12 2a5 5 0 0 1 5 5c0 3-3 5-5 6c-2-1-5-3-5-6a5 5 0 0 1 5-5zM12 13v4M9 17h6v4H9z"},
       {key: "watches/subghz", name: "Sub-GHz", href: "/watches/subghz/live", badge: "sg", probe: "/v1/subghz", icon: "M3 17h3l2-8 3 12 3-16 2 12h5"},
       {key: "watches/world", name: "World", href: "/watches/world/status", badge: "ww", probe: "/v1/world", icon: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M3 12h18M12 3c-3 3-3 15 0 18M12 3c3 3 3 15 0 18"},
@@ -135,9 +136,13 @@
       badges.offline = off ? {text: `${off} offline`, kind: "warn", title: `${off} receiver(s) not on USB or not reachable`} : null;
     }
     if (all) {
-      const [pw, sw, sl, bw, ro, ww, sg, ac, sd] = await Promise.all([probe("/v1/piratewatch"), probe("/v1/sstvwatch"), probe("/v1/stratolink"),
+      const [pw, sw, sl, bw, ro, ww, sg, ac, sd, s2] = await Promise.all([probe("/v1/piratewatch"), probe("/v1/sstvwatch"), probe("/v1/stratolink"),
                                                               probe("/v1/bluetooth"), probe("/v1/rfobs"), probe("/v1/world"), probe("/v1/subghz"),
-                                                              probe("/v1/adsb"), probe("/v1/sonde")]);
+                                                              probe("/v1/adsb"), probe("/v1/sonde"), probe("/v1/sats2m")]);
+      // 2m Sats: PASS while a booked pass has R05, APRS while Direwolf listens between passes, OFF when turned off
+      const S2 = {pass: ["PASS", "red"], aprs: ["APRS", "ok"], waiting: ["WAIT", "mute"], off: ["OFF", "mute"]};
+      const s2b = s2 && (S2[s2.badge] || (s2.state === "error" ? ["ERR", "warn"] : null));
+      badges.has_s2 = !!s2; badges.s2 = s2b ? {text: s2b[0], kind: s2b[1], title: s2.detail || s2.state} : null;
       // Sonde Watch: LIVE while a sonde is being decoded, SCAN while it holds R07, WAIT outside the windows or while the
       // ISS has R07, OFF when turned off or stopped
       const SD = {live: ["LIVE", "red"], scanning: ["SCAN", "ok"], waiting: ["WAIT", "mute"], yielding: ["ISS", "mute"], off: ["OFF", "mute"]};
