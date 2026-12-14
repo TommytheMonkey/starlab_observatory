@@ -15,7 +15,9 @@ And it is **view-only**:
   for a signed-in login. The frontend container has no ADMIN_KEY either (S1), so it couldn't make a session admin.
 - Some GETs are refused too (BLOCKED_PREFIXES): the admin, settings, mesh/InfoNet/Wormhole, AI-agent, voice,
   recon/OSINT and tools groups, and the lookups that send what you click on (coordinates, routes) to third parties.
-- WebSockets aren't proxied at all (the agent shell and voice sockets): the route is plain HTTP.
+- WebSockets aren't proxied at all: the map needs none (its only one is upstream's "Open Shell" terminal, a PTY in
+  the backend, which the derived image removes too). An upgrade request is refused with 403 before the sign-in check,
+  signed in or not; a WebSocket handshake that uvicorn turns into a websocket scope finds no route and is closed (403).
 - Stripped before the frontend sees a request: Starlab's cookie, Authorization, X-Admin-Key, X-SB-* (agent HMAC),
   X-Forwarded-* and the Tailscale identity headers. Set-Cookie from the frontend never reaches the browser.
 
@@ -110,6 +112,10 @@ def build_app(signer: Callable[[str, int], str], allowed_logins: tuple[str, ...]
             LOG.warning("refused %s %s: tailnet login %r is not allowed", request.method, path, login or None)
             return JSONResponse({"error": "this tailnet login may not use World Watch"}, status_code=403,
                                 headers=EXTRA_HEADERS)
+        if request.headers.get("upgrade") or "upgrade" in request.headers.get("connection", "").lower():
+            LOG.warning("refused an upgrade (%s) to %s", request.headers.get("upgrade") or "?", path)
+            return JSONResponse({"error": "WebSockets are not available through Starlab (no shell, terminal or voice)",
+                                 "view_only": True}, status_code=403, headers=EXTRA_HEADERS)
         if not session_ok(request.cookies.get(COOKIE), signer):
             if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
                 return HTMLResponse(SIGN_IN_PAGE, status_code=401, headers=EXTRA_HEADERS)

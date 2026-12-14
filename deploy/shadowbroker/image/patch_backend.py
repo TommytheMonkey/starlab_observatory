@@ -13,6 +13,9 @@ person to look, instead of silently shipping without the edit.
    with Tor purged from the image it now always returns None, so no route, setting or agent can start Tor.
 5. The carrier tracker (main.py start_carrier_tracker(), GDELT news queries every 30 min) has no layer; off unless
    STARLAB_CARRIERS_ENABLED=true.
+6. The agent shell (main.py's routers.agent_shell: the UI's "Open Shell" terminal, a PTY running a shell inside the
+   backend over the /api/agent-shell/ws WebSocket) is replaced by an empty router, as upstream's own mesh-only mode
+   does; the Dockerfile then deletes its modules, so no setting or token can bring it back.
 """
 from __future__ import annotations
 
@@ -63,6 +66,10 @@ CARRIER_NEW = """        # in _scheduler_loop, so we do NOT call it again in the
         if os.environ.get("STARLAB_CARRIERS_ENABLED", "").strip().lower() == "true":  # Starlab: off by default
             start_carrier_tracker()
 """
+AGENTSHELL_OLD = """    agent_shell_router = _load_optional_router("routers.agent_shell")
+"""
+AGENTSHELL_NEW = """    agent_shell_router = APIRouter()  # Starlab: no PTY shell ("Open Shell" terminal), ever
+"""
 
 
 def replace_once(path: pathlib.Path, old: str, new: str) -> None:
@@ -97,7 +104,8 @@ def main(root: str) -> None:
     replace_once(app / "services/fetchers/flights.py", OPENSKY_OLD, OPENSKY_NEW)
     replace_once(app / "services/tor_hidden_service.py", TORFIND_OLD, TORFIND_NEW)
     replace_once(app / "main.py", CARRIER_OLD, CARRIER_NEW)
-    print("patched: layers, trains, opensky, tor lookup, carrier tracker")
+    replace_once(app / "main.py", AGENTSHELL_OLD, AGENTSHELL_NEW)
+    print("patched: layers, trains, opensky, tor lookup, carrier tracker, agent shell")
 
 
 if __name__ == "__main__":

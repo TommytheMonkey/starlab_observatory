@@ -196,3 +196,37 @@ def test_gate_refuses_tcp(listen, tmp_path):
     logins.write_text(f'allowed_logins = ["{ME}"]\n')
     with pytest.raises(SystemExit):
         gate.main(["--listen", listen, "--logins", str(logins)])
+
+
+def _handshake(port: int, path: str, signed_in: bool) -> bytes:
+    """A real WebSocket opening handshake, raw, so nothing in between can quietly drop the Upgrade headers."""
+    h = (f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+         f"Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nTailscale-User-Login: {ME}\r\n"
+         + (f"Cookie: {cookie()}\r\n" if signed_in else "") + "\r\n")
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as s:
+        s.sendall(h.encode())
+        return s.recv(4096)
+
+
+@pytest.mark.parametrize("path", ["/api/agent-shell/ws", "/api/voice/session/ws", "/api/ai/channel/ws", "/",
+                                  "/_next/webpack-hmr"])
+@pytest.mark.parametrize("signed_in", [True, False])
+def test_websocket_upgrades_are_refused_signed_in_or_not(stack, path, signed_in):
+    reply = _handshake(stack[0], path, signed_in)
+    status = reply.split(b"\r\n", 1)[0]
+    assert b" 101 " not in status and b" 403 " in status, reply[:200]
+    assert Upstream.seen == []
+
+
+def test_an_upgrade_header_on_a_plain_request_is_refused_before_the_sign_in(stack):
+    """An upgrade uvicorn hands over as plain HTTP (h2c here; a WebSocket one if no WebSocket library is installed)
+    is refused by the gate itself. A WebSocket upgrade without a handshake key uvicorn rejects first (400)."""
+    for signed_in in (True, False):
+        st, _, body = call(stack, "/api/health", headers={"Upgrade": "h2c", "Connection": "Upgrade, HTTP2-Settings"},
+                           signed_in=signed_in)
+        assert st == 403 and b"WebSockets are not available" in body
+        st, _, _ = call(stack, "/", headers={"Connection": "keep-alive, Upgrade"}, signed_in=signed_in)
+        assert st == 403
+        assert call(stack, "/", headers={"Upgrade": "websocket", "Connection": "Upgrade"},
+                    signed_in=signed_in)[0] in (400, 403)
+    assert Upstream.seen == []

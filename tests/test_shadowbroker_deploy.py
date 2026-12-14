@@ -55,6 +55,16 @@ def test_image_removes_tor_and_wormhole_and_puts_the_guard_first():
     assert "chown -R root:root /app" in DOCKERFILE and DOCKERFILE.rstrip().splitlines()[-3] == "USER backenduser"
 
 
+def test_image_has_no_agent_shell():
+    """Upstream's "Open Shell" terminal is a PTY shell in the backend over a WebSocket: gone from the image, not only
+    blocked at the gate, and the build fails if a route survives."""
+    assert "rm -f /app/routers/agent_shell.py /app/services/agent_shell_settings.py" in DOCKERFILE
+    assert "the agent shell is still in the image" in DOCKERFILE
+    assert DOCKERFILE.index("patch_backend.py /app") < DOCKERFILE.index("rm -f /app/routers/agent_shell.py")
+    assert 'agent_shell_router = APIRouter()  # Starlab' in patcher.AGENTSHELL_NEW
+    assert "_load_optional_router" not in patcher.AGENTSHELL_NEW
+
+
 LAYERS = '''x = 1
 active_layers: dict[str, bool] = {
     "flights": True,
@@ -107,12 +117,14 @@ def test_patcher_on_an_upstream_shaped_tree(tmp_path):
     (app / "services/fetchers/trains.py").write_text("import x\n\n" + patcher.TRAINS_OLD + "    return 1\n")
     (app / "services/fetchers/flights.py").write_text("class C:\n" + patcher.OPENSKY_OLD + "        return 2\n")
     (app / "services/tor_hidden_service.py").write_text(patcher.TORFIND_OLD + "    return '/usr/bin/tor'\n")
-    (app / "main.py").write_text("import os\n\ndef f():\n" + patcher.CARRIER_OLD)
+    (app / "main.py").write_text("import os\n\ndef f():\n" + patcher.CARRIER_OLD + "else:\n" + patcher.AGENTSHELL_OLD)
     patcher.main(str(app))
     assert "STARLAB_TRAINS_ENABLED" in (app / "services/fetchers/trains.py").read_text()
     assert "if not self.client_id:\n            return None" in (app / "services/fetchers/flights.py").read_text()
     assert "return None  # Starlab: no Tor" in (app / "services/tor_hidden_service.py").read_text()
     assert 'STARLAB_CARRIERS_ENABLED", "").strip().lower() == "true"' in (app / "main.py").read_text()
+    main_py = (app / "main.py").read_text()
+    assert "agent_shell_router = APIRouter()  # Starlab" in main_py and 'routers.agent_shell"' not in main_py
     with pytest.raises(SystemExit):                       # applying twice finds nothing to patch: refuses
         patcher.main(str(app))
 
@@ -274,3 +286,18 @@ def test_check_covers_the_s1_requirements():
 def test_scripts_parse(script):
     assert subprocess.run(["bash", "-n", str(SB / script)]).returncode == 0
     assert os.access(SB / script, os.X_OK)
+
+
+def test_check_world_tests_the_shell_and_websockets_and_the_live_layers():
+    check = (SB / "check-world.sh").read_text()
+    assert "sections: install lockdown tor guard routes ports feeds shell gate" in check
+    shell = check[check.index("if section shell; then"):check.index("# ---------------------------------------------------------------- view-only gate")]
+    for must in ("/app/routers/agent_shell.py", "/api/agent-shell/settings is gone (404)", "no shell WebSocket on 127.0.0.1:8759",
+                 "gate, signed in: WebSocket to $p refused", "any Upgrade header refused", "via Serve https:8446",
+                 "grep -q ' 101 '"):
+        assert must in shell, must
+    for layer in ("telegram_osint", "global_incidents", "ukraine_frontline", "correlations", "ai_intel", "ships_cargo"):
+        assert layer in check, layer
+    for env in ("NEWS_ENABLED", "FINANCIAL_ENABLED", "PREDICTION_MARKETS_ENABLED", "TELEGRAM_OSINT_ENABLED", "MESH_RNS_ENABLED"):
+        assert f"{env} " in check or f"{env}\n" in check or f" {env}" in check, env
+    assert "outbound only to https (443) and http (80)" in check
