@@ -10,9 +10,10 @@
 #      whatever happens, even on an error.
 #   2. Refuses to write anything if it is empty, isn't a plain token (contains BROKER_TOKEN= or anything but
 #      letters, digits, - and _), or equals the token already in a file (that file: "unchanged").
-#   3. Updates the BROKER_TOKEN= line in tommy's ~/.config/observatory/broker.env (obsagent) and in
-#      /var/lib/brain/.config/starlab-brain/broker.env (brain-api, starlab-alerts, starlab-heartbeat), keeping each
-#      file's owner and mode, then restarts only the services whose copy changed.
+#   3. Updates the BROKER_TOKEN= line in /var/lib/brain/.config/starlab-brain/broker.env (brain-api, starlab-alerts,
+#      starlab-heartbeat) and in tommy's ~/.config/observatory/broker.env (obsagent), keeping each file's owner and
+#      mode, then restarts only the services whose copy changed. obsagent was retired in brain M0: when its user unit
+#      is neither active nor enabled, its copy is skipped (left as it is, for you to delete) and nothing restarts it.
 #   4. Waits 30 s and checks each restarted service is active with no 401 in its log since the restart.
 #
 # Sending the token without SSH from monkeybrain to observatory, on observatory:
@@ -35,7 +36,13 @@ esac
 cleanup() { rm -f "${HELPER:-}"; [ -n "$FROM" ] && [ -e "$FROM" ] && { shred -u "$FROM" 2>/dev/null || rm -f "$FROM"; }; }
 trap cleanup EXIT
 [ "$(id -un)" = tommy ] || err "run it as tommy, not with sudo (it asks for sudo itself)"
-[ -f "$AGENT_FILE" ] || err "$AGENT_FILE missing"
+# obsagent (the old Slack bot) was retired in brain M0: skip its copy unless its unit is still running or enabled
+AGENT=1
+if ! systemctl --user is-active --quiet obsagent 2>/dev/null && ! systemctl --user is-enabled --quiet obsagent 2>/dev/null; then
+  AGENT=0
+else
+  [ -f "$AGENT_FILE" ] || err "$AGENT_FILE missing, but obsagent is active or enabled"
+fi
 
 HELPER=$(mktemp)
 cat > "$HELPER" <<'PY'
@@ -75,8 +82,13 @@ else
     || err "could not fetch the token from $OBS_HOST over SSH"
 fi
 
-printf 'agent copy (%s): ' "$AGENT_FILE"
-agent=$(printf '%s' "$TOKEN" | python3 "$HELPER" "$AGENT_FILE"); echo "$agent"
+if [ "$AGENT" = 1 ]; then
+  printf 'agent copy (%s): ' "$AGENT_FILE"
+  agent=$(printf '%s' "$TOKEN" | python3 "$HELPER" "$AGENT_FILE"); echo "$agent"
+else
+  agent=skipped
+  echo "agent copy: skipped (obsagent is stopped and disabled; $AGENT_FILE left as it is, delete it yourself)"
+fi
 printf 'brain copy (%s): ' "$BRAIN_FILE"
 brain=$(printf '%s' "$TOKEN" | sudo python3 "$HELPER" "$BRAIN_FILE"); echo "$brain"
 unset TOKEN

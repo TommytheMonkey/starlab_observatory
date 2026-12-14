@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # Rotate the broker token and update every program on observatory that holds a copy, in one step:
 #
-#   sudo /home/tommy/starlab-rfobs/deploy/rotate-all-observatory.sh
+#   sudo /home/tommy/starlab-rotate/deploy/rotate-all-observatory.sh
 #
-#   1. Refuses unless it is quiet: no recording running and no reservation starting within GUARD_MIN (10) minutes.
+#   1. Refuses unless it is quiet: no recording running and no reservation starting within GUARD_MIN (20) minutes.
 #   2. Runs ~/starlab-dev/deploy/rotate-broker-token.sh: a new token in Starlab's token file and in
 #      ~tommy/.config/observatory/broker.env (the bare token, one line), restarts Starlab and the pirate watch, and
 #      checks Starlab takes the new token and refuses the old one.
-#   3. Restarts the four that read the token only at startup: the RF log, the RF observatory, the SSTV watch and
-#      Stratolink.
-#   4. Checks each control endpoint (Starlab, pirate watch, SSTV watch, Stratolink, RF log, RF observatory) accepts
-#      the new token and refuses the old one, that every lease held before is held again by the same owner, and runs
+#   3. Restarts the others that read the token only at startup: the RF log, the RF observatory, the SSTV watch,
+#      Stratolink, 2m Sats, Sonde Watch, the Aircraft Tracker (ADS-B) and the Sub-GHz watch.
+#   4. Checks each control endpoint (Starlab, pirate watch, SSTV watch, Stratolink, RF log, RF observatory, 2m Sats,
+#      Sonde Watch, ADS-B, Sub-GHz) accepts the new token and refuses the old one, that every lease held before is held again by the same owner, and runs
 #      deploy/rflog/check-rfobs.sh.
 #
 # Then, on monkeybrain: deploy/monkeybrain-update-token.sh (obsagent and the Starlab Brain keep their own copies).
@@ -20,8 +20,9 @@ ROTATE=/home/tommy/starlab-dev/deploy/rotate-broker-token.sh
 COPY=/home/tommy/.config/observatory/broker.env
 CHECK=/home/tommy/starlab-rfobs/deploy/rflog/check-rfobs.sh
 PY=/opt/starlab/venv/bin/python3
-GUARD_MIN=${GUARD_MIN:-10}
-RESTART=(starlab-rf-log starlab-rf-observatory starlab-sstv-watch starlab-stratolink)
+GUARD_MIN=${GUARD_MIN:-20}
+RESTART=(starlab-rf-log starlab-rf-observatory starlab-sstv-watch starlab-stratolink
+         starlab-sats2m starlab-sonde starlab-adsb starlab-subghz)
 say() { printf '%s  %s\n' "$(date '+%H:%M:%S')" "$*"; }
 die() { say "STOPPED: $*"; exit 1; }
 [ "$(id -u)" = 0 ] || die "run it with sudo"
@@ -74,7 +75,7 @@ say "rotating"
 hdr new
 cmp -s "$WORK/old" "$WORK/new" && die "the token in $COPY did not change"
 
-# 3. the four that read the token only at startup
+# 3. the others that read the token only at startup
 say "restarting ${RESTART[*]}"
 systemctl restart "${RESTART[@]}"
 
@@ -82,8 +83,9 @@ systemctl restart "${RESTART[@]}"
 PW_HOST=$(PIRATEWATCH_CONFIG=/home/tommy/.config/starlab/piratewatch.toml HOME=/home/tommy "$PY" -c \
   'from aobs.piratewatch.config import load; print(load().control_host)' 2>/dev/null || echo 127.0.0.1)
 ENDPOINTS=("127.0.0.1:8751/v1/state" "$PW_HOST:8752/v1/piratewatch" "127.0.0.1:8753/v1/sstvwatch"
-           "127.0.0.1:8754/v1/stratolink" "127.0.0.1:8757/v1/rflog" "127.0.0.1:8760/v1/rfobs/overview")
-NAMES=(Starlab "pirate watch" "SSTV watch" Stratolink "RF log" "RF observatory")
+           "127.0.0.1:8754/v1/stratolink" "127.0.0.1:8757/v1/rflog" "127.0.0.1:8760/v1/rfobs/overview"
+           "127.0.0.1:8766/v1/sats2m" "127.0.0.1:8764/v1/sonde" "127.0.0.1:8762/v1/adsb" "127.0.0.1:8763/v1/subghz")
+NAMES=(Starlab "pirate watch" "SSTV watch" Stratolink "RF log" "RF observatory" "2m Sats" "Sonde Watch" ADS-B Sub-GHz)
 fail=0
 for i in "${!ENDPOINTS[@]}"; do
   u="http://${ENDPOINTS[$i]}"; n=${NAMES[$i]}; new=000
@@ -95,7 +97,7 @@ for i in "${!ENDPOINTS[@]}"; do
   if [ "$new" = 200 ] && [ "$old" = 401 ]; then say "ok    $n: new token accepted, old refused"
   else say "FAIL  $n: new token HTTP $new, old token HTTP $old"; fail=1; fi
 done
-for _ in $(seq 40); do                              # the RF log and the SSTV watch take their leases again
+for _ in $(seq 40); do                              # the watches take their leases again
   leases "$WORK/new" > "$WORK/leases-after"
   [ -z "$(comm -23 <(sort "$WORK/leases-before") <(sort "$WORK/leases-after"))" ] && break
   sleep 3
