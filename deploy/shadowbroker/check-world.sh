@@ -2,7 +2,7 @@
 # World Watch (ShadowBroker) S1 checks. Read-only for the running install; the route tests run against a throwaway
 # copy of the backend (same image, empty temp data dir, --network none), never against the live one.
 #
-#   sudo deploy/shadowbroker/check-world.sh [--only SECTION]     sections: install lockdown tor guard routes ports feeds gate
+#   sudo deploy/shadowbroker/check-world.sh [--only SECTION]     sections: install lockdown tor guard routes ports feeds shell gate
 #
 # Exit 0 only if every check passed. The report is in /var/tmp/world-check-<time>/ (no secrets in it).
 set -uo pipefail
@@ -185,9 +185,51 @@ if section feeds; then
   curl -s -m 10 -H "X-Admin-Key: $key" http://127.0.0.1:8759/api/layers > "$REPORT/layers.json"; unset key
   on=$(python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(",".join(sorted(k for k,v in d.get("layers",{}).items() if v)))' "$REPORT/layers.json" 2>/dev/null)
   check "only the World layers fetch (on: $on)" test "$on" = "earthquakes,flights,gps_jamming,jets,kiwisdr,military,private,satellites,tracked,volcanoes,weather_alerts"
-  for n in cctv telegram_osint global_incidents sigint_meshtastic sigint_aprs ships_cargo; do
+  # the UI shows some of these as on/LIVE: that is the browser's display default; the backend's switch is what fetches
+  for n in cctv telegram_osint global_incidents ukraine_frontline ukraine_alerts correlations contradictions ai_intel \
+           sigint_meshtastic sigint_aprs ships_cargo ships_military ships_civilian ships_passenger ships_tracked_yachts \
+           crowdthreat; do
     check "layer $n is off" sh -c "python3 -I -c 'import json,sys; sys.exit(json.load(open(sys.argv[1]))[\"layers\"].get(sys.argv[2]) is not False)' '$REPORT/layers.json' $n"
   done
+  for v in NEWS_ENABLED FINANCIAL_ENABLED FIMI_ENABLED CROWDTHREAT_ENABLED PREDICTION_MARKETS_ENABLED TELEGRAM_OSINT_ENABLED \
+           MESH_RNS_ENABLED STARLAB_CARRIERS_ENABLED STARLAB_TRAINS_ENABLED; do
+    check "$v=false (fetcher without a layer switch)" test "$(envof $B $v)" = false
+  done
+  # what the backend actually connects to: 2 minutes of its TCP table, each remote matched to the hosts World Watch
+  # is meant to reach (resolved now; CDNs rotate, so an unmatched address is a warning to look at, not a failure)
+  : > "$REPORT/outbound.raw"
+  for _ in $(seq 60); do docker exec $B sh -c 'cat /proc/net/tcp /proc/net/tcp6' >> "$REPORT/outbound.raw" 2>/dev/null; sleep 2; done
+  python3 -I - "$REPORT/outbound.raw" > "$REPORT/outbound.txt" <<'PY'
+import ipaddress, socket, sys
+ALLOWED = ["api.adsb.lol", "opendata.adsb.fi", "api.airplanes.live", "earthquake.usgs.gov", "api.weather.gov",
+           "webservices.volcano.si.edu", "celestrak.org", "tle.ivanstanojevic.me", "services.swpc.noaa.gov",
+           "api.rainviewer.com", "tilecache.rainviewer.com", "www.rainviewer.com", "kiwisdr.com", "rx.linkfanel.net"]
+known = {}
+for h in ALLOWED:
+    try:
+        for a in socket.getaddrinfo(h, 443, proto=socket.IPPROTO_TCP):
+            known.setdefault(a[4][0], h)
+    except OSError:
+        pass
+seen = set()
+for line in open(sys.argv[1]):
+    f = line.split()
+    if len(f) < 4 or f[0] == "sl" or f[3] == "0A":
+        continue
+    h, port = f[2].split(":")
+    b = bytes.fromhex(h)
+    ip = socket.inet_ntoa(b[::-1]) if len(b) == 4 else str(ipaddress.IPv6Address(b"".join(b[i:i+4][::-1] for i in range(0, 16, 4))))
+    ip = ip.removeprefix("::ffff:")
+    if int(port, 16) == 0 or ipaddress.ip_address(ip).is_private or ipaddress.ip_address(ip).is_loopback:
+        continue
+    seen.add((ip, int(port, 16)))
+for ip, port in sorted(seen):
+    print(f"{ip}:{port} {known.get(ip, 'UNMATCHED')}")
+PY
+  sed 's/^/        /' "$REPORT/outbound.txt"
+  check "outbound only to https (443) and http (80)" sh -c "! awk '{split(\$1,a,\":\"); p=a[length(a)]; if (p!=443 && p!=80) bad=1} END{exit !bad}' '$REPORT/outbound.txt'"
+  if grep -q UNMATCHED "$REPORT/outbound.txt"; then warn "outbound to addresses no expected host resolves to (CDN rotation, or a new fetcher): see above"
+  else pass "every outbound connection goes to a host World Watch is meant to reach"; fi
   curl -s -m 10 -o /dev/null -D "$REPORT/ui-headers.txt" http://127.0.0.1:8758/
   check "UI: X-Frame-Options DENY" grep -qi '^x-frame-options: *DENY' "$REPORT/ui-headers.txt"
   check "UI: enforced CSP has frame-ancestors 'none'" grep -qiE "^content-security-policy: .*frame-ancestors 'none'" "$REPORT/ui-headers.txt"
@@ -198,6 +240,61 @@ if section feeds; then
   elif [ "$kb" -gt 1572864 ]; then warn "$DATA uses $((kb/1024)) MB (budget 2 GB, warn at 1.5 GB)"
   else pass "$DATA uses $((kb/1024)) MB of its 2 GB budget"; fi
   docker stats --no-stream --format '{{.Name}} cpu={{.CPUPerc}} mem={{.MemUsage}} net={{.NetIO}} block={{.BlockIO}}' $B $F | tee "$REPORT/stats.txt" | sed 's/^/        /'
+fi
+
+# ---------------------------------------------------------------- no shell, no terminal, no WebSockets
+if section shell; then
+  head1 "no agent shell or terminal; no WebSocket through the gate"
+  ws() {  # ws HOST PORT PATH [extra header lines] -> the handshake's status line (101 = a WebSocket was opened)
+    python3 -I - "$@" <<'PY'
+import socket, ssl, sys
+host, port, path = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+extra = "".join(f"{h}\r\n" for h in sys.argv[4:])
+req = (f"GET {path} HTTP/1.1\r\nHost: {host}:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+       f"Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n{extra}\r\n").encode()
+if host.startswith("/"):
+    s = socket.socket(socket.AF_UNIX); s.settimeout(10); s.connect(host)
+else:
+    s = socket.create_connection((host, port), timeout=10)
+    if port == 8446:
+        s = ssl.create_default_context().wrap_socket(s, server_hostname=host)
+s.sendall(req)
+print(s.recv(4096).split(b"\r\n", 1)[0].decode(errors="replace"))
+PY
+  }
+  check "the backend image has no agent shell module" sh -c "! docker exec $B sh -c 'ls /app/routers/agent_shell.py /app/services/agent_shell_ws_token.py' 2>/dev/null"
+  check "backend: /api/agent-shell/settings is gone (404)" test "$(curl -s -m 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:8759/api/agent-shell/settings)" = 404
+  r=$(ws 127.0.0.1 8759 /api/agent-shell/ws 'Origin: http://127.0.0.1:8759')
+  check "backend: no shell WebSocket on 127.0.0.1:8759 (got: $r)" sh -c "! echo '$r' | grep -q ' 101 '"
+  check "the backend runs only uvicorn (no shell processes)" sh -c "[ \"\$(procs $B | grep -vc uvicorn)\" = 0 ]"
+  SOCK=/run/starlab-world-gate/gate.sock
+  if [ -S $SOCK ]; then
+    me=$(grep -oE '"[^"]+@[^"]+"' /etc/starlab/world-gate.toml | head -1 | tr -d '"')
+    ck=$(/opt/starlab/venv/bin/python -c 'import time; from aobs.config import load_config; from aobs.web.auth import sign
+c = load_config("/etc/starlab/starlab.toml"); e = int(time.time()) + 60; print(f"aobs_rf={e}.{sign(c, \"session\", e)}")')
+    for p in /api/agent-shell/ws /api/voice/session/ws /api/ai/channel/ws /; do
+      r=$(ws $SOCK 0 $p "Tailscale-User-Login: $me" "Cookie: $ck")
+      check "gate, signed in: WebSocket to $p refused (got: $r)" sh -c "echo '$r' | grep -qE ' 40[034] ' && ! echo '$r' | grep -q ' 101 '"
+    done
+    c=$(curl -s -m 10 --unix-socket $SOCK -o /dev/null -w '%{http_code}' -H "Tailscale-User-Login: $me" -H "Cookie: $ck" \
+        -H 'Upgrade: h2c' -H 'Connection: Upgrade' http://world/api/health)
+    check "gate, signed in: any Upgrade header refused (got $c)" test "$c" = 403
+    c=$(curl -s -m 10 --unix-socket $SOCK -o /dev/null -w '%{http_code}' -H "Tailscale-User-Login: $me" -H "Cookie: $ck" http://world/api/agent-shell/ws-token)
+    check "gate, signed in: /api/agent-shell/ws-token refused (got $c)" test "$c" = 404
+    # through Tailscale Serve (https:8446), the way a browser comes in; no session needed to show upgrades are refused
+    fqdn=$(tailscale status --self --json 2>/dev/null | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))' 2>/dev/null || true)
+    if [ -n "$fqdn" ]; then
+      for p in /api/agent-shell/ws /; do
+        r=$(ws "$fqdn" 8446 $p)
+        check "via Serve https:8446: WebSocket to $p refused (got: $r)" sh -c "echo '$r' | grep -qE ' 40[0-9] ' && ! echo '$r' | grep -q ' 101 '"
+      done
+    else
+      warn "this machine's tailnet name is unknown: the https:8446 (Serve) WebSocket checks were skipped"
+    fi
+    unset ck
+  else
+    warn "no gate socket ($SOCK): gate WebSocket checks skipped"
+  fi
 fi
 
 # ---------------------------------------------------------------- view-only gate (S2)
@@ -225,6 +322,7 @@ c = load_config("/etc/starlab/starlab.toml"); e = int(time.time()) + 60; print(f
   done
   check "POST /api/admin/session refused (405)" test "$(g POST /api/admin/session "$me" "$ck")" = 405
   for p in /api/settings/api-keys /api/mesh/status /api/wormhole/status /api/ai/tools /api/osint/dns /api/agent-shell/ws \
+           /api/infonet /api/mesh/infonet/status /api/mesh/rns/status /api/settings/node /api/wormhole/connect \
            /api/voice/session /api/tools/shodan/search /api/region-dossier /api/geocode /api/route-report /api/cctv \
            /api/admin/session '/api//mesh/status' '/api/%6Desh/status' '/api/x/../mesh/status'; do
     c=$(g GET "$p" "$me" "$ck")
