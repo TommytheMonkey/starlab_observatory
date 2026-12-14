@@ -58,3 +58,9 @@ def test_names_match_endpoints():
 
 def test_guard_is_20_minutes():
     assert "GUARD_MIN=${GUARD_MIN:-20}" in SCRIPT
+
+
+def test_rotation_never_upgrades():
+    assert 'NO_UPGRADE=1 "$ROTATE"' in SCRIPT
+    rotate = (ROOT / "deploy/rotate-broker-token.sh").read_text()
+    assert '[ -z "${NO_UPGRADE:-}" ] && [ "$installed" != "$head" ]' in rotate

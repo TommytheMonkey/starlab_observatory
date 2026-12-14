@@ -4,8 +4,8 @@
 #   sudo /home/tommy/starlab-rotate/deploy/rotate-all-observatory.sh
 #
 #   1. Refuses unless it is quiet: no recording running and no reservation starting within GUARD_MIN (20) minutes.
-#   2. Runs ~/starlab-dev/deploy/rotate-broker-token.sh: a new token in Starlab's token file and in
-#      ~tommy/.config/observatory/broker.env (the bare token, one line), restarts Starlab and the pirate watch, and
+#   2. Runs rotate-broker-token.sh (next to this script) with NO_UPGRADE=1, so it restarts but never upgrades: a new
+#      token in Starlab's token file and in ~tommy/.config/observatory/broker.env (the bare token, one line), restarts Starlab and the pirate watch, and
 #      checks Starlab takes the new token and refuses the old one.
 #   3. Restarts the others that read the token only at startup: the RF log, the RF observatory, the SSTV watch,
 #      Stratolink, 2m Sats, Sonde Watch, the Aircraft Tracker (ADS-B) and the Sub-GHz watch.
@@ -16,7 +16,7 @@
 # Then, on monkeybrain: deploy/monkeybrain-update-token.sh (obsagent and the Starlab Brain keep their own copies).
 # Tokens are never printed or put on a command line: curl reads its header from a root-only file.
 set -euo pipefail
-ROTATE=/home/tommy/starlab-dev/deploy/rotate-broker-token.sh
+ROTATE=$(dirname "$(readlink -f "$0")")/rotate-broker-token.sh   # the copy next to this one
 COPY=/home/tommy/.config/observatory/broker.env
 CHECK=/home/tommy/starlab-rfobs/deploy/rflog/check-rfobs.sh
 PY=/opt/starlab/venv/bin/python3
@@ -71,7 +71,7 @@ say "leases before: $(tr '\n' ';' < "$WORK/leases-before")"
 
 # 2. rotate (Starlab + pirate watch). Its monkeybrain instructions are replaced by monkeybrain-update-token.sh.
 say "rotating"
-"$ROTATE" | sed '/^=== monkeybrain/,$d'
+NO_UPGRADE=1 "$ROTATE" | sed '/^=== monkeybrain/,$d'
 hdr new
 cmp -s "$WORK/old" "$WORK/new" && die "the token in $COPY did not change"
 

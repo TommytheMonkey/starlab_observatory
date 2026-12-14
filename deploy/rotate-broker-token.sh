@@ -64,7 +64,8 @@ say "new token written (old one kept as $TOKEN_FILE.old-$STAMP)"
 
 installed=$(sed -E 's/^.*\+([0-9a-f]+).*$/\1/' /opt/starlab/VERSION)
 head=$(git -C "$DEV" rev-parse --short HEAD)
-if [ "$installed" != "$head" ] && git -C "$DEV" merge-base --is-ancestor "$installed" "$head" 2>/dev/null; then
+# NO_UPGRADE=1 (rotate-all-observatory.sh sets it): restart only, whatever HEAD is; a rotation never changes the code
+if [ -z "${NO_UPGRADE:-}" ] && [ "$installed" != "$head" ] && git -C "$DEV" merge-base --is-ancestor "$installed" "$head" 2>/dev/null; then
   # install.sh copies whatever is in the folder, and $DEV can hold another session's unfinished edits: build from a
   # clean checkout of the committed HEAD instead
   CLEAN=$(mktemp -d /tmp/starlab-deploy-XXXXXX); chown tommy:tommy "$CLEAN"; rmdir "$CLEAN"
