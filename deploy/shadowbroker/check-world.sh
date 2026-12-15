@@ -23,6 +23,10 @@ section() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
 head1() { printf '\n== %s\n' "$*" | tee -a "$REPORT/summary.txt"; }
 # shellcheck disable=SC1091
 . "$HERE/PINS"
+# a 60-second Starlab session cookie, signed with Starlab's own key (root reads it); never written anywhere.
+# No f-string: a backslash-escaped quote inside {...} is a SyntaxError on every Python.
+session_cookie() { /opt/starlab/venv/bin/python -I -c 'import time; from aobs.config import load_config; from aobs.web.auth import sign
+c = load_config("/etc/starlab/starlab.toml"); e = int(time.time()) + 60; print("aobs_rf=%d.%s" % (e, sign(c, "session", e)))'; }
 envof() { docker inspect "$1" --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n "s/^$2=//p" | head -1; }
 procs() { docker exec "$1" sh -c 'for p in /proc/[0-9]*; do tr "\0" " " < $p/cmdline 2>/dev/null; echo; done' 2>/dev/null | grep -v '^$' | grep -v 'for p in'; }
 listens() {  # LISTEN sockets inside a container's network namespace, as ip:port
@@ -270,8 +274,7 @@ PY
   SOCK=/run/starlab-world-gate/gate.sock
   if [ -S $SOCK ]; then
     me=$(grep -oE '"[^"]+@[^"]+"' /etc/starlab/world-gate.toml | head -1 | tr -d '"')
-    ck=$(/opt/starlab/venv/bin/python -c 'import time; from aobs.config import load_config; from aobs.web.auth import sign
-c = load_config("/etc/starlab/starlab.toml"); e = int(time.time()) + 60; print(f"aobs_rf={e}.{sign(c, \"session\", e)}")')
+    ck=$(session_cookie)
     for p in /api/agent-shell/ws /api/voice/session/ws /api/ai/channel/ws /; do
       r=$(ws $SOCK 0 $p "Tailscale-User-Login: $me" "Cookie: $ck")
       check "gate, signed in: WebSocket to $p refused (got: $r)" sh -c "echo '$r' | grep -qE ' 40[034] ' && ! echo '$r' | grep -q ' 101 '"
@@ -304,9 +307,7 @@ if section gate && { [ "$ONLY" = gate ] || [ -f /etc/systemd/system/starlab-worl
   check "starlab-world-gate.service active" systemctl is-active -q starlab-world-gate.service
   check "socket is starlab's, mode 600" test "$(stat -c '%U %a' $SOCK 2>/dev/null)" = "starlab 600"
   me=$(grep -oE '"[^"]+@[^"]+"' /etc/starlab/world-gate.toml | head -1 | tr -d '"')
-  # a 60-second Starlab session, signed with Starlab's own key (root reads it); never written anywhere
-  ck=$(/opt/starlab/venv/bin/python -c 'import time; from aobs.config import load_config; from aobs.web.auth import sign
-c = load_config("/etc/starlab/starlab.toml"); e = int(time.time()) + 60; print(f"aobs_rf={e}.{sign(c, \"session\", e)}")')
+  ck=$(session_cookie)
   g() {  # g METHOD PATH [login] [cookie] -> "code" ; headers in $REPORT/gate-headers.txt
     curl -s -m 20 --path-as-is --unix-socket $SOCK -o /dev/null -D "$REPORT/gate-headers.txt" -w '%{http_code}' -X "$1" \
       ${3:+-H "Tailscale-User-Login: $3"} ${4:+-H "Cookie: $4"} -H 'Accept: text/html' "http://world$2"; }

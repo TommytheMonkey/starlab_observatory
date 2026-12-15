@@ -301,3 +301,24 @@ def test_check_world_tests_the_shell_and_websockets_and_the_live_layers():
     for env in ("NEWS_ENABLED", "FINANCIAL_ENABLED", "PREDICTION_MARKETS_ENABLED", "TELEGRAM_OSINT_ENABLED", "MESH_RNS_ENABLED"):
         assert f"{env} " in check or f"{env}\n" in check or f" {env}" in check, env
     assert "outbound only to https (443) and http (80)" in check
+
+
+@pytest.mark.parametrize("script", ["setup-world.sh", "check-world.sh"])
+def test_inline_python_compiles(script):
+    """Every single-quoted `python -c '...'` body must be valid Python as the shell passes it (check-world's session
+    cookie used \\"session\\" inside an f-string expression: a SyntaxError on every Python, so every signed-in gate
+    check got 401). Bodies inside a double-quoted `sh -c "..."` are skipped: that shell unescapes them first."""
+    text = (SB / script).read_text()
+    found = 0
+    for m in re.finditer(r"python3?(?: -I)? -c '([^']*)'", text):
+        line = text[text.rfind("\n", 0, m.start()) + 1:m.start()]
+        if 'sh -c "' in line:
+            continue
+        compile(m.group(1), f"{script}:{text.count(chr(10), 0, m.start()) + 1}", "exec")
+        found += 1
+    assert found
+
+
+def test_check_world_mints_the_session_cookie_once():
+    assert CHECK.count('sign(c, "session", e)') == 1
+    assert CHECK.count("$(session_cookie)") == 2
