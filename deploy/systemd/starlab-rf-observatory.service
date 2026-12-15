@@ -1,6 +1,6 @@
 [Unit]
 Description=Starlab RF observatory (device inventory, analytics and discoveries from the RF log's rtl_433 decodes; reads only)
-Documentation=file:///home/tommy/starlab-bluewatch/docs/rf-observatory.md
+Documentation=file:///home/tommy/starlab-dev/docs/rf-observatory.md
 Wants=network-online.target
 After=network-online.target starlab-rf-log.service
 RequiresMountsFor=/data/archive

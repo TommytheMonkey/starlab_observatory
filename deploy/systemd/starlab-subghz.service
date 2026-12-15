@@ -1,6 +1,6 @@
 [Unit]
 Description=Starlab Sub-GHz watch (YARD Stick One band monitor and burst log, receive only)
-Documentation=file:///home/tommy/starlab-yardstick/docs/subghz.md
+Documentation=file:///home/tommy/starlab-dev/docs/subghz.md
 Wants=network-online.target
 After=network-online.target starlab.service
 RequiresMountsFor=/data/archive

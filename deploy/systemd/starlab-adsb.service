@@ -1,6 +1,6 @@
 [Unit]
 Description=Starlab Aircraft Tracker (ADS-B: readsb on OBS-R09 + discone while its page is open, receive only, feeds nobody)
-Documentation=file:///home/tommy/starlab-aircraft/docs/aircraft-tracker.md
+Documentation=file:///home/tommy/starlab-dev/docs/aircraft-tracker.md
 Wants=network-online.target
 After=network-online.target starlab.service
 RequiresMountsFor=/data/archive

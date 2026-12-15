@@ -2,8 +2,9 @@
 
 auto_rx runs as the watch's child, never on its own: it opens the receiver only while the watch holds the broker
 lease. Its own web page listens on 127.0.0.1 only. Decodes come to the watch as auto_rx's "payload summary" UDP
-packets, sent to 127.0.0.1 only. Nothing goes to SondeHub unless upload is on (with Tommy's callsign), and the station's
-position goes there only with share_position as well. APRS, email and the rotator stay off.
+packets, sent to 127.0.0.1 only. Nothing goes to SondeHub unless upload is on (with Tommy's callsign): then each decode,
+the callsign, the antenna text and auto_rx's version. The station's position goes there only with share_position as
+well (off: auto_rx is given no listener position to send). APRS, email and the rotator stay off.
 """
 from __future__ import annotations
 

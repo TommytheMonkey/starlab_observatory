@@ -1,6 +1,6 @@
 [Unit]
 Description=Starlab RF log watch (rtl_433 on OBS-R09, discone, for BlueWatch's RF log, receive only)
-Documentation=file:///home/tommy/starlab-bluewatch/docs/rflog.md
+Documentation=file:///home/tommy/starlab-dev/docs/rflog.md
 Wants=network-online.target
 After=network-online.target starlab.service
 RequiresMountsFor=/data/archive

@@ -4,8 +4,10 @@ NWS weather balloons (radiosondes) on 400–406 MHz, decoded by
 [radiosonde_auto_rx](https://github.com/projecthorus/radiosonde_auto_rx) 1.9.0 on **OBS-R07**:
 M2 Eggbeater 400–470 › Nooelec FM bandstop › Nooelec LaNA WB (powered by the V4's bias tee) › RTL-SDR Blog V4.
 
-Nearby launch sites: Greensboro NC (KGSO), Blacksburg VA (KRNK) and Morehead City/Newport NC (KMHX) fly GRAW DFM-17,
-and Sterling VA (KLWX) flies Vaisala RS41-NG. Launches are around 11:00Z and 23:00Z, and flights last about 2 hours.
+Nearby launch sites (upper-air codes, from SondeHub's site list): Greensboro NC (GSO), Blacksburg VA (RNK),
+Newport/Morehead City NC (MHX) and Charleston SC (CHS) fly GRAW DFM-17; Sterling VA (IAD, Dulles) flies Vaisala RS41-NG
+and DFM-17. Launches are around 11:00Z and 23:00Z, and flights last about 2 hours. Most of what R07 hears is Charleston
+(403.61 MHz, 250-370 km away) and Greensboro (403.40 MHz in December 2026).
 
 ## R07 is shared, and the ISS always wins
 
@@ -49,16 +51,23 @@ The older `/opt/radiosonde_auto_rx` (root, 2026-10-05) is left in place. Nothing
 
 - **Always:** SondeHub's Tawhiri predictor, once a minute per sonde in flight. It gets the sonde's position, never the
   station's.
-- **With upload on:** SondeHub's per-site list, for the launch-site match.
-- **Only with upload on and a callsign:** auto_rx's own telemetry upload to SondeHub.
+- **Always:** SondeHub's per-site lists, for the launch-site match (read-only GETs; nothing of the station's goes).
+- **Only with upload on and a callsign:** auto_rx's own telemetry upload to SondeHub: each decode, the callsign, the
+  antenna text and auto_rx's version.
 - The station's position goes to SondeHub only if **Show the station on SondeHub's map** is also on.
 - APRS, email and the rotator stay off.
 
 ## Launch site
 
-With upload on, the launch site is SondeHub's own match (`/sondes/site/<station>`). Otherwise, or when SondeHub doesn't
-know the sonde yet, it's a guess: the nearest of the four sites to where the sonde was first heard. It's only made
-if the sonde was below 12 km and within 120 km of a site. The page marks guesses with `?`.
+While a sonde flies, the launch site is SondeHub's own match (`/sondes/site/<station>`, which lists each site's latest
+sondes by bare serial: `26055582` for our `DFM-26055582`). Until SondeHub knows it, it's a guess: the nearest of the five
+sites to where the sonde was first heard, made only if the sonde was below 12 km and within 120 km of a site. The page
+marks guesses with `?`.
+
+Older flights: `python -m aobs.sonde rematch [SERIAL ...] [--dry-run]` reads SondeHub's archive of each sonde
+(`/sonde/<serial>`, up to a few MB) and takes its `launch_site`, else the nearest site to the first fix other stations
+sent (source `sondehub_track`; R07 often first hears a sonde above 12 km, they hear the climb). With no serials it
+does every flight SondeHub hasn't named. It writes only the site columns, so the watch can keep running.
 
 ## The page
 

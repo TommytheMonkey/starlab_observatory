@@ -29,7 +29,8 @@ CALLSIGN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_/.-]{2,31}")
 @dataclasses.dataclass
 class Settings:
     receiver: str = "OBS-R07"
-    antenna: str = "M2 Eggbeater 400-470 › FM bandstop › LaNA WB"   # shown on the page; says nothing to auto_rx
+    antenna: str = "M2 Eggbeater 400-470 › FM bandstop › LaNA WB"   # shown on the page; with SondeHub upload on,
+    # auto_rx sends it too, as uploader_antenna (ASCII: › becomes -)
     lat: float | None = None
     lon: float | None = None
     alt_m: float = 0.0

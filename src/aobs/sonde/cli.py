@@ -1,5 +1,5 @@
 """python -m aobs.sonde run | status | flights [DAY] | start [MINUTES] | stop | basemap [--radius-nm N]
-(SONDE_CONFIG for the settings)"""
+| rematch [SERIAL ...] [--dry-run]   (SONDE_CONFIG for the settings)"""
 from __future__ import annotations
 
 import argparse
@@ -25,6 +25,37 @@ def _api(s, path: str, body: dict | None = None) -> dict:
         return {"error": exc.code, **json.loads(exc.read() or b"{}")}
 
 
+def rematch(s, serials: list[str], dry_run: bool, find=None) -> int:
+    """Each flight's site from SondeHub's archive; only a flight SondeHub (or its track) names is changed. Safe while
+    the watch runs: it writes only the site columns of flights, one row at a time."""
+    from . import sites
+    from .store import Store
+    store = Store(s.path("sonde.sqlite3"))
+    find = find or (lambda serial: sites.rematch(serial, s.sondehub_url))
+    if serials:
+        flights = [store.by_serial(x) or {"serial": x, "missing": True} for x in serials]
+    else:
+        flights = [f for f in store.flights(limit=1_000_000) if f.get("site_source") != "sondehub"]
+    bad = 0
+    for fl in sorted(flights, key=lambda f: f.get("first_heard") or ""):
+        serial, was = fl["serial"], f"{fl.get('site') or '-'} ({fl.get('site_source') or 'none'})"
+        if fl.get("missing"):
+            print(f"{serial:16} not in the sonde database"); bad += 1
+            continue
+        try:
+            site, source = find(serial)
+        except Exception as exc:                                          # noqa: BLE001
+            print(f"{serial:16} {was:22} -> SondeHub failed: {exc}"); bad += 1
+            continue
+        if not source:
+            print(f"{serial:16} {was:22} -> SondeHub says nothing; kept")
+            continue
+        print(f"{serial:16} {was:22} -> {site['code']} ({source})" + (" [dry run]" if dry_run else ""))
+        if not dry_run:
+            store.set_site(serial, site["code"], source, sites.now_iso())
+    return 1 if bad else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m aobs.sonde", description=__doc__)
     ap.add_argument("--config")
@@ -39,8 +70,14 @@ def main(argv: list[str] | None = None) -> int:
     b = sub.add_parser("basemap", help="build the outline map once (the Aircraft Tracker's, wider)")
     b.add_argument("--radius-nm", type=float, default=350)
     b.add_argument("--cache", default="~/.cache/starlab/basemap-src")
+    rm = sub.add_parser("rematch", help="name flights' launch sites from SondeHub's archive of each sonde "
+                                        "(default: every flight SondeHub hasn't named yet); read-only GETs")
+    rm.add_argument("serials", nargs="*")
+    rm.add_argument("--dry-run", action="store_true", help="say what would change, change nothing")
     args = ap.parse_args(argv)
     s = load(args.config)
+    if args.cmd == "rematch":
+        return rematch(s, args.serials, args.dry_run)
     if args.cmd == "basemap":
         if not 10 <= args.radius_nm <= 500:
             ap.error("--radius-nm must be 10-500")

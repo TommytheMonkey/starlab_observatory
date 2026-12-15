@@ -25,6 +25,7 @@ import json
 import logging
 import os
 import pathlib
+import re
 import signal
 import socket
 import subprocess
@@ -50,6 +51,14 @@ HOLDING = "scheduled,preparing,recording"
 
 def _parse(v: Any) -> dt.datetime | None:
     return dt.datetime.fromisoformat(str(v).replace("Z", "+00:00")) if v else None
+
+
+def lost_lease(receiver: str, reason: str) -> str:
+    """The lease keeper's reason -> what happened, in words. A renew answered 404 means Starlab no longer knows the
+    lease: it restarted (leases live in its memory) or the lease ran out."""
+    if "404" in reason and "renew" in reason:
+        return f"lost the lease on {receiver}: Starlab restarted or the lease ran out (renew answered 404)"
+    return f"lost the lease on {receiver}: {re.sub(r'/v1/lease/[^/\s]+', '/v1/lease/…', reason)}"   # no lease token
 
 
 class Watch:
@@ -250,18 +259,19 @@ class Watch:
             self.wake.set()
 
     def name_sites(self, live: dict[str, Any]) -> None:
-        """A launch site for each sonde that has none yet: SondeHub's match with upload on, else the nearest guess."""
+        """A launch site for each sonde in flight that SondeHub hasn't named yet: SondeHub's match (a read-only GET, asked
+        with upload on or off; retried while it flies), else the nearest guess (once)."""
         for fl in self.heard(IN_FLIGHT_S):
             serial = fl["serial"]
             if fl.get("site_source") == "sondehub":
                 continue
-            if fl.get("site_source") == "guess" and not live.get("upload"):
+            if fl.get("site_source") == "guess" and self.site_match is None:
                 continue
             if self.mono() - self.site_tried.get(serial, -1e9) < SITE_RETRY_S:
                 continue
             self.site_tried[serial] = self.mono()
             found, source = None, None
-            if live.get("upload") and self.site_match is not None:
+            if self.site_match is not None:
                 try:
                     found = self.site_match(serial)
                     source = "sondehub" if found else None
@@ -270,7 +280,7 @@ class Watch:
             if found is None and fl.get("site_source") != "guess":
                 found = sites.guess(fl["first_lat"], fl["first_lon"], fl.get("first_alt"))
                 source = "guess"
-            if found is not None or source == "guess":
+            if found is not None or source == "guess":       # a failed retry after a guess keeps the guess
                 self.store.set_site(serial, found["code"] if found else None, source, iso(self.clock()))
                 with self._lock:
                     if serial in self.live:
@@ -379,8 +389,9 @@ class Watch:
 
     def _step_running(self, live: dict[str, Any], now: dt.datetime) -> None:
         if self.keeper.lost.is_set():
-            self._note_interrupt(self.keeper.lost_reason)
-            return self.let_go("yielding", f"gave {self.s.receiver} up: {self.keeper.lost_reason}", self.s.retry_s)
+            why = lost_lease(self.s.receiver, self.keeper.lost_reason)
+            self._note_interrupt(why, kind="lost")
+            return self.let_go("yielding", f"{why}; trying again in {self.s.retry_s:g} s", self.s.retry_s)
         if not self.plan["run"]:
             if self.plan["state"] == "yielding":
                 b = self.plan["booking"]
@@ -406,11 +417,13 @@ class Watch:
                         f"auto_rx scanning {self.s.min_freq_mhz:g}-{self.s.max_freq_mhz:g} MHz")
                        + f" ({self.plan['reason']})")
 
-    def _note_interrupt(self, why: str) -> None:
+    def _note_interrupt(self, why: str, kind: str = "yield") -> None:
+        """kind "yield": R07 went to a booking (why names it); "lost": the lease was gone (why says so in full)."""
         flying = self.heard(IN_FLIGHT_S)
         tail = f"; {len(flying)} sonde(s) in flight ({', '.join(f['serial'] for f in flying)}), resuming after" \
             if flying else ""
-        self.event("yield", f"released {self.s.receiver} for {why}{tail}", flying[0]["serial"] if flying else None)
+        text = f"released {self.s.receiver} for {why}" if kind == "yield" else why
+        self.event(kind, text + tail, flying[0]["serial"] if flying else None)
 
     def _standalone_iq(self) -> None:
         """"Run now" on the R07 card, while R07 is free: lease it for the sweep only."""

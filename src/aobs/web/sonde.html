@@ -215,7 +215,8 @@ const compass = (d) => d == null ? "" : COMPASS[Math.round(((d % 360) + 360) % 3
 function stat(n, label, sub) {
   return `<div class="stat"><span class="muted small">${esc(label)}</span><b>${esc(n ?? "–")}</b>${sub ? `<span class="muted small">${esc(sub)}</span>` : ""}</div>`;
 }
-const SITE_TIP = {sondehub: "SondeHub's launch-site match", guess: "a guess: the nearest site to where it was first heard"};
+const SITE_TIP = {sondehub: "SondeHub's launch-site match", sondehub_track: "the nearest site to the first fix other stations sent SondeHub",
+  guess: "a guess: the nearest site to where it was first heard"};
 const site = (f) => f.site ? `${esc(f.site)}${f.site_source === "guess" ? `<span class="muted" title="${SITE_TIP.guess}">?</span>` : ""}` : `<span class="muted">${f.site_source ? "unknown" : "…"}</span>`;
 
 // ------------------------------------------------------------------ the state line and controls
@@ -455,8 +456,8 @@ const VIEWS = {
   async today(gen) {
     $("view").innerHTML = `<div class="panel"><div class="state" id="state"></div></div>
       <div class="panel tblpanel"><h2>Today's sondes <span class="muted small" style="text-transform:none;letter-spacing:0">(UTC day)</span></h2><div id="list"></div>
-      <p class="note">Launch sites: SondeHub's match when SondeHub upload is on, otherwise the nearest of KGSO, KRNK, KMHX and KLWX to where the
-      sonde was first heard (marked ?). Click a row for its flight.</p></div>`;
+      <p class="note">Launch sites: SondeHub's match (asked whether or not upload is on), otherwise the nearest of GSO, RNK, MHX, CHS and
+      IAD to where the sonde was first heard (marked ?). Click a row for its flight.</p></div>`;
     const tick = async () => {
       const [st, fl] = await Promise.all([api("/v1/sonde"), api("/v1/sonde/flights")]);
       if (gen !== S.gen) return;

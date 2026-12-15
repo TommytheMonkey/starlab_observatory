@@ -184,8 +184,8 @@ def test_numeric_serial_is_never_taken_for_an_id(tmp_path):
 # ---- sites, predictions, IQ check
 
 def test_site_guess():
-    assert sites.guess(36.12, -79.95, 800)["code"] == "KGSO"
-    assert sites.guess(38.95, -77.5, 500)["code"] == "KLWX"
+    assert sites.guess(36.12, -79.95, 800)["code"] == "GSO"
+    assert sites.guess(38.95, -77.5, 500)["code"] == "IAD"
     assert sites.guess(36.12, -79.95, 20000) is None       # first heard too high to say
     assert sites.guess(30.0, -90.0, 500) is None           # nowhere near any of them
 
@@ -202,7 +202,7 @@ def test_sondehub_match_asks_each_site():
     def opener(req, timeout):
         asked.append(req.full_url)
         return R(json.dumps({"26038475": {}} if req.full_url.endswith("/72318") else {}).encode())
-    assert sites.sondehub_matcher("https://x", opener)("26038475")["code"] == "KRNK"
+    assert sites.sondehub_matcher("https://x", opener)("26038475")["code"] == "RNK"
     assert asked == ["https://x/sondes/site/72317", "https://x/sondes/site/72318"]
 
 
@@ -419,7 +419,7 @@ def test_packets_become_flights_with_look_angles_and_a_site(tmp_path):
     fl = w.store.by_serial("26038475")
     assert fl["frames"] == 1 and fl["min_km"] > 0
     w.step()
-    assert w.store.by_serial("26038475")["site"] == "KGSO" and w.store.by_serial("26038475")["site_source"] == "guess"
+    assert w.store.by_serial("26038475")["site"] == "GSO" and w.store.by_serial("26038475")["site_source"] == "guess"
     assert w.state == "live" and w.badge() == "live"
 
 
@@ -541,7 +541,7 @@ def test_proxy(stack):
     code, body, _ = call("/v1/sonde", headers=cookie)
     assert code == 200 and body["badge"] == "live" and body["receiver"] == "OBS-R07"
     code, live, _ = call("/v1/sonde/live", headers=cookie)
-    assert code == 200 and live["sondes"][0]["track"][0]["xy"] and {x["code"] for x in live["sites"]} == {"KGSO", "KRNK", "KMHX", "KLWX"}
+    assert code == 200 and live["sondes"][0]["track"][0]["xy"] and {x["code"] for x in live["sites"]} == {"GSO", "RNK", "MHX", "CHS", "IAD"}
     fid = live["sondes"][0]["id"]
     code, body, headers = call(f"/v1/sonde/flights/{fid}/export.csv", headers=cookie)
     assert code == 200 and headers["content-type"].startswith("text/csv") and "attachment" in headers["content-disposition"]
@@ -576,3 +576,141 @@ def test_page_sidebar_card_and_registration():
     import subprocess
     for script in ("deploy/sonde/setup-sonde.sh", "deploy/sonde/check-sonde.sh"):
         assert subprocess.run(["bash", "-n", str(ROOT / script)]).returncode == 0
+
+
+# ---- launch sites from SondeHub (2026-12-14): the DFM- prefix, matching with upload off, rematch, the lost lease
+
+class _Body:
+    def __init__(self, body): self.body = body
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+    def read(self): return self.body
+
+
+def test_five_sites_with_upper_air_codes():
+    assert [x["code"] for x in sites.SITES] == ["GSO", "RNK", "MHX", "CHS", "IAD"]
+    assert sites.BY_ID["72208"]["code"] == "CHS" and sites.BY_ID["72403"]["code"] == "IAD"
+    assert sites.guess(32.95, -80.05, 3000)["code"] == "CHS"
+
+
+def test_matcher_finds_our_dfm_serial_under_its_bare_number():
+    """SondeHub keys a site's sondes by "26055582"; auto_rx calls the same sonde "DFM-26055582"."""
+    def opener(req, timeout):
+        return _Body(json.dumps({"26055582": {}} if req.full_url.endswith("/72208") else {}).encode())
+    assert sites.sondehub_matcher("https://x", opener)("DFM-26055582")["code"] == "CHS"
+    assert sites.sondehub_serials("DFM-26055582") == ["DFM-26055582", "26055582"]
+    assert sites.sondehub_serials("V1234567") == ["V1234567"]
+
+
+def test_sites_matched_with_upload_off(tmp_path):
+    asked = []
+    w, s, procs, log, clock, _ = make_watch(tmp_path, T(11, 31))
+    w.site_match = lambda serial: (asked.append(serial), dict(sites.BY_ID["72208"]))[1]
+    w.step()
+    assert config.DEFAULT_LIVE["upload"] is False                         # no control.json: upload is off
+    w.on_packet(pkt(serial="DFM-26055744", lat=33.1, lon=-80.1, alt=20000, t="2026-12-10T11:30:00Z"))
+    w.step()
+    fl = w.store.by_serial("DFM-26055744")
+    assert asked == ["DFM-26055744"] and fl["site"] == "CHS" and fl["site_source"] == "sondehub"
+
+
+def test_a_guess_is_retried_with_sondehub_and_kept_when_it_fails(tmp_path):
+    w, s, procs, log, clock, _ = make_watch(tmp_path, T(11, 31))
+    calls = []
+
+    def boom(serial):
+        calls.append(serial)
+        raise OSError("timed out")
+    w.site_match = boom
+    t = [0.0]
+    w.mono = lambda: t[0]
+    w.step()
+    w.on_packet(pkt(lat=36.12, lon=-79.95, alt=900, t="2026-12-10T11:30:00Z"))
+    w.step()
+    assert w.store.by_serial("26038475")["site"] == "GSO" and w.store.by_serial("26038475")["site_source"] == "guess"
+    t[0] += daemon.SITE_RETRY_S + 1
+    w.step()
+    assert len(calls) == 2 and w.store.by_serial("26038475")["site"] == "GSO"
+
+
+def test_from_track_prefers_sondehubs_launch_site():
+    pk = [{"datetime": "2026-12-12T11:19:02Z", "lat": 36.09, "lon": -79.94, "alt": 600, "launch_site": "72317"}]
+    assert sites.from_track(pk) == (sites.BY_ID["72317"], "sondehub")
+    site, src = sites.from_track([{"datetime": "x", "lat": 30.4, "lon": -81.7, "alt": 50, "launch_site": "72206"}])
+    assert src == "sondehub" and site["code"] == "72206"                  # a site outside our list: its id
+
+
+def test_from_track_uses_the_first_fix_when_sondehub_named_no_site():
+    """DFM-26055744 (2026-12-14): no launch_site, first fix 3.2 km up about 20 km from Charleston AFB."""
+    pk = [{"datetime": "2026-12-14T11:50:00Z", "lat": 33.3, "lon": -79.9, "alt": 9000.0},
+          {"datetime": "2026-12-14T11:34:48Z", "lat": 33.07223, "lon": -80.08669, "alt": 3185.9}]
+    site, src = sites.from_track(pk)
+    assert site["code"] == "CHS" and src == "sondehub_track"
+    assert sites.from_track([{"datetime": "t", "lat": 33.07, "lon": -80.08, "alt": 20000}]) == (None, None)
+    assert sites.from_track([]) == (None, None)
+
+
+def test_rematch_asks_the_bare_serial_first_and_reads_gzip():
+    import gzip
+    import urllib.error
+    asked = []
+
+    def opener(req, timeout):
+        asked.append(req.full_url)
+        if req.full_url.endswith("/26038412"):
+            return _Body(gzip.compress(json.dumps([{"datetime": "t", "lat": 36.1, "lon": -79.9, "alt": 600,
+                                                   "launch_site": "72317"}]).encode()))
+        raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
+    assert sites.rematch("DFM-26038412", "https://x", opener) == (sites.BY_ID["72317"], "sondehub")
+    assert asked == ["https://x/sonde/26038412"]
+    asked.clear()
+    assert sites.rematch("DFM-1", "https://x", opener) == (None, None)
+    assert asked == ["https://x/sonde/1", "https://x/sonde/DFM-1"]
+
+
+def test_rematch_command_changes_only_what_sondehub_names(tmp_path, capsys):
+    from aobs.sonde import cli
+    s = settings(tmp_path)
+    # flights through the watch's own path, so the rows look like the real ones
+    w, *_ = make_watch(tmp_path, T(11, 31))
+    for n in (1, 2, 3):
+        w.on_packet(pkt(serial=f"DFM-{n}", lat=33.0, lon=-79.0, alt=20000, t=f"2026-12-10T11:3{n}:00Z"))
+    w.store.set_site("DFM-3", "GSO", "sondehub", "2026-12-10T11:40:00Z")
+    found = {"DFM-1": (sites.BY_ID["72208"], "sondehub_track"), "DFM-2": (None, None)}
+    asked = []
+    find = lambda serial: (asked.append(serial), found[serial])[1]       # noqa: E731
+    assert cli.rematch(s, [], True, find) == 0
+    assert w.store.by_serial("DFM-1")["site_source"] in (None, "guess")    # dry run: nothing written
+    assert cli.rematch(s, [], False, find) == 0
+    assert sorted(asked) == ["DFM-1", "DFM-1", "DFM-2", "DFM-2"]            # DFM-3 is SondeHub's already
+    assert w.store.by_serial("DFM-1")["site"] == "CHS" and w.store.by_serial("DFM-1")["site_source"] == "sondehub_track"
+    assert w.store.by_serial("DFM-2")["site_source"] in (None, "guess")    # SondeHub said nothing: kept
+    assert w.store.by_serial("DFM-3")["site"] == "GSO"
+    assert cli.rematch(s, ["DFM-9"], False, find) == 1 and "not in the sonde database" in capsys.readouterr().out
+
+
+def test_lost_lease_says_starlab_restarted_and_never_logs_the_token(tmp_path):
+    w, s, procs, log, clock, _ = make_watch(tmp_path, T(11, 31))
+    w.step()
+    w.on_packet(pkt(t="2026-12-10T11:30:00Z"))
+    w.keeper.lost.set()
+    w.keeper.lost_reason = "POST /v1/lease/GjsxSECRETtoken/renew: HTTP 404 Unknown or expired lease token"
+    w.step()
+    ev = [e for e in w.store.events() if e["kind"] == "lost"]
+    text = ev[0]["text"]
+    assert "Starlab restarted" in text and "resuming after" in text and "SECRET" not in text and "released OBS-R07 for POST" not in text
+    assert "SECRET" not in w.detail and "trying again in" in w.detail
+    other = daemon.lost_lease("OBS-R07", "POST /v1/lease/abcSECRET/renew: HTTP 500 boom")
+    assert "SECRET" not in other and "/v1/lease/…/renew" in other
+
+
+def test_station_cfg_starlab_nc_upload_without_position(tmp_path):
+    """Tommy's choice (2026-12-14): callsign STARLAB-NC, upload on, listener position off."""
+    import configparser
+    s = settings(tmp_path)
+    cp = configparser.ConfigParser(interpolation=None)
+    cp.read_string(autorx.station_cfg(s, config.check_live({"upload": True, "callsign": "STARLAB-NC",
+                                                            "share_position": False})))
+    assert cp["sondehub"]["sondehub_enabled"] == "True" and cp["habitat"]["uploader_callsign"] == "STARLAB-NC"
+    assert cp["habitat"]["upload_listener_position"] == "False"
+    assert cp["aprs"]["aprs_enabled"] == "False" and cp["aprs"]["station_beacon_enabled"] == "False"
