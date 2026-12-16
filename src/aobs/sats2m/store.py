@@ -1,6 +1,7 @@
 """2m Sats archive: <data_dir>/sats2m.sqlite3. Times are ISO UTC ("…Z").
 
-  bookings   the passes the watch booked on R05 (pass_id -> Starlab job) and what came of them
+  bookings   the passes the watch booked on R05 (pass_id -> Starlab job) and what came of them (outcome: see
+             harvest.OUTCOMES, with outcome_why)
   packets    APRS heard: idle 144.390 (Direwolf) and the satellite digipeaters (Starlab's decode of each pass)
   decodes    per pass: AO-73 telemetry frames, SSTV images, FM audio tracks, APRS counts
   events     bookings, yields, USB recoveries, errors
@@ -35,6 +36,8 @@ CREATE INDEX IF NOT EXISTS decodes_t ON decodes(t);
 CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, t TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS events_t ON events(t);
 """
+# columns added later: ALTER TABLE ... ADD COLUMN on an older archive, nothing rewritten
+ADDED = {"bookings": (("outcome", "TEXT"), ("outcome_why", "TEXT"))}
 PACKET_TEXT = ("comment", "status", "telemetry", "raw")
 
 
@@ -51,6 +54,11 @@ class Store:
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.executescript(SCHEMA)
+        for table, cols in ADDED.items():
+            have = {r[1] for r in self.db.execute(f"PRAGMA table_info({table})")}
+            for name, kind in cols:
+                if name not in have:
+                    self.db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
 
     def close(self) -> None:
         self.db.close()

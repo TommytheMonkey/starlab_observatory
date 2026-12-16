@@ -9,7 +9,8 @@
   GET  /v1/sats2m/targets                 each target: status verdict (SatNOGS DB / AMSAT), downlinks, settings
   GET  /v1/sats2m/events?hours=24
   POST /v1/sats2m/settings {…}            enabled, idle_aprs, booking, targets {key: {enabled, min_max_elevation_deg,
-                                          extra_downlinks}}
+                                          extra_downlinks, windows [{start, end, note}] (ISS, SONATE-2),
+                                          events_only (ISS)}}
   POST /v1/sats2m/on, /v1/sats2m/off      the R05 card's switch (enabled true / false)
 """
 from __future__ import annotations
@@ -42,7 +43,10 @@ def targets_view(watch: Watch) -> list[dict[str, Any]]:
                     "sunlit_only": t.sunlit_only, "post": t.post,
                     "downlinks": [{k: d[k] for k in ("id", "hz", "mode", "pipeline")} for d in tl.dls()],
                     "optional_downlinks": list(OPTIONAL_DOWNLINKS.get(t.key, ())),
-                    "status": {k: st.get(k) for k in ("ok", "why", "satnogs", "amsat", "checked_at", "error")}})
+                    "gate": t.gate, "mode_unknown": t.mode_unknown, "events_only": tl.events_only,
+                    "windows": [{"start": a, "end": b, "note": n} for a, b, n in tl.windows],
+                    "status": {k: st.get(k) for k in ("ok", "why", "satnogs", "amsat", "evidence", "checked_at",
+                                                      "error")}})
     return out
 
 

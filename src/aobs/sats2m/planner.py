@@ -4,7 +4,8 @@ sunlit shares and R05's bookings; this returns one row per pass with what to do 
   decision "book"      free, wanted, within book_ahead_h: the daemon books it now
            "booked"    the watch's own booking for this pass exists (or the pass is already being recorded)
            "planned"   wanted, but its AOS is further out than book_ahead_h (booked on a later round)
-           "skip"      with `why`: disabled, low, eclipse, status (dead / transmitter off), or a clash
+           "skip"      with `why`: disabled, low, eclipse, status (dead / transmitter off), the target's gate (no
+                       announced window, nobody on SatNOGS heard it lately), or a clash
 
 Clashes: R05 records one pass at a time. Someone else's booking on R05 always wins. Between two wanted passes the
 higher-priority target wins, then the higher pass; the watch never cancels a booking it already made.
@@ -14,6 +15,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Any
 
+from . import status as tstatus
 from .targets import Target
 
 UTC = dt.timezone.utc
@@ -33,6 +35,40 @@ def window(p: dict[str, Any], pre_aos_s: int, post_los_s: int) -> tuple[dt.datet
     """When R05 is held for this pass: the recording ± Starlab's 30 s pre/post roll."""
     return (_t(p["aos"]) - dt.timedelta(seconds=pre_aos_s + HOLD_S),
             _t(p["los"]) + dt.timedelta(seconds=post_los_s + HOLD_S))
+
+
+def in_window(t: Target, aos: dt.datetime, los: dt.datetime) -> str | None:
+    """The note (or "announced window") of a page window that overlaps the pass, else None."""
+    for a, b, note in t.windows:
+        if _t(a) < los and aos < _t(b):
+            return note or "announced window"
+    return None
+
+
+def gate(t: Target, aos: dt.datetime, los: dt.datetime, st: dict[str, Any] | None) -> tuple[str, str]:
+    """(why not, what let it through): one of the two is empty."""
+    win = in_window(t, aos, los)
+    ev = (st or {}).get("evidence")
+    ok = tstatus.evidence_ok(t, ev)
+    mhz = f"{t.primary_hz / 1e6:.3f} MHz"
+    seen = f"SatNOGS: heard {str(ev.get('last_heard') or '')[:16]}Z" if ok else ""
+    if t.gate == "events":
+        if not t.events_only:
+            return "", ""
+        return ("", f"window: {win}") if win else (
+            f"{t.name} on 2 m only for announced events (ARISS contact, SSTV): no window covers this pass "
+            "(add one under Settings)", "")
+    if t.gate in ("evidence", "evidence_or_window"):
+        if win and t.gate == "evidence_or_window":
+            return "", f"window: {win}"
+        if ok is None:
+            return "", "SatNOGS not checked yet: recorded anyway"
+        if ok:
+            return "", seen
+        h = f"{(ev or {}).get('hours', 48):g}"
+        return (f"SatNOGS: nobody heard {t.name} on {mhz} in {h} h"
+                + (" and no announced activation window" if t.gate == "evidence_or_window" else ""), "")
+    return "", ""
 
 
 def plan(targets: list[tuple[Target, bool]], passes: list[dict[str, Any]], status: dict[str, dict[str, Any]],
@@ -56,7 +92,7 @@ def plan(targets: list[tuple[Target, bool]], passes: list[dict[str, Any]], statu
                "max_at": p.get("max_at"), "aos_azimuth_deg": p.get("aos_azimuth_deg"),
                "los_azimuth_deg": p.get("los_azimuth_deg"), "priority": t.priority, "hold": [a.isoformat(), b.isoformat()],
                "downlink": t.downlink_key, "post": t.post, "sunlit": sunlit.get(pid), "job_id": ours.get(pid),
-               "decision": None, "why": ""}
+               "decision": None, "why": "", "gate": ""}
         if pid in ours:
             row["decision"] = "booked"
         elif b <= now:
@@ -67,12 +103,16 @@ def plan(targets: list[tuple[Target, bool]], passes: list[dict[str, Any]], statu
             row.update(decision="skip", why=f"max {p['max_elevation_deg']}° is under {t.min_max_elevation_deg:g}°")
         elif not (status.get(t.key) or {}).get("ok", True):
             row.update(decision="skip", why=(status.get(t.key) or {}).get("why") or "status: not transmitting")
+        elif t.gate and (g := gate(t, _t(p["aos"]), _t(p["los"]), status.get(t.key)))[0]:
+            row.update(decision="skip", why=g[0])
         elif t.sunlit_only and (sunlit.get(pid) is None or sunlit[pid] < 0.5):
             row.update(decision="skip", why="in eclipse (AO-7 runs on sunlight alone)" if sunlit.get(pid) is not None
                        else "sunlight unknown (no orbital elements)")
         elif a <= now + dt.timedelta(seconds=60):
             row.update(decision="skip", why="too close to book")
         else:
+            if t.gate:
+                row["gate"] = gate(t, _t(p["aos"]), _t(p["los"]), status.get(t.key))[1]
             clash = next((n for s, e, n in busy if s < b and a < e), None)
             if clash:
                 row.update(decision="skip", why=f"R05 is booked for {clash}")
