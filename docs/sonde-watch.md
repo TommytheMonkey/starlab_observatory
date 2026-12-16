@@ -5,7 +5,7 @@ NWS weather balloons (radiosondes) on 400–406 MHz, decoded by
 M2 Eggbeater 400–470 › Nooelec FM bandstop › Nooelec LaNA WB (powered by the V4's bias tee) › RTL-SDR Blog V4.
 
 Nearby launch sites (upper-air codes, from SondeHub's site list): Greensboro NC (GSO), Blacksburg VA (RNK),
-Newport/Morehead City NC (MHX) and Charleston SC (CHS) fly GRAW DFM-17; Sterling VA (IAD, Dulles) flies Vaisala RS41-NG
+Newport/Morehead City NC (MHX), Charleston SC (CHS) and Peachtree City GA (FFC) fly GRAW DFM-17; Sterling VA (IAD, Dulles) flies Vaisala RS41-NG
 and DFM-17. Launches are around 11:00Z and 23:00Z, and flights last about 2 hours. Most of what R07 hears is Charleston
 (403.61 MHz, 250-370 km away) and Greensboro (403.40 MHz in December 2026).
 
@@ -60,7 +60,7 @@ The older `/opt/radiosonde_auto_rx` (root, 2026-10-05) is left in place. Nothing
 ## Launch site
 
 While a sonde flies, the launch site is SondeHub's own match (`/sondes/site/<station>`, which lists each site's latest
-sondes by bare serial: `26055582` for our `DFM-26055582`). Until SondeHub knows it, it's a guess: the nearest of the five
+sondes by bare serial: `26055582` for our `DFM-26055582`). Until SondeHub knows it, it's a guess: the nearest of the six
 sites to where the sonde was first heard, made only if the sonde was below 12 km and within 120 km of a site. The page
 marks guesses with `?`.
 

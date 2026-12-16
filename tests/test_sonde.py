@@ -541,7 +541,7 @@ def test_proxy(stack):
     code, body, _ = call("/v1/sonde", headers=cookie)
     assert code == 200 and body["badge"] == "live" and body["receiver"] == "OBS-R07"
     code, live, _ = call("/v1/sonde/live", headers=cookie)
-    assert code == 200 and live["sondes"][0]["track"][0]["xy"] and {x["code"] for x in live["sites"]} == {"GSO", "RNK", "MHX", "CHS", "IAD"}
+    assert code == 200 and live["sondes"][0]["track"][0]["xy"] and {x["code"] for x in live["sites"]} == {"GSO", "RNK", "MHX", "CHS", "IAD", "FFC"}
     fid = live["sondes"][0]["id"]
     code, body, headers = call(f"/v1/sonde/flights/{fid}/export.csv", headers=cookie)
     assert code == 200 and headers["content-type"].startswith("text/csv") and "attachment" in headers["content-disposition"]
@@ -587,8 +587,9 @@ class _Body:
     def read(self): return self.body
 
 
-def test_five_sites_with_upper_air_codes():
-    assert [x["code"] for x in sites.SITES] == ["GSO", "RNK", "MHX", "CHS", "IAD"]
+def test_six_sites_with_upper_air_codes():
+    assert [x["code"] for x in sites.SITES] == ["GSO", "RNK", "MHX", "CHS", "IAD", "FFC"]
+    assert sites.BY_ID["72215"]["code"] == "FFC" and sites.guess(33.4, -84.5, 2000)["code"] == "FFC"
     assert sites.BY_ID["72208"]["code"] == "CHS" and sites.BY_ID["72403"]["code"] == "IAD"
     assert sites.guess(32.95, -80.05, 3000)["code"] == "CHS"
 

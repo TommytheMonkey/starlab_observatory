@@ -456,8 +456,8 @@ const VIEWS = {
   async today(gen) {
     $("view").innerHTML = `<div class="panel"><div class="state" id="state"></div></div>
       <div class="panel tblpanel"><h2>Today's sondes <span class="muted small" style="text-transform:none;letter-spacing:0">(UTC day)</span></h2><div id="list"></div>
-      <p class="note">Launch sites: SondeHub's match (asked whether or not upload is on), otherwise the nearest of GSO, RNK, MHX, CHS and
-      IAD to where the sonde was first heard (marked ?). Click a row for its flight.</p></div>`;
+      <p class="note">Launch sites: SondeHub's match (asked whether or not upload is on), otherwise the nearest of GSO, RNK, MHX, CHS, IAD
+      and FFC to where the sonde was first heard (marked ?). Click a row for its flight.</p></div>`;
     const tick = async () => {
       const [st, fl] = await Promise.all([api("/v1/sonde"), api("/v1/sonde/flights")]);
       if (gen !== S.gen) return;

@@ -1,6 +1,6 @@
 """The NWS launch sites Sonde Watch expects to hear, and naming a sonde's site.
 
-Positions, altitudes and sonde types from SondeHub's site list (api.v2.sondehub.org/sites, read 2026-12-14); codes are
+Positions, altitudes and sonde types from SondeHub's site list (api.v2.sondehub.org/sites, read 2026-12-14; FFC 2026-12-16); codes are
 the upper-air station identifiers. A sonde's site is, best first:
   sondehub       SondeHub's own match: the site's recent sondes (GET /sondes/site/<station>, while it flies), or the
                  launch_site SondeHub put on its telemetry (rematch, from the sonde's archived track);
@@ -32,6 +32,8 @@ SITES = [
      "types": "DFM-17"},
     {"id": "72403", "code": "IAD", "name": "Sterling VA (Dulles)", "lat": 38.9767, "lon": -77.4858, "alt_m": 95,
      "types": "RS41-NG, DFM-17"},
+    {"id": "72215", "code": "FFC", "name": "Peachtree City GA", "lat": 33.3558, "lon": -84.5672, "alt_m": 262,
+     "types": "DFM-17"},
 ]
 BY_ID = {s["id"]: s for s in SITES}
 GUESS_MAX_KM = 120.0          # further than this from every site: "unknown" rather than a wild guess
