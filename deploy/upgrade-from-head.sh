@@ -2,7 +2,7 @@
 # Upgrade the installed Starlab to this checkout's committed HEAD, the way rotate-broker-token.sh does it (a clean
 # worktree of HEAD, install.sh --upgrade, database backup first), without rotating the broker token.
 #
-#   sudo /home/tommy/starlab-dev/deploy/upgrade-from-head.sh [--ref BRANCH-OR-COMMIT]
+#   sudo /home/tommy/starlab-dev/deploy/upgrade-from-head.sh [--ref BRANCH-OR-COMMIT] [--force]
 #
 # --ref deploys that commit instead of ~/starlab-dev's HEAD (any branch of the same repository, e.g.
 # --ref feature/bluewatch). It must contain what is installed now. ~/starlab-dev's files are never touched.
@@ -13,7 +13,10 @@
 #   2026-12-04: production had the LoRa hub's 2cb054e (one unused module, aobs/lorahub.py) from the other branch.
 #
 # Refuses to start while a scheduled capture runs, while the pirate watch is recording, or when a booked recording's
-# reservation starts within GUARD_MIN minutes (default 20). Waits up to MAX_WAIT_MIN (default 30) for a quiet moment.
+# reservation starts within GUARD_MIN minutes (default 20). Also waits while a recording of the last hours is still
+# being processed, for SETTLE_MIN minutes (default 2) after any recording ends, and while a Sonde Watch launch window
+# is open or starts within GUARD_MIN (a restart drops its R07 lease mid-flight); --force skips only these last three.
+# Waits up to MAX_WAIT_MIN (default 30) for a quiet moment. The checks: deploy/upgrade_quiet.py.
 # Never installs uncommitted edits. The pirate watch, RF log and other watches run from /opt/starlab/venv and are not
 # restarted: each keeps the code it started with until its own restart.
 set -euo pipefail
@@ -24,14 +27,18 @@ print(os.path.join(c.get("piratewatch", {}).get("data_dir", "/data/archive/pirat
   || echo /data/archive/pirate-watch/status.json)
 MAX_WAIT_MIN=${MAX_WAIT_MIN:-30}
 GUARD_MIN=${GUARD_MIN:-20}
+SETTLE_MIN=${SETTLE_MIN:-2}
+SONDE_CONFIG=${SONDE_CONFIG:-/home/tommy/.config/starlab/sonde.toml}
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 say() { printf '%s  %s\n' "$(date '+%H:%M:%S')" "$*"; }
 die() { say "STOPPED: $*"; exit 1; }
-REF=HEAD LEAVE=
+REF=HEAD LEAVE= FORCE=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --ref) REF=${2:?--ref needs a branch or commit}; shift 2 ;;
     --leave) LEAVE=${2:?--leave needs the installed commit}; shift 2 ;;
-    *) die "unknown argument $1 (usage: upgrade-from-head.sh [--ref BRANCH-OR-COMMIT])" ;;
+    --force) FORCE=1; shift ;;
+    *) die "unknown argument $1 (usage: upgrade-from-head.sh [--ref BRANCH-OR-COMMIT] [--force])" ;;
   esac
 done
 [ "$(id -u)" = 0 ] || die "run it with sudo"
@@ -65,37 +72,8 @@ say "will upgrade $installed -> $head:"
 git -C "$DEV" log --oneline "$installed..$head" | sed 's/^/      /'
 
 quiet() {
-  /opt/starlab/venv/bin/python3 - "$STATUS" "$TOKEN_FILE" "$GUARD_MIN" <<'PY'
-import datetime as dt, json, subprocess, sys, urllib.request
-why = []
-now = dt.datetime.now(dt.timezone.utc)
-try:
-    s = json.load(open(sys.argv[1]))
-    age = (now - dt.datetime.fromisoformat(s["at"].replace("Z", "+00:00"))).total_seconds()
-    if s.get("state") == "recording" and age < 120:
-        why.append(f"the watch is recording ({s.get('detail')})")
-except (OSError, ValueError, KeyError):
-    pass
-if any("aobs.scheduling.capture" in l for l in subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True).stdout.splitlines()):
-    why.append("a scheduled capture is running")
-try:
-    tok = open(sys.argv[2]).read().strip()
-    req = urllib.request.Request("http://127.0.0.1:8751/v1/jobs?hours_back=1&hours_ahead=2",
-                                 headers={"Authorization": f"Bearer {tok}"})
-    jobs = json.load(urllib.request.urlopen(req, timeout=10))
-    jobs = jobs.get("jobs", jobs) if isinstance(jobs, dict) else jobs
-    for j in jobs:
-        if j.get("status") not in ("scheduled", "preparing", "recording"):
-            continue
-        a = dt.datetime.fromisoformat(str(j["reservation_start"]).replace("Z", "+00:00"))
-        b = dt.datetime.fromisoformat(str(j["reservation_end"]).replace("Z", "+00:00"))
-        a, b = (x if x.tzinfo else x.replace(tzinfo=dt.timezone.utc) for x in (a, b))
-        if a - dt.timedelta(minutes=int(sys.argv[3])) < now < b:
-            why.append(f"{j['job_name']} on {j['receiver_id']} is reserved from {a:%H:%M} UTC")
-except Exception as exc:  # noqa: BLE001 - cannot see the schedule: not quiet
-    why.append(f"cannot read the schedule ({exc})")
-print("; ".join(why))
-PY
+  /opt/starlab/venv/bin/python3 -I "$HERE/upgrade_quiet.py" "$STATUS" "$TOKEN_FILE" "$GUARD_MIN" "$SETTLE_MIN" "$FORCE" \
+    "$SONDE_CONFIG"
 }
 deadline=$(( $(date +%s) + MAX_WAIT_MIN * 60 )); last=""
 while why=$(quiet) && [ -n "$why" ]; do
