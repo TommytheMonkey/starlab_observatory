@@ -25,6 +25,10 @@ nothing here guesses how hardware is wired. Discovery adds receivers with an emp
   receivers name it as their `feed`; their own chain holds only the parts after their splitter output.
   full_chain() gives the whole path for any receiver.
 * A rotator is not in a signal path; an antenna names the rotator that turns it.
+* A bias-tee injector (kind "injector", e.g. a GPIO Labs USB bias tee) puts its own supply's DC on the coax towards
+  the antenna and blocks DC towards the receiver: a part marked power "Bias tee" on its antenna side is powered by it,
+  not by the receiver. Parts saved as "other" before this kind existed count as injectors when their name or model
+  says so ("USB Bias-Tee", "power injector"; is_injector).
 * A converter (an upconverter such as the Ham It Up, or an LNB) moves every frequency after it by its LO: `lo_mhz`
   and `mixing` ("up": out = in + LO; "down": out = in - LO; "inverting": out = LO - in, spectrum flipped). Bookings
   and tests on its receiver are at the receiver's frequency; parts before the converter are checked at the
@@ -51,7 +55,7 @@ from .store import SchedulerError
 LOG = logging.getLogger("aobs.rflayout")
 
 KINDS = ("antenna", "filter", "amplifier", "converter", "switch", "splitter", "attenuator", "cable", "connector", "rotator",
-         "other")
+         "injector", "other")
 PATH_KINDS = tuple(k for k in KINDS if k != "rotator")
 STATUSES = ("working", "suspect", "broken", "unknown")
 POWER = ("none", "external", "bias_tee")
@@ -68,6 +72,24 @@ SWITCH_PORTS = 8
 MAX_PORTS = 16
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.+-]{0,47}$")   # switch-port antennas have names like "ADS Airband"
 _RX_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$")
+_INJECTOR = re.compile(r"bias[\s_-]*tee|power[\s_-]*injector|\binjector\b", re.I)
+
+
+def is_injector(c: dict[str, Any]) -> bool:
+    """A bias-tee injector: kind "injector", or a part saved as "other" whose name or model says it is one (R10's
+    and RX-01's "USB Bias-Tee" were drawn that way before the kind existed, 2026-12)."""
+    return c.get("kind") == "injector" or (
+        c.get("kind") == "other" and bool(_INJECTOR.search(f"{c.get('name') or ''} {c.get('model') or ''}")))
+
+
+def feeding_injector(chain: list[dict[str, Any]], i: int) -> dict[str, Any] | None:
+    """The injector that powers chain[i] over the coax: the nearest one between it and the receiver."""
+    return next((c for c in chain[i + 1:] if is_injector(c)), None)
+
+
+def receiver_fed(chain: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Parts marked power "Bias tee" that rely on the receiver's own bias tee (no injector between them and it)."""
+    return [c for i, c in enumerate(chain) if c.get("power") == "bias_tee" and feeding_injector(chain, i) is None]
 
 
 def _slug(name: str) -> str:
@@ -281,8 +303,9 @@ def bias_tee_plan(layout: dict[str, Any] | None, rx: Any) -> dict[str, Any]:
     if layout and rx.id in (layout.get("receivers") or {}):
         comps = layout["components"]
         chain = [comps[c] for c in full_chain(layout, rx.id) if c in comps]
-    powered = [c for c in chain if c.get("power") == "bias_tee"]
+    powered = receiver_fed(chain)
     out["powered"] = [c["name"] for c in powered]
+    by_injector = [c["name"] for c in chain if c.get("power") == "bias_tee" and c not in powered]
     if rx.bias_tee_fixed is not None:
         out["reason"] = f"permanently {'on' if rx.bias_tee_fixed else 'off'} (hardware); Starlab does not switch it"
         return out
@@ -293,7 +316,8 @@ def bias_tee_plan(layout: dict[str, Any] | None, rx: Any) -> dict[str, Any]:
         out["reason"] = f"off: {rx.id} has no signal path in the RF layout"
         return out
     if not powered:
-        out["reason"] = "off: nothing in the signal path is marked as powered by the bias tee"
+        out["reason"] = (f"off: {', '.join(by_injector)} is powered by a bias-tee injector, not by {rx.id}" if by_injector
+                         else "off: nothing in the signal path is marked as powered by the bias tee")
         return out
     out["enable"] = True
     out["reason"] = f"on: {', '.join(out['powered'])} is powered by the bias tee"
@@ -301,6 +325,9 @@ def bias_tee_plan(layout: dict[str, Any] | None, rx: Any) -> dict[str, Any]:
     sensitive = [f"{c['name']} ({DC_SENSITIVE['switch']})" for c in chain if c["kind"] == "switch"]
     blocked: list[str] = []
     for c in reversed(chain):
+        if is_injector(c):                    # its receiver-side port blocks DC: nothing beyond it gets ours
+            blocked.append(c["name"])
+            continue
         if c.get("power") == "bias_tee":
             if blocked:
                 out["warnings"].append(f"{', '.join(blocked)} blocks DC between {rx.id} and {c['name']}: "
@@ -445,7 +472,7 @@ def _component(cid: str, c: dict[str, Any], errors: list[str]) -> dict[str, Any]
         out[k] = _num(c, k, cid, errors)
     if out["min_mhz"] is not None and out["max_mhz"] is not None and out["min_mhz"] > out["max_mhz"]:
         errors.append(f"part {cid}: min_mhz is above max_mhz")
-    if out["power"] == "external":
+    if out["power"] == "external" or kind == "injector":
         out["supply"] = _choice(c.get("supply"), SUPPLY)
     if kind not in ("antenna", "rotator"):
         out["dc_pass"] = _choice(c.get("dc_pass"), DC_PASS)
@@ -678,7 +705,11 @@ def _power_warnings(rid: str, r: dict[str, Any], chain: list[dict[str, Any]], rx
     out: list[str] = []
     can, fixed = _bias(r, rx)
     ext = [c for c in chain if c["power"] == "external" and c["kind"] in ("amplifier", "converter")]
-    needs = [c for c in chain if c["power"] == "bias_tee"]
+    needs = receiver_fed(chain)
+    injectors = [c for c in chain if is_injector(c)]
+    if fixed is True and injectors:
+        out.append(f"{rid}'s bias tee is permanently on and its DC reaches the receiver port of "
+                   f"{', '.join(c['name'] for c in injectors)}, which has its own supply")
     if fixed is True and ext:
         out.append(f"{rid}'s bias tee is permanently on and its DC would reach "
                    f"{', '.join(c['name'] for c in ext)}, which has its own supply")
@@ -688,12 +719,23 @@ def _power_warnings(rid: str, r: dict[str, Any], chain: list[dict[str, Any]], rx
         out.append(f"{rid}'s bias tee is permanently off, but {', '.join(c['name'] for c in needs)} needs bias-tee power")
     for i, c in enumerate(chain):
         if c["power"] == "bias_tee":
-            block = [x["name"] for x in chain[i + 1:] if x.get("dc_pass") == "no"]
-            if block:
-                out.append(f"{rid}: {', '.join(block)} is marked \"Blocks DC\" and sits between {rid} and "
-                           f"{c['name']}, so {c['name']} gets no bias-tee power")
-        if c["power"] == "external" and c.get("supply") == "missing":
+            inj = feeding_injector(chain, i)
+            if inj is None:
+                block = [x["name"] for x in chain[i + 1:] if x.get("dc_pass") == "no"]
+                if block:
+                    out.append(f"{rid}: {', '.join(block)} is marked \"Blocks DC\" and sits between {rid} and "
+                               f"{c['name']}, so {c['name']} gets no bias-tee power")
+            else:
+                block = [x["name"] for x in chain[i + 1:chain.index(inj)] if x.get("dc_pass") == "no"]
+                if block:
+                    out.append(f"{rid}: {', '.join(block)} is marked \"Blocks DC\" and sits between {inj['name']} "
+                               f"and {c['name']}, so {c['name']} gets no power from the injector")
+        if (c["power"] == "external" or is_injector(c)) and c.get("supply") == "missing":
             out.append(f"{rid}: {c['name']} needs its own power supply, which is marked not connected")
+        elif (c["power"] == "external" and c["kind"] in ("amplifier", "converter") and c.get("supply") == "unknown"
+              and feeding_injector(chain, i) is None):
+            out.append(f"{rid}: power unverified: {c['name']} has its own supply, but whether it is connected is not "
+                       "recorded (set it in the part's \"Its power supply\")")
     return out
 
 
@@ -804,8 +846,9 @@ def derive(layout: dict[str, Any], rid: str) -> dict[str, Any]:
     chain = [comps[c] for c in ids]
     head = chain[0] if chain else None
     amps = [c for c in chain if c["kind"] == "amplifier"]
-    power = "external" if any(c["power"] == "external" for c in amps) else \
-        "bias_tee" if any(c["power"] == "bias_tee" for c in amps) else ""
+    own = receiver_fed(chain)              # an amplifier fed by an injector is powered from outside the receiver
+    power = "external" if any(c["power"] == "external" or (c["power"] == "bias_tee" and c not in own) for c in amps) \
+        else "bias_tee" if any(c in own for c in amps) else ""
     if head is not None and head["kind"] == "switch" and head["id"] != SWITCH_ID:
         ant = head_antenna(layout, ids)
         antenna = ant["id"] if ant else "UNSPECIFIED"

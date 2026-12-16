@@ -382,9 +382,9 @@ const ICON = {
   receiver: '<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.5" y="4.5" width="13" height="8" rx="1.5"/><path d="M4 8.5h4M11 8.5h.01" stroke-linecap="round"/></svg>'
 };
 const KIND_LABEL = {antenna: "Antennas", filter: "Filters", amplifier: "Amplifiers / LNAs", converter: "Converters", switch: "Switches", splitter: "Splitters",
-  attenuator: "Attenuators", cable: "Cables", connector: "Connectors & adapters", rotator: "Rotators", other: "Other"};
+  attenuator: "Attenuators", cable: "Cables", connector: "Connectors & adapters", rotator: "Rotators", injector: "Bias-tee injectors", other: "Other"};
 const KIND_ONE = {antenna: "Antenna", filter: "Filter", amplifier: "Amplifier / LNA", converter: "Converter (up/down)", switch: "Switch", splitter: "Splitter",
-  attenuator: "Attenuator", cable: "Cable", connector: "Connector / adapter", rotator: "Rotator", other: "Other"};
+  attenuator: "Attenuator", cable: "Cable", connector: "Connector / adapter", rotator: "Rotator", injector: "Bias-tee injector", other: "Other"};
 const MIXING_LABEL = {up: "Up: out = in + LO", down: "Down: out = in − LO", inverting: "Inverting: out = LO − in"};
 const FILTER_LABEL = {other: "Not specified", bandpass: "Bandpass", notch: "Notch (band stop)", lowpass: "Low-pass", highpass: "High-pass"};
 const POL_LABEL = {unknown: "Not specified", rhcp: "RHCP", lhcp: "LHCP", vertical: "Linear, vertical", horizontal: "Linear, horizontal", linear: "Linear", dual: "Dual"};
@@ -844,7 +844,7 @@ function bin() {
   const loose = Object.values(comps()).filter((c) => where(c.id).type === "bin");
   const groups = {};
   for (const c of loose) (groups[c.kind] ||= []).push(c);
-  const order = ["antenna", "filter", "amplifier", "converter", "switch", "splitter", "attenuator", "cable", "connector", "rotator", "other"];
+  const order = ["antenna", "filter", "amplifier", "converter", "switch", "splitter", "attenuator", "cable", "connector", "rotator", "injector", "other"];
   const body = order.filter((k) => groups[k]).map((k) => `<div class="group">${KIND_LABEL[k]}</div><div class="chips">${groups[k].sort((a, b) => a.name.localeCompare(b.name)).map((c) => chip(c.id)).join("")}</div>`).join("");
   return `<aside class="panel bin" data-drop="bin"><h2>Parts bin</h2>
     ${body || `<div class="muted" style="font-size:13px">Everything is connected. Drag a part here to disconnect it.</div>`}
@@ -955,11 +955,13 @@ function partFields(c) {
       <div class="evidence">A manual switch: Starlab cannot move it. Recordings note the antenna on the port you set here, so update it whenever you turn the switch.</div>`;
   } else if (c.kind === "switch") {
     kindSpecific = `<div class="evidence">Driven by the broker over the network for ${esc(S.data.switch_receiver)}: each recording picks its port.</div>`;
+  } else if (c.kind === "injector") {
+    kindSpecific = `<div class="evidence">Puts its own supply's DC on the coax towards the antenna and blocks it towards the receiver: an amplifier marked "Bias tee" on its antenna side is powered by this injector, and Starlab never switches the receiver's own bias tee on for it.</div>`;
   } else if (c.kind === "rotator") {
     const on = Object.values(comps()).filter((x) => x.kind === "antenna" && x.rotator === c.id);
     kindSpecific = `<div class="evidence">Turns: ${on.length ? on.map((x) => esc(x.name)).join(", ") : "no antenna yet (choose this rotator on an antenna)"}. Starlab does not control rotators.</div>`;
   }
-  const gainLabel = c.kind === "amplifier" ? "Gain (dB)" : ["attenuator", "cable", "connector", "filter", "splitter"].includes(c.kind) ? "Loss (dB, as a negative number)" : null;
+  const gainLabel = c.kind === "amplifier" ? "Gain (dB)" : ["attenuator", "cable", "connector", "filter", "splitter", "injector"].includes(c.kind) ? "Loss (dB, as a negative number)" : null;
   return `<div class="row2"><div class="field"><label>Kind</label><select data-f="kind">${kindOpts}</select></div>
       <div class="field"><label>Manufacturer</label><input data-f="manufacturer" value="${esc(c.manufacturer || "")}" maxlength="120"></div></div>
       <div class="field"><label>Model</label><input data-f="model" value="${esc(c.model)}" maxlength="120"></div>
@@ -968,7 +970,7 @@ function partFields(c) {
       <div class="field"><label>${hi}</label><input data-f="max_mhz" inputmode="decimal" value="${c.max_mhz ?? ""}"></div></div>`}
       ${gainLabel ? `<div class="field"><label>${gainLabel}</label><input data-f="gain_db" inputmode="decimal" value="${c.gain_db ?? ""}"></div>` : ""}
       <div class="field"><label>Power</label>${seg("power", S.data.powers, c.power, POWER_LABEL)}</div>
-      ${c.power === "external" ? `<div class="field"><label>Its power supply</label>${seg("supply", O().supply || ["unknown"], c.supply || "unknown", SUPPLY_LABEL)}</div>` : ""}
+      ${c.power === "external" || c.kind === "injector" ? `<div class="field"><label>Its power supply</label>${seg("supply", O().supply || ["unknown"], c.supply || "unknown", SUPPLY_LABEL)}</div>` : ""}
       ${pathPart ? `<div class="field"><label>Bias-tee DC</label>${seg("dc_pass", O().dc_pass || ["unknown"], c.dc_pass || "unknown", DC_LABEL)}<div class="muted" style="font-size:12px;margin-top:3px">Only matters when a part on the antenna side is powered by the receiver's bias tee.</div></div>` : ""}
       <div class="field"><label>Description</label><input data-f="description" value="${esc(c.description || "")}" maxlength="500"></div>
       <div class="field"><label>Notes</label><textarea data-f="notes" maxlength="2000">${esc(c.notes)}</textarea></div>`;
@@ -2331,6 +2333,7 @@ const Lab = (() => {
     for (const c of chain) {
       if (c.power === "external") out.push(`${c.name} has its own power supply. Removing the antenna between it and the receiver is fine, but if you disconnect anywhere upstream of it, it stays powered with its input open; consider switching its supply off first.`);
       if (c.power === "bias_tee") out.push(`${c.name} is powered over the coax (bias tee). Disconnecting the coax removes its power.`);
+      if (c.kind === "injector") out.push(`${c.name} puts DC on the coax towards the antenna. Terminate on its receiver side, or unplug its supply first.`);
     }
     if (L.opts.bias_tee.fixed !== true && L.opts.bias_tee.on) out.push(`${L.rid}'s bias tee is switched ON for these recordings: the receiver's input carries DC while they run. Use a DC-blocked 50-Ω termination, never a dead short.`);
     if (L.opts.bias_tee.fixed === true) out.push(`${L.rid}'s bias tee is permanently ON: the receiver's input carries DC. Use a DC-blocked 50-Ω termination, never a dead short, and don't let the center pin touch anything.`);

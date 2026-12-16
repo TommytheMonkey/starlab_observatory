@@ -172,7 +172,7 @@ def test_automatic_recordings_outside_the_antenna_or_through_a_notch_are_warned(
     w = warnings(rf, lay)
     assert "OBS-R01: automatic recordings (2 satellites): 137.5 MHz is outside Copper V-dipole's range (400–470 MHz)" in w
     assert "OBS-R02: automatic recordings (1 satellite): 137.5 MHz is inside FM bandstop's stop band (130–140 MHz)" in w
-    assert not any("Sawbird" in x for x in w)                                   # inside the amplifier's rated range
+    assert not any("Sawbird" in x and "power unverified" not in x for x in w)   # inside the amplifier's rated range
     lay["components"]["FM-BANDSTOP-1"].update(filter_type="bandpass", min_mhz=430, max_mhz=440)
     w = warnings(rf, lay)
     assert "OBS-R02: automatic recordings (1 satellite): 137.5 MHz is outside FM bandstop's passband (430–440 MHz)" in w

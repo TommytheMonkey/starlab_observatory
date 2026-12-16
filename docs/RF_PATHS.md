@@ -37,6 +37,7 @@ Unknown), power (none, own supply, bias tee) and a frequency range. What the ran
 | Filter | type: bandpass (range = passband), notch (range = stop band), low-pass (upper = cutoff), high-pass (lower = cutoff), or not specified. Insertion loss. |
 | Amplifier / LNA | gain; the range is its rated range. |
 | Splitter | number of outputs (2–16). |
+| Bias-tee injector | its power supply (connected, missing, unknown). It puts its own DC on the coax towards the antenna and blocks DC towards the receiver, so an amplifier marked "Bias tee" on its antenna side is powered by the injector, not the receiver (OBS-R10's and RX-01's GPIO Labs USB bias tees). A part saved as "Other" whose name or model says "bias tee" or "power injector" counts as one. |
 | Switch | ANTSW-01 is driven by the broker. Any other switch is manual: 2–16 ports, and the port it is set to now. |
 | Attenuator, cable, connector / adapter | loss; cable length. |
 | Rotator | none. It is not in any path; an antenna names it. Starlab does not control rotators. |
@@ -120,9 +121,12 @@ You get a warning, not a refusal, for:
     range, outside a bandpass filter, or inside a notch filter;
 - **automatic-recording settings** the receiver does not support, such as the sample rate or gain;
 - **power**:
-  - a bias-tee-powered part on a receiver that can't supply DC, or whose bias tee is permanently off;
-  - a bias-tee-powered part with a DC-blocking part between it and the receiver;
-  - a part with its own supply that you marked as not connected;
+  - a bias-tee-powered part on a receiver that can't supply DC, or whose bias tee is permanently off (not when a
+    bias-tee injector sits between them: the injector powers it);
+  - a bias-tee-powered part with a DC-blocking part between it and the receiver, or between it and its injector;
+  - a part with its own supply, or an injector, that you marked as not connected;
+  - "power unverified": an amplifier or converter on its own supply whose supply is still Unknown (OBS-R05's LaNA);
+  - a permanently-on bias tee feeding an injector's receiver port;
   - a permanently-on bias tee feeding an amplifier that has its own supply;
   - two receivers with permanently-on bias tees on one splitter;
 - gain profiles the driver can't use.
@@ -154,7 +158,8 @@ Starlab switches the bias tee itself on receivers that support it:
 
 All of these must be plugged into this computer, not a remote host. For those receivers the saved RF layout decides:
 
-- **On** when any part in the receiver's path has power "Bias tee".
+- **On** when any part in the receiver's path has power "Bias tee" and no bias-tee injector sits between it and the
+  receiver (an injector-fed part never switches the receiver's own tee on).
 - **Off** when no part does. Bias-tee DC into a bare antenna (a QFH, a dipole) is a DC short.
 - A test recorded with a 50-Ω termination or an open input keeps it off.
 
