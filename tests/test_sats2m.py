@@ -4,6 +4,7 @@ may power-cycle."""
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import json
 import pathlib
@@ -124,7 +125,8 @@ def p(norad: int, aos: dt.datetime, minutes: float = 10, el: float = 40.0) -> di
     return {"norad": norad, "aos": iso(aos), "los": iso(aos + dt.timedelta(minutes=minutes)), "max_elevation_deg": el}
 
 
-ALL = [(t, True) for t in TARGETS]
+# the ISS books only inside announced windows by default (2026-12-16); these tests are about the rest of the planner
+ALL = [(dataclasses.replace(t, events_only=False), True) for t in TARGETS]
 
 
 def run_plan(passes: list[dict[str, Any]], **kw: Any) -> list[dict[str, Any]]:
@@ -534,6 +536,7 @@ class Rig:
         self.watch = Watch(s, self.keeper, Store(s.path("w.sqlite3")), lambda: self.bookings, api=api, popen=popen,
                            bias_off=bias_off, bias_forced=bias_forced, holders=lambda serial: [], usb=rec(s, hub),
                            clock=lambda: NOW, sleep=lambda x: None)
+        cfg.write_live(s, {"targets": {"iss": {"events_only": False}}})     # ISS passes book (default: events only)
 
 
 def test_idle_aprs_checks_eeprom_then_bias_off_then_starts_receive_only(s: Settings, hub: Hub) -> None:

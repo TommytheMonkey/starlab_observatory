@@ -10,6 +10,7 @@ These are fixed at start. What the page changes (watch on/off, idle APRS, bookin
 from __future__ import annotations
 
 import dataclasses
+import datetime as dt
 import json
 import os
 import pathlib
@@ -18,7 +19,7 @@ import tomllib
 from typing import Any
 
 from ..hardware.usbports import parent_of
-from .targets import BY_KEY, OPTIONAL_DOWNLINKS
+from .targets import BY_KEY, OPTIONAL_DOWNLINKS, WINDOW_TARGETS
 
 DEFAULT_CONFIG = "~/.config/starlab/sats2m.toml"
 USB_PATH = re.compile(r"\d+-\d+(\.\d+)+")
@@ -55,6 +56,13 @@ class Settings:
     post_los_s: int = 60
     status_every_h: float = 24.0           # SatNOGS DB / AMSAT status refresh
     satnogs_db_url: str = "https://db.satnogs.org/api"
+    # SatNOGS Network observations (GET only): who heard the target lately, and around each of our passes. The API
+    # throttles after ~18 pages an hour, so lookups are capped and cached (status.json daily, satnogs-passes.json
+    # per target per UTC day).
+    satnogs_network_url: str = "https://network.satnogs.org/api"
+    satnogs_pages: int = 3                 # pages per lookup (25 observations a page)
+    evidence_hours: float = 48.0           # gate: heard by someone within this
+    outcome_window_h: float = 3.0          # outcome: heard by someone within this of our pass
     amsat_status_url: str = "https://status.amsat.org/api/v1/reports.php"
     rtl_fm: str = "rtl_fm"
     direwolf: str = "direwolf"
@@ -105,7 +113,9 @@ class Settings:
             raise ValueError("need 60 <= release_before_s <= no_start_within_s <= 3600")
         if not 1 <= float(self.book_ahead_h) <= 48:
             raise ValueError("book_ahead_h must be 1-48")
-        for k in ("satnogs_db_url", "amsat_status_url"):
+        if not 1 <= int(self.satnogs_pages) <= 6:
+            raise ValueError("satnogs_pages must be 1-6 (SatNOGS throttles after ~18 pages an hour)")
+        for k in ("satnogs_db_url", "amsat_status_url", "satnogs_network_url"):
             if not str(getattr(self, k)).startswith("https://"):
                 raise ValueError(f"{k} must be https")
         return self
@@ -127,9 +137,37 @@ DEFAULT_LIVE: dict[str, Any] = {
     "enabled": True,          # off: the watch lets R05 go, books nothing new (what it booked stays booked)
     "idle_aprs": True,        # Direwolf on 144.390 between passes
     "booking": True,          # book passes (off: plan and show them only)
-    "targets": {},            # key -> {enabled, min_max_elevation_deg, extra_downlinks}
+    "targets": {},            # key -> {enabled, min_max_elevation_deg, extra_downlinks, windows, events_only}
 }
-TARGET_KEYS = {"enabled", "min_max_elevation_deg", "extra_downlinks"}
+TARGET_KEYS = {"enabled", "min_max_elevation_deg", "extra_downlinks", "windows", "events_only"}
+MAX_WINDOWS = 50
+MAX_WINDOW_DAYS = 14
+
+
+def _utc(v: Any, what: str) -> dt.datetime:
+    try:
+        t = dt.datetime.fromisoformat(str(v).strip().replace("Z", "+00:00"))
+    except ValueError:
+        raise ValueError(f"{what}: {v!r} is not a date and time (2026-12-20T10:00Z)") from None
+    if t.tzinfo is None:
+        raise ValueError(f"{what}: {v!r} needs a time zone (Z for UTC)")
+    return t.astimezone(dt.timezone.utc)
+
+
+def check_windows(key: str, raw: Any) -> list[dict[str, str]]:
+    """Announced windows (ARISS contact, SSTV event, an activation): [{start, end, note}], UTC, at most 14 days each."""
+    if not isinstance(raw, list) or len(raw) > MAX_WINDOWS:
+        raise ValueError(f"target {key}: windows must be a list of at most {MAX_WINDOWS}")
+    out = []
+    for w in raw:
+        if not isinstance(w, dict) or set(w) - {"start", "end", "note"}:
+            raise ValueError(f"target {key}: each window is {{start, end, note}}")
+        a, b = _utc(w.get("start"), f"target {key} window start"), _utc(w.get("end"), f"target {key} window end")
+        if not a < b <= a + dt.timedelta(days=MAX_WINDOW_DAYS):
+            raise ValueError(f"target {key}: a window must end after it starts, within {MAX_WINDOW_DAYS} days")
+        out.append({"start": a.isoformat().replace("+00:00", "Z"), "end": b.isoformat().replace("+00:00", "Z"),
+                    "note": str(w.get("note") or "")[:120]})
+    return sorted(out, key=lambda w: w["start"])
 
 
 def check_live(doc: dict[str, Any]) -> dict[str, Any]:
@@ -164,6 +202,14 @@ def check_live(doc: dict[str, Any]) -> dict[str, Any]:
             if bad:
                 raise ValueError(f"target {key}: extra_downlinks may only be {list(OPTIONAL_DOWNLINKS.get(key, ()))}")
             c["extra_downlinks"] = extra
+        if "windows" in t:
+            if key not in WINDOW_TARGETS:
+                raise ValueError(f"target {key}: windows only for {', '.join(WINDOW_TARGETS)}")
+            c["windows"] = check_windows(key, t["windows"])
+        if "events_only" in t:
+            if BY_KEY[key].gate != "events" or not isinstance(t["events_only"], bool):
+                raise ValueError(f"target {key}: events_only is true/false, for the ISS only")
+            c["events_only"] = t["events_only"]
         clean[key] = c
     out["targets"] = clean
     return out
