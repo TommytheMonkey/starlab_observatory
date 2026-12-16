@@ -1,6 +1,15 @@
 """After a booked pass: what came of it. Reads Starlab's own processing results for the job (APRS packets, SSTV images,
 FM audio tracks) into the watch's store, and runs the watch's own decoder where the target has one (AO-73).
 Read-only on Starlab's files; the watch's products go to <data_dir>/passes/<pass_id>/.
+
+Then the pass's outcome (2026-12-16), one of OUTCOMES, with the reason in outcome_why:
+  capture_failed     Starlab's job did not complete, or the recording is far shorter than the pass
+  decoded            APRS packets, SSTV images or telemetry frames came out of it
+  heard_not_decoded  the Doppler-tracked test (tracked.py) found the downlink above its controls, nothing decoded
+  missed             nothing here, but SatNOGS stations heard it within outcome_window_h of the pass: our station
+  mode_unknown       (AO-7) nothing here and nobody on SatNOGS heard its 2 m downlink: probably in mode A (10 m)
+  probably_off       nothing here and nobody on SatNOGS heard it either
+  no_signal          nothing here and SatNOGS could not be asked (lookup failed): missed or off, can't tell
 """
 from __future__ import annotations
 
@@ -11,13 +20,16 @@ import pathlib
 import re
 from typing import Any, Callable
 
-from . import ao73
+from . import ao73, tracked
 from .store import Store, iso
-from .targets import BY_KEY
+from .targets import BY_KEY, Target
 
 LOG = logging.getLogger("aobs.sats2m.harvest")
 DONE = {"completed", "failed", "cancelled", "missed", "preempted", "interrupted", "expired", "rejected", "error"}
 RAW_NAME = re.compile(r"_(\d{6,})_(\d{5,})\.cu8$")       # <...>_<center Hz>_<rate S/s>.cu8
+OUTCOMES = ("decoded", "heard_not_decoded", "missed", "probably_off", "mode_unknown", "capture_failed", "no_signal")
+SHORT_FRACTION = 0.5          # a recording shorter than this share of AOS-LOS: the capture failed
+Evidence = Callable[[Target, dt.datetime, dt.datetime], "dict[str, Any] | None"]
 
 
 def _t(v: Any) -> dt.datetime | None:
@@ -78,20 +90,29 @@ def starlab_products(store: Store, b: dict[str, Any], job_dir: pathlib.Path, at:
     return summary
 
 
-def run_ao73(s: Any, store: Store, b: dict[str, Any], job: dict[str, Any], doppler: Callable[..., Any] | None,
-             at: str, decode: Callable[..., dict[str, Any]] | None = None) -> dict[str, Any]:
+def raw_iq(job: dict[str, Any]) -> tuple[pathlib.Path, int, int, dt.datetime | None] | None:
+    """(the kept cu8, its center Hz, rate, when its first sample was taken) or None."""
     raw = pathlib.Path(str((job.get("paths") or {}).get("raw") or ""))
     m = RAW_NAME.search(raw.name)
     if not raw.is_file() or not m:
-        return {"ok": False, "error": f"no IQ file ({raw})"}
-    center, rate = int(m[1]), int(m[2])
-    t = BY_KEY[b["target"]]
-    target_hz = t.primary_hz
+        return None
     try:                                         # the sidecar has when samples really started
         side = json.loads(raw.with_name(raw.name + ".json").read_text())
     except (OSError, ValueError):
         side = {}
-    start = _t(side.get("actual_recording_start") or side.get("start_time") or job.get("record_start"))
+    start = _t((side.get("capture") or {}).get("actual_start") or side.get("actual_recording_start")
+               or side.get("start_time") or job.get("record_start"))
+    return raw, int(m[1]), int(m[2]), start
+
+
+def run_ao73(s: Any, store: Store, b: dict[str, Any], job: dict[str, Any], doppler: Callable[..., Any] | None,
+             at: str, decode: Callable[..., dict[str, Any]] | None = None) -> dict[str, Any]:
+    info = raw_iq(job)
+    if info is None:
+        return {"ok": False, "error": f"no IQ file ({(job.get('paths') or {}).get('raw')})"}
+    raw, center, rate, start = info
+    t = BY_KEY[b["target"]]
+    target_hz = t.primary_hz
     curve = None
     if doppler is not None and start is not None:
         dur = raw.stat().st_size / 2 / rate
@@ -107,13 +128,71 @@ def run_ao73(s: Any, store: Store, b: dict[str, Any], job: dict[str, Any], doppl
     return r
 
 
+def signal_test(s: Any, b: dict[str, Any], t: Target, job: dict[str, Any],
+                doppler: Callable[..., Any] | None) -> dict[str, Any]:
+    info = raw_iq(job)
+    if info is None:
+        return {"ok": False, "error": "no IQ file kept"}
+    raw, center, rate, start = info
+    aos, los = _t(b["aos"]), _t(b["los"])
+    dur, want = raw.stat().st_size / 2 / rate, (los - aos).total_seconds() if aos and los else 0.0
+    if dur < SHORT_FRACTION * want:
+        return {"ok": False, "short": True, "error": f"recording is {dur:.0f} s for a {want:.0f} s pass"}
+    if start is None or aos is None or los is None:
+        return {"ok": False, "error": "no start time for the recording"}
+    png = s.path("passes") / b["pass_id"].replace("@", "_") / "tracked.png"
+    try:
+        return tracked.measure(raw, rate, center, [int(d["hz"]) for d in t.dls()], start, aos, los, doppler, t.norad,
+                               png)
+    except Exception as exc:                                        # noqa: BLE001
+        LOG.warning("signal test of %s failed: %s", b["pass_id"], exc)
+        return {"ok": False, "error": f"signal test failed: {exc}"[:200]}
+
+
+def outcome(t: Target | None, b: dict[str, Any], status: str, summary: dict[str, Any],
+            evidence: Evidence | None) -> tuple[str, str]:
+    """(one of OUTCOMES, why)"""
+    sig = summary.get("signal") or {}
+    if status != "completed":
+        return "capture_failed", f"Starlab's job ended {status}"
+    if sig.get("short"):
+        return "capture_failed", sig["error"]
+    got = [f"{summary[k]} {k.replace('_', ' ')}" for k in ("aprs_packets", "sstv_images") if summary.get(k)]
+    if (summary.get("telemetry") or {}).get("packets"):
+        got.append(f"{summary['telemetry']['packets']} telemetry packets")
+    if got:
+        return "decoded", ", ".join(got)
+    if sig.get("heard"):
+        best = max((x for x in sig["links"] if x.get("heard")), key=lambda x: x["peak_bin_db"])
+        return "heard_not_decoded", (f"{best['hz'] / 1e6:.3f} MHz {best['peak_bin_db']} dB over its usual on the "
+                                     f"Doppler track (controls {best['ctl_peak_bin_max_db']} dB, "
+                                     f"{best['rows_over_ctl_max']} rows over them); decodes need about "
+                                     f"{tracked.DECODABLE_DB:g} dB")
+    here = (f"nothing on the Doppler track (peak {sig['peak_bin_db']} dB)" if sig.get("ok")
+            else f"nothing decoded ({sig.get('error') or 'no signal test'})")
+    ev = evidence(t, _t(b["aos"]), _t(b["los"])) if (evidence is not None and t is not None) else None
+    if ev is None:
+        return "no_signal", f"{here}; SatNOGS could not be asked: missed or off, can't tell"
+    if ev["heard"]:
+        return "missed", (f"{here}, but SatNOGS stations heard it {ev['heard']} time(s) within ±3 h "
+                          f"(last {str(ev.get('last_heard') or '')[:16]}Z)")
+    nobody = (f"{ev['observations']} SatNOGS observation(s) within ±3 h, none heard it" if ev["observations"]
+              else "no SatNOGS station observed it within ±3 h")
+    if t is not None and t.mode_unknown:
+        return "mode_unknown", f"{here}; {nobody} on 2 m: mode unknown (likely mode A, 10 m)"
+    return "probably_off", f"{here}; {nobody}"
+
+
 def harvest(s: Any, store: Store, b: dict[str, Any], job: dict[str, Any] | None,
-            doppler: Callable[..., Any] | None, now: dt.datetime) -> dict[str, Any] | None:
-    """One past booking. None while Starlab is still recording or processing it; else the summary (stored)."""
+            doppler: Callable[..., Any] | None, now: dt.datetime,
+            evidence: Evidence | None = None) -> dict[str, Any] | None:
+    """One past booking. None while Starlab is still recording or processing it; else the summary (stored).
+    evidence(target, aos, los): SatNOGS Network around the pass (status.pass_evidence); None when it can't be asked."""
     at = iso(now)
     if job is None:
         summary = {"error": "Starlab has no such job any more"}
-        store.set_booking(b["pass_id"], job_status="gone", harvested_at=at, summary=summary)
+        store.set_booking(b["pass_id"], job_status="gone", harvested_at=at, summary=summary, outcome="capture_failed",
+                          outcome_why="Starlab has no such job any more")
         return summary
     status = str(job.get("status") or "")
     if status not in DONE:
@@ -126,6 +205,11 @@ def harvest(s: Any, store: Store, b: dict[str, Any], job: dict[str, Any] | None,
     if status == "completed" and t is not None and t.post == "gr_satellites":
         r = run_ao73(s, store, b, job, doppler, at)
         summary["telemetry"] = {k: r.get(k) for k in ("ok", "packets", "frames", "doppler_corrected", "error", "exit")}
-    store.set_booking(b["pass_id"], job_status=status, harvested_at=at, summary=summary,
+    if status == "completed" and t is not None:
+        summary["signal"] = signal_test(s, b, t, job, doppler)
+    name, why = outcome(t, b, status, summary, evidence)
+    summary["outcome"] = name
+    store.set_booking(b["pass_id"], job_status=status, harvested_at=at, summary=summary, outcome=name,
+                      outcome_why=why[:400],
                       error=None if status == "completed" else (job.get("status_reason") or status)[:300])
     return summary

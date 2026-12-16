@@ -5,7 +5,10 @@ Two loops:
     target's status (status.py: SatNOGS DB / AMSAT, daily) and, for AO-7, sunlight; books the wanted passes within
     book_ahead_h through Starlab's scheduler (POST /v1/scheduler/manual: an ordinary R05 recording at the watch's
     gain and rate, IQ kept, the downlink's decoders and FM audio with Doppler run by Starlab afterwards); then reads
-    what came of past passes (harvest.py) and runs gr-satellites on AO-73's.
+    what came of past passes (harvest.py), runs gr-satellites on AO-73's, the Doppler-tracked signal test on every
+    one (tracked.py), and names each pass's outcome, asking SatNOGS Network whether others heard it.
+    Gates (targets.gate): the ISS only inside announced windows; SONATE-2 and NO-44 only when SatNOGS Network heard
+    them lately (SONATE-2 also inside an announced activation window).
   - radio (the idle job): between bookings, Direwolf on 144.390 MHz under an ad-hoc broker lease that yields
     (rtl_fm | direwolf, receive only). It won't start within no_start_within_s of a booking on R05 and lets R05 go
     release_before_s before one; the broker's 30 s cap is the backstop.
@@ -58,6 +61,7 @@ class Watch:
                  sunlit: Callable[[dict[str, Any]], float | None] | None = None,
                  doppler: Callable[..., Any] | None = None,
                  status_fetch: Callable[[str], Any] | None = None,
+                 network_fetch: Callable[[str], tuple[Any, "str | None"]] | None = None,
                  clock: Callable[[], dt.datetime] = lambda: dt.datetime.now(UTC),
                  sleep: Callable[[float], None] = time.sleep, monotonic: Callable[[], float] = time.monotonic):
         self.s, self.keeper, self.store, self.jobs, self.api, self.popen = s, keeper, store, jobs, api, popen
@@ -66,7 +70,7 @@ class Watch:
         self.holders = holders or _default_holders
         self.usb = usb or UsbRecovery(s)
         self.passes_fn, self.sunlit_fn, self.doppler = passes, sunlit, doppler
-        self.status_fetch = status_fetch
+        self.status_fetch, self.network_fetch = status_fetch, network_fetch
         self.clock, self.sleep, self.mono = clock, sleep, monotonic
         self.procs: list[subprocess.Popen] = []
         self.state, self.detail = "starting", ""
@@ -323,7 +327,7 @@ class Watch:
         live = read_live(self.s)
         now = self.clock()
         if self.status_fetch is not None and self._status_stale(now):
-            self.tstatus = tstatus.refresh(self.s, TARGETS, self.status_fetch, lambda: now)
+            self.tstatus = tstatus.refresh(self.s, TARGETS, self.status_fetch, lambda: now, self.network_fetch)
         targets = [(with_live(t, live), enabled(t, live)) for t in TARGETS]
         # from 30 min back, so a pass being recorded now is still listed
         passes = self.passes_fn([t.norad for t, _ in targets], now - dt.timedelta(minutes=30), SHOW_AHEAD_H + 0.5) \
@@ -386,7 +390,7 @@ class Watch:
                     LOG.warning("job %s not read: %s", b["job_id"], exc)
                     continue
             try:
-                done = harvest(self.s, self.store, b, job, self.doppler, now)
+                done = harvest(self.s, self.store, b, job, self.doppler, now, self._pass_evidence)
             except Exception as exc:                              # noqa: BLE001
                 LOG.exception("harvest of %s failed", b["pass_id"])
                 self.store.set_booking(b["pass_id"], error=f"harvest failed: {exc}"[:300])
@@ -394,8 +398,13 @@ class Watch:
             if done is not None:
                 n += 1
                 self.event("pass", f"{b['name']} {b['aos'][11:16]}Z: " + ", ".join(
-                    f"{k} {v}" for k, v in done.items() if k != "telemetry" and v not in (None, 0, 0.0)))
+                    f"{k} {v}" for k, v in done.items() if not isinstance(v, dict) and v not in (None, 0, 0.0)))
         return n
+
+    def _pass_evidence(self, t: Any, aos: dt.datetime, los: dt.datetime) -> dict[str, Any] | None:
+        if self.network_fetch is None:
+            return None
+        return tstatus.pass_evidence(self.s, t, aos, los, self.network_fetch, self.clock())
 
     def planner_loop(self) -> None:
         while not self.stopping.is_set():
@@ -512,7 +521,8 @@ def main(s: Settings) -> int:
     store = Store(s.path("sats2m.sqlite3"))
     passes, sunlit, doppler = sky(s, client)
     watch = Watch(s, keeper, store, jobs_client(client, s.receiver, s.book_ahead_h + 1), api=client.call,
-                  passes=passes, sunlit=sunlit, doppler=doppler, status_fetch=tstatus.http_json)
+                  passes=passes, sunlit=sunlit, doppler=doppler, status_fetch=tstatus.http_json,
+                  network_fetch=tstatus.http_page)
     control = ControlServer(s, token, watch)
     control.start()
 

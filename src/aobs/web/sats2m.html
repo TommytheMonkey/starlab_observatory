@@ -162,6 +162,18 @@ const utc = (iso) => iso ? String(iso).replace("T", " ").slice(5, 16) + "Z" : ""
 const hhmm = (iso) => iso ? String(iso).slice(11, 16) + "Z" : "";
 function toast(t) { const d = document.createElement("div"); d.className = "toast"; d.textContent = t; document.body.append(d); setTimeout(() => d.remove(), 2500); }
 const DEC = {book: ["book", "acc"], booked: ["booked", "ok"], planned: ["later", ""], skip: ["skip", ""]};
+// what came of a booked pass (harvest.OUTCOMES): [label, tag class]
+const OUT = {decoded: ["decoded", "ok"], heard_not_decoded: ["heard, not decoded", "warn"], missed: ["missed (others heard it)", "bad"],
+  probably_off: ["probably off", ""], mode_unknown: ["mode unknown", ""], capture_failed: ["capture failed", "bad"],
+  no_signal: ["no signal (SatNOGS not asked)", ""]};
+// windows as text: one per line, "START END note" in UTC (2026-12-20T10:00Z 2026-12-20T12:00Z ARISS contact)
+const winText = (ws) => (ws || []).map((w) => `${w.start} ${w.end}${w.note ? " " + w.note : ""}`).join("\n");
+function parseWindows(text) {
+  return text.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
+    const [start, end, ...note] = l.split(/\s+/);
+    return {start, end, note: note.join(" ")};
+  });
+}
 
 async function header() {
   const st = S.st = await api("/v1/sats2m");
@@ -185,7 +197,7 @@ const VIEWS = {
         return `<tr><td>${esc(utc(r.aos))}</td><td>${esc(hhmm(r.los))}</td><td><b>${esc(r.name)}</b></td>
           <td class="num">${esc(r.max_elevation_deg)}°</td><td class="mono small">${esc(r.downlink)}</td>
           <td><span class="tag ${d[1]}">${esc(d[0])}</span></td>
-          <td class="small">${esc(r.why)}${r.sunlit != null ? ` <span class="muted">sunlit ${Math.round(r.sunlit * 100)}%</span>` : ""}
+          <td class="small">${esc(r.why)}${r.gate ? ` <span class="muted">${esc(r.gate)}</span>` : ""}${r.sunlit != null ? ` <span class="muted">sunlit ${Math.round(r.sunlit * 100)}%</span>` : ""}
             ${r.job_id ? ` <a class="mono" href="/observe/scheduler/calendar" title="on the Scheduler">${esc(r.job_id)}</a>` : ""}</td></tr>`; }).join("");
       $("view").innerHTML = h + `<div class="panel"><h2>Passes, next 24 h <span class="spacer"></span>
           <span class="muted small" style="text-transform:none">planned ${esc(hhmm(p.at))}; booked up to ${esc(S.st.settings.booking === false ? "0 (booking off)" : "12")} h ahead</span></h2>
@@ -201,16 +213,21 @@ const VIEWS = {
     if (gen !== S.gen) return;
     const dec = (d.decodes || []).map((x) => `<tr><td>${esc(utc(x.t))}</td><td>${esc(x.target)}</td><td><span class="tag">${esc(x.kind)}</span></td>
       <td>${esc(x.label)}</td><td class="rf">${esc(x.text || "")}</td></tr>`).join("");
-    const bk = (b.bookings || []).map((x) => `<tr><td>${esc(utc(x.aos))}</td><td><b>${esc(x.name)}</b></td><td class="num">${esc(x.max_elevation_deg)}°</td>
-      <td>${esc(x.job_status || "booked")}</td><td class="small">${x.summary ? esc(Object.entries(x.summary).filter(([k, v]) => typeof v !== "object" && v)
+    const bk = (b.bookings || []).map((x) => { const o = OUT[x.outcome] || [x.outcome || "", ""];
+      return `<tr><td>${esc(utc(x.aos))}</td><td><b>${esc(x.name)}</b></td><td class="num">${esc(x.max_elevation_deg)}°</td>
+      <td>${esc(x.job_status || "booked")}</td>
+      <td>${x.outcome ? `<span class="tag ${o[1]}">${esc(o[0])}</span><br><span class="small">${esc(x.outcome_why || "")}</span>` : ""}</td>
+      <td class="small">${x.summary ? esc(Object.entries(x.summary).filter(([k, v]) => typeof v !== "object" && v)
         .map(([k, v]) => `${k.replace(/_/g, " ")} ${v}`).join(" · ")) : ""} ${esc(x.error || "")}</td>
-      <td><a class="mono small" href="/observe/scheduler/calendar" title="on the Scheduler">${esc(x.job_id)}</a></td></tr>`).join("");
+      <td><a class="mono small" href="/observe/scheduler/calendar" title="on the Scheduler">${esc(x.job_id)}</a></td></tr>`; }).join("");
     $("view").innerHTML = h + `<div class="panel"><h2>Last decodes (7 days)</h2><div class="tablewrap"><table><thead><tr><th>When</th><th>Target</th>
       <th>Kind</th><th>What</th><th>Decoded text (from the air: anyone can write it)</th></tr></thead>
       <tbody>${dec || `<tr><td colspan="5" class="empty">Nothing decoded yet.</td></tr>`}</tbody></table></div>
       <p class="note">SSTV images also go to the <a href="/watches/sstv/gallery">SSTV gallery</a>.</p></div>
       <div class="panel"><h2>Booked passes</h2><div class="tablewrap"><table><thead><tr><th>AOS</th><th>Satellite</th><th class="num">Max</th>
-      <th>Starlab</th><th>Result</th><th>Job</th></tr></thead><tbody>${bk || `<tr><td colspan="6" class="empty">No passes booked yet.</td></tr>`}</tbody></table></div></div>`;
+      <th>Starlab</th><th>Outcome</th><th>Result</th><th>Job</th></tr></thead><tbody>${bk || `<tr><td colspan="7" class="empty">No passes booked yet.</td></tr>`}</tbody></table></div>
+      <p class="note">Outcome: the Doppler-tracked signal test on the recording (a waterfall per pass in the watch's passes folder), then SatNOGS
+        Network within ±3 h: "missed" means other stations heard it and this one did not; "probably off" means nobody did.</p></div>`;
   },
   async aprs(gen) {
     const draw = async () => {
@@ -240,6 +257,10 @@ const VIEWS = {
         <dt>Passes</dt><dd>max ≥ ${esc(x.min_max_elevation_deg)}°${x.sunlit_only ? ", sunlit only" : ""}${x.post ? `, then ${esc(x.post)}` : ""}</dd>
         <dt>SatNOGS DB</dt><dd>${esc(sn.satellite || "?")}${sn.transmitter ? `; transmitter ${sn.transmitter.alive ? "alive" : "not alive"}` : ""}</dd>
         <dt>AMSAT 30 d</dt><dd>${am.reports != null ? `${esc(am.heard)} of ${esc(am.reports)} reports heard${am.last_heard ? `, last ${esc(utc(am.last_heard))}` : ""}` : "?"}</dd>
+        ${x.gate ? `<dt>Gate</dt><dd>${esc({events: x.events_only ? "announced windows only" : "every pass (events only is off)",
+          evidence: "heard on SatNOGS lately", evidence_or_window: "heard on SatNOGS lately, or an announced window"}[x.gate] || x.gate)}</dd>` : ""}
+        ${st.evidence ? `<dt>SatNOGS ${esc(st.evidence.hours)} h</dt><dd>${esc(st.evidence.heard)} of ${esc(st.evidence.observations)} observations heard it${st.evidence.last_heard ? `, last ${esc(utc(st.evidence.last_heard))}` : ""}</dd>` : ""}
+        ${(x.windows || []).length ? `<dt>Windows</dt><dd class="small">${(x.windows || []).map((w) => `${esc(utc(w.start))}–${esc(utc(w.end))} ${esc(w.note)}`).join("<br>")}</dd>` : ""}
         <dt>Verdict</dt><dd>${st.ok === false ? esc(st.why) : "record"} <span class="muted small">${esc(utc(st.checked_at))}</span>${st.error ? `<br><span class="small">${esc(st.error)}</span>` : ""}</dd></dl></div>`; }).join("")}</div>`;
   },
   async settings(gen) {
@@ -256,6 +277,13 @@ const VIEWS = {
         <td>${(x.optional_downlinks || []).map((d) => `<label class="switch"><input type="checkbox" data-k="extra" value="${esc(d)}"
           ${(x.downlinks || []).some((y) => y.id === d) ? "checked" : ""}> ${esc(d)}</label>`).join("") || `<span class="muted">none</span>`}</td></tr>`).join("")}
       </tbody></table></div>
+      ${(t.targets || []).filter((x) => x.gate === "events" || x.gate === "evidence_or_window").map((x) => `<div data-w="${esc(x.key)}">
+        <h3>${esc(x.name)}: announced windows</h3>
+        ${x.gate === "events" ? `<label class="switch"><input type="checkbox" data-k="events_only" ${x.events_only ? "checked" : ""}>
+          Book ${esc(x.name)} passes only inside these windows (ARISS contacts, SSTV events)</label>`
+          : `<p class="muted small">Passes inside a window are booked even when SatNOGS has not heard it lately (activations).</p>`}
+        <textarea data-k="windows" rows="3" style="width:100%" placeholder="2026-12-20T10:00Z 2026-12-20T12:00Z ARISS contact">${esc(winText(x.windows))}</textarea>
+        <p class="muted small">One per line, UTC: start end note.</p></div>`).join("")}
       <div><button class="btn primary" id="save">Save</button> <span class="muted small" id="saved"></span></div></div>`;
   },
   async events(gen) {
@@ -273,6 +301,12 @@ async function saveSettings() {
     targets[tr.dataset.t] = {enabled: tr.querySelector("[data-k=enabled]").checked,
       min_max_elevation_deg: Number(tr.querySelector("[data-k=min]").value),
       extra_downlinks: [...tr.querySelectorAll("[data-k=extra]:checked")].map((i) => i.value)};
+  }
+  for (const d of document.querySelectorAll("div[data-w]")) {
+    const t = targets[d.dataset.w] = targets[d.dataset.w] || {};
+    t.windows = parseWindows(d.querySelector("[data-k=windows]").value);
+    const eo = d.querySelector("[data-k=events_only]");
+    if (eo) t.events_only = eo.checked;
   }
   try {
     await api("/v1/sats2m/settings", {method: "POST", body: {enabled: $("enabled").checked, booking: $("booking").checked,

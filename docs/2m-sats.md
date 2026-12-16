@@ -21,10 +21,10 @@ SMArt v5, hub 3-8.4 port 2. Bias tee **off**, always. Receive only. Code: `src/a
 
 | Target | Downlinks (MHz) | Books | Then |
 |---|---|---|---|
-| ISS | 145.800 FM voice/SSTV | max ≥ 15° | SSTV decode, FM audio |
+| ISS | 145.800 FM voice/SSTV | max ≥ 15°, **inside an announced window** | SSTV decode, FM audio |
 | AO-73 | 145.935 BPSK telemetry | max ≥ 15° | gr-satellites (watch) |
-| SONATE-2 | 145.825 APRS (+145.880 SSTV when a window is announced: Settings) | max ≥ 15° | APRS (Direwolf), SSTV |
-| NO-44 | 145.825 APRS | max ≥ 15° | APRS |
+| SONATE-2 | 145.825 APRS (+145.880 SSTV when a window is announced: Settings) | max ≥ 15°, **heard on SatNOGS in 48 h or inside an announced window** | APRS (Direwolf), SSTV |
+| NO-44 | 145.825 APRS | max ≥ 15°, **heard on SatNOGS in 48 h** | APRS |
 | AO-7 | 145.925-145.975 mode B | max ≥ 15°, **sunlit ≥ 50 %** | record only |
 
 Dropped (2026-12-11): RS44S (re-entered; it was UHF), AO-91 (mostly dead: re-check monthly), ISS APRS on 2 m (it is
@@ -33,6 +33,40 @@ on 437.825). Overlapping passes: the higher-priority target (the order above), t
 **Status gate.** Once a day the watch reads SatNOGS DB (satellite and transmitter status) and AMSAT's status reports
 (30 days). A target is skipped while SatNOGS says it is dead/re-entered or its transmitter is not alive, or AMSAT has
 ≥ 5 reports and none heard. GET only; nothing about the station is sent. Failed lookups keep the last verdict.
+
+**Target gates (2026-12-16, after the R05 "no signal" investigation).** Most "no signal" passes were satellites that
+were not transmitting on 2 m:
+* **ISS:** 145.800 carries only ARISS contacts and SSTV events, so ISS passes are booked only inside a window entered
+  under Settings (one per line, UTC: `2026-12-20T10:00Z 2026-12-20T12:00Z ARISS contact`). With no window, no ISS
+  bookings; untick "only inside these windows" to book every pass again.
+* **SONATE-2:** its digipeater runs only during announced activations: booked when a SatNOGS station heard it on
+  145.825 in the last 48 h, or inside an activation window from Settings.
+* **NO-44:** silent for days at a time (sunlight alone is not enough: a fully sunlit pass on 12-14 was silent): booked
+  only when a SatNOGS station heard it in the last 48 h.
+"Heard" is a SatNOGS Network observation (network.satnogs.org, GET only) vetted good, with a with-signal waterfall, or
+with decoded data, on a transmitter within 10 kHz of our downlink. It is read with the daily status refresh; while it has
+never been read (SatNOGS unreachable) the pass is recorded and the page says so. SatNOGS throttles after ~18 pages an
+hour: every lookup reads at most `satnogs_pages` (3) pages.
+
+## What came of a pass
+
+After Starlab's processing the watch runs a **Doppler-tracked signal test** on the kept IQ (`tracked.py`): 4096-point
+spectra, 17 averaged per 0.2418 s row, each bin over its own median; the strongest 70 Hz bin within ±1.5 kHz of the
+predicted Doppler track, against control tracks 9-30 kHz away. "Heard" = 3 dB over the controls' best in at least 3
+rows; decodes need about 20 dB (calibration: synthetic APRS in real R05 noise). A small waterfall goes to
+`passes/<pass>/tracked.png`. Then each pass gets an **outcome**:
+
+| Outcome | Meaning |
+|---|---|
+| decoded | APRS, SSTV or telemetry came out |
+| heard, not decoded | on the Doppler track above the controls, too weak to decode |
+| missed | nothing here, but SatNOGS stations heard it within ±3 h: this station's problem |
+| probably off | nothing here and nobody on SatNOGS heard it either |
+| mode unknown | AO-7 only: nothing here and nobody heard its 2 m downlink (probably mode A on 10 m) |
+| capture failed | Starlab's job did not complete, or the recording is under half the pass |
+| no signal | nothing here and SatNOGS could not be asked: missed or off, can't tell |
+
+SatNOGS lookups for outcomes are cached per satellite per UTC day (`satnogs-passes.json`).
 
 ## Receive only, and untrusted text
 
@@ -61,8 +95,9 @@ on 437.825). Overlapping passes: the higher-priority target (the order above), t
 
 ## Products
 
-`/data/archive/2m-sats/`: `sats2m.sqlite3` (bookings, packets, decodes, events), `status.json` (target verdicts),
-`aprs-log/` (Direwolf's daily CSV), `passes/<pass>/` (AO-73: `telemetry.txt`, `frames.kiss`), `control.json` (the
+`/data/archive/2m-sats/`: `sats2m.sqlite3` (bookings with their outcome, packets, decodes, events), `status.json`
+(target verdicts and SatNOGS evidence), `satnogs-passes.json` (SatNOGS lookups around our passes),
+`aprs-log/` (Direwolf's daily CSV), `passes/<pass>/` (`tracked.png`; AO-73: `telemetry.txt`, `frames.kiss`), `control.json` (the
 page's settings). The recordings themselves are Starlab's (`/data/archive/starlab/recordings/jobs/2m-Sats-…`), IQ kept
 for 9k6 later (KNACKSAT-2, GRBBeta): about 0.58 MB/s, ~350 MB per 10-minute pass.
 
